@@ -1484,6 +1484,11 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- A launch with a `--databases_dir` (the default) no longer prints "The `file()` function
+  was called with a glob pattern ... use `files()` instead" on Nextflow 26.04: the check for
+  databases in an earlier release's layout looks up its glob patterns (`gtdbtk/release*`,
+  `sylph/*.syl*db`, `checkm2/*.dmnd`, `cog/*.def.tab`) with `files()`. The check itself is
+  unchanged.
 - An assembly whose contigs pass `--bbmap_length` but give Pyrodigal no gene no longer
   stops the run: EGGNOG_MAPPER_SEARCH, EGGNOG_MAPPER_ANNOTATE and DEEPARG_CONTIGS write
   the header-only tables of a run without hits instead of running their tool on an empty
