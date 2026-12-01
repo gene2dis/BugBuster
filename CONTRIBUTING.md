@@ -281,7 +281,11 @@ in `nextflow.config` instead of the schema, or every run stops at launch.
   in `ch_versions`.
 
 The tuples of one process become one block with its tools sorted, identical blocks
-from per-sample tasks collapse to one, and the file keeps its format.
+from per-sample tasks collapse to one, and the file keeps its format. Every value goes
+through `versionsYaml()` there: one that YAML would misread (a `: ` or ` #` inside, a
+leading `*` or `[`, as in a database's free-text provenance) is double-quoted, and a
+version printed over several lines is joined into one, so a module need not quote a
+version it reads from a file; `bin/summary_common.py` `parse_versions` unquotes it.
 `tests/subworkflows/software_versions*.nf.test` cover both sources.
 
 Every tool name a module writes there needs a row in `assets/report/tool_references.tsv`

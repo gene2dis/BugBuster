@@ -21,6 +21,16 @@ VERSION_PROCESS = re.compile(r'^\s*"([^"]+)":\s*$')
 VERSION_TOOL = re.compile(r"^\s+([A-Za-z0-9_.+\-]+):\s*(\S.*)?$")
 
 
+def unquote_yaml_scalar(value):
+    """A YAML double- or single-quoted scalar's text (\\ \" and '' undone); any other value with stray
+    double quotes stripped from its ends, as parse_versions always did."""
+    if len(value) >= 2 and value[0] == value[-1] == '"' and re.fullmatch(r'"(?:[^"\\]|\\.)*"', value):
+        return re.sub(r'\\(.)', lambda m: {"t": "\t", "n": "\n"}.get(m.group(1), m.group(1)), value[1:-1])
+    if len(value) >= 2 and value[0] == value[-1] == "'" and re.fullmatch(r"'(?:[^']|'')*'", value):
+        return value[1:-1].replace("''", "'")
+    return value.strip('"')
+
+
 def parse_versions(text):
     """software_versions.yml text -> {process: {tool: version}}, line by line.
 
@@ -28,7 +38,8 @@ def parse_versions(text):
     tab-indented heredoc left its terminator in older results; RGI_BWT/RGI_KMER write multi-line junk). A process is a
     quoted key ending in ':' ("QC:FASTP": -> FASTP, the name after the last ':'); its tools are the
     indented 'tool: version' lines below it. A tool with no version, or an error message for one,
-    is 'unknown'.
+    is 'unknown'. A version SOFTWARE_VERSIONS quoted because it holds YAML syntax (roadmap Phase 31,
+    RF3: "v4_alpha-full: HUMAnN ...") is unquoted, so old and new files give the same text.
     """
     out, current = {}, None
     for line in str(text or "").splitlines():
@@ -38,7 +49,7 @@ def parse_versions(text):
             continue
         m = VERSION_TOOL.match(line)
         if m and current is not None:
-            value = (m.group(2) or "").strip().strip('"')
+            value = unquote_yaml_scalar((m.group(2) or "").strip())
             if not value or "invalid option" in value.lower() or "error" in value.lower():
                 value = "unknown"
             current.setdefault(m.group(1), value)

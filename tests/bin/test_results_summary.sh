@@ -888,6 +888,14 @@ v = parse_versions('       "KARGVA":\n           kargva: 1.0\n       END_VERSION
                    '"RGI_BWT":\n    rgi:\n\n\nunknown\n    kma:  Invalid option:\t--version\n')
 assert v == {"KARGVA": {"kargva": "1.0"}, "FASTP": {"fastp": "1.0.1"},
              "RGI_BWT": {"rgi": "unknown", "kma": "unknown"}}, v
+# a version SOFTWARE_VERSIONS double-quoted for its YAML syntax reads as the text an old unquoted file gives
+# (roadmap Phase 31, RF3: HUMAnN's DB_VERSION line "<key>: <provenance>")
+hv = "v4_alpha-full: HUMAnN v4_alpha (full ChocoPhlAn); MetaPhlAn mpa_vOct22"
+old_v = parse_versions('"READ_FUNCTIONAL:HUMANN":\n    humann_db: ' + hv + '\n')
+new_v = parse_versions('"READ_FUNCTIONAL:HUMANN":\n    humann_db: "' + hv + '"\n    a: "back\\\\slash \\"q\\""\n'
+                       "    b: 'it''s'\n    card: \"CARD 4.0.1 (broadstreet-v4.0.1)\"\n")
+assert old_v == {"HUMANN": {"humann_db": hv}}, old_v
+assert new_v == {"HUMANN": {"humann_db": hv, "a": 'back\\slash "q"', "b": "it's", "card": "CARD 4.0.1 (broadstreet-v4.0.1)"}}, new_v
 # the catalog names processes as parse_versions keys them: the nf-core aliases (TAXONOMY:KRAKEN2 -> KRAKEN2)
 from summary_catalog import stage_status
 kv = parse_versions('"TAXONOMY:KRAKEN2":\n    kraken2: 2.1.6\n"TAXONOMY:BRACKEN":\n    bracken: 3.0.1\n')

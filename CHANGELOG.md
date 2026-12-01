@@ -1492,6 +1492,12 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- `pipeline_info/software_versions.yml` is valid YAML when a version holds YAML syntax:
+  with HUMAnN, the `humann_db` line (the database's `DB_VERSION`, `<key>: <provenance>` for
+  every pipeline-built HUMAnN database) made the whole file unreadable to a YAML parser.
+  The file is written as before, except that a value with `: `, ` #`, a tab, a trailing `:`
+  or a leading YAML indicator (`*`, `[`, ...) is now double-quoted; the summary reads the
+  quoted value as the same text, and it reads files of earlier runs unchanged.
 - `RGI_KMER`'s time limit (`ext.time_limit`) is a number of seconds, `7200` (2 h, as
   before), instead of the duration `2.h`, which Nextflow cannot hash: `.nextflow.log` no
   longer has the debug line "Unknown hashing type: class nextflow.util.Duration" for
