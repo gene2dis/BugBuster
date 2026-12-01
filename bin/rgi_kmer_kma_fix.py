@@ -128,7 +128,7 @@ def arm_time_limit(seconds):
             child.kill()
         sys.stderr.write(
             f'rgi_kmer_kma_fix.py: rgi did not finish within {seconds} s; '
-            'stopped it. Raise the limit with ext.time_limit for RGI_KMER '
+            'stopped it. Raise the limit with ext.time_limit (seconds) for RGI_KMER '
             '(docs/troubleshooting.md) if this sample is just large.\n')
         sys.stderr.flush()
         os._exit(TIMEOUT_EXIT_STATUS)

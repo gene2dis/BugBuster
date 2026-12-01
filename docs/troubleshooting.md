@@ -597,7 +597,7 @@ does correctly.) It also stops a run that takes too long. Its messages:
   ```groovy
   process {
       withName: 'RGI_KMER' {
-          ext.time_limit = 8.h
+          ext.time_limit = 28800   // seconds (8 h)
       }
   }
   ```

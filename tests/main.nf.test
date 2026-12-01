@@ -1051,6 +1051,10 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
+            // roadmap Phase 31, RF5 (Phase 30 finding F5): RGI_KMER's ext.time_limit
+            // was a Duration, which Nextflow logs as "Unknown hashing type" when it
+            // hashes the task; it is a number of seconds now
+            assert !path("${outputDir}/../meta/nextflow.log").readLines().any { line -> line.contains("Unknown hashing type") }
             assert workflow.trace.tasks().any { task -> task.name.contains("RGI_BWT") }
             assert workflow.trace.tasks().any { task -> task.name.contains("RGI_KMER") }
             assert workflow.trace.tasks().any { task -> task.name.contains("RGI_REPORT") }
