@@ -632,6 +632,16 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **HUMAnN counts every mate of a pair** (roadmap Phase 31, RF4): the module now gives
+  R1 and R2 reads the IDs `<id>/1` and `<id>/2` before HUMAnN runs. HUMAnN keys reads by
+  ID, and with the shared Illumina IDs it merged each pair into one read after the search,
+  so `READS_UNMAPPED` counted pairs while the annotated fraction divided by mates:
+  `func_fraction_annotated` was about 0.58 where HUMAnN's own figure was 0.16 (now 0.14,
+  the share of mates mapped). The HUMAnN gene-family, reaction and pathway values, the
+  read function abundance and CPGE rise by about 1.6 × on a real sample, with the same
+  features and nearly the same relative profiles (pathways Pearson 0.999, gene families
+  0.978). Rerun HUMAnN results before comparing them with earlier ones. Before / after:
+  `docs/benchmarks/humann_mate_ids_2026.md`.
 - `WOLTKA_ALIGN` requests 80 GB (160 GB on the out-of-memory retry) instead of 256 GB:
   its peak is the WoLr2 index, 64.8-65.0 GB on every sample measured. A 500 GB local pool
   now runs more than one Woltka alignment at a time. `docs/deployment.md` (Sizing the

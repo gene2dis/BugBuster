@@ -60,6 +60,44 @@ nextflow_process {
         }
     }
 
+    // Roadmap Phase 31, RF4 (Phase 30 finding F4; design doc Q25): HUMAnN
+    // keys reads by ID, and R1 / R2 of a real run share their IDs, so it
+    // merged each pair into one read after the search: READS_UNMAPPED counted
+    // pairs while --input-reads counted mates, and func_fraction_annotated
+    // came out 0.58 where HUMAnN's own figure was 0.16. Here R1 is given as
+    // both mates (same IDs): with mate IDs /1 and /2 HUMAnN counts every mate,
+    // so the summary's fraction equals HUMAnN's own logged figure
+    test("mates that share read IDs are counted as separate reads") {
+        when {
+            process {
+                """
+                def r1 = file("${projectDir}/tests/data/humann/reads/htest_R1.fastq.gz", checkIfExists: true)
+                def r2 = file("\${workDir}/htest_mate2.fastq.gz")
+                r1.copyTo(r2)
+                input[0] = [
+                    [ id: 'htest' ],
+                    [ r1, r2 ],
+                    file("${projectDir}/tests/data/humann/db", checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def any = path(process.out.summary.get(0).get(1)).readLines()
+                .collect { line -> line.split('\t', -1) }.find { cols -> cols[1] == 'any' }
+            def log = path(process.out.log.get(0).get(1)).readLines()
+                .find { line -> line.contains('Unaligned reads after translated alignment:') }
+            def unaligned = (log =~ /: ([0-9.]+) %/)[0][1] as double
+            assert any[2] == '2874'
+            assert Math.abs((any[4] as double) - (1 - unaligned / 100)) < 1e-5
+            def raw = process.out.raw.get(0).get(1).find { f -> f.toString().endsWith('htest_2_genefamilies.tsv') }
+            def unmapped = path(raw).readLines().find { line -> line.startsWith('READS_UNMAPPED\t') }.split('\t')[1] as double
+            assert Math.abs(unmapped - 2874 * unaligned / 100) < 1
+        }
+    }
+
     test("a sample without reads short-circuits to empty tables") {
         when {
             process {
