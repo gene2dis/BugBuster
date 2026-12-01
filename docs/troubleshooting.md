@@ -397,6 +397,34 @@ params   { max_cpus = 32; max_memory = '256.GB'; max_time = '48.h' }
 executor { cpus = 32; memory = '256.GB' }
 ```
 
+### The assembly (MEGAHIT) starts hours after the run, while read-level steps run
+
+**Symptom:** with the local executor, `MEGAHIT` sits in the queue (`nextflow log`, or
+the console's process lines with 0 of 1 done) while ARGs-OAP, RGI, K-MARVEL, Woltka or
+HUMAnN tasks run, and everything after the assembly (binning, contig and MAG steps)
+starts late.
+
+**Cause:** the local executor has no priorities. It starts any queued task that fits in
+the free CPUs and memory, so a task asking for 16 CPUs (`MEGAHIT`, `WOLTKA_ALIGN`,
+`HUMANN`, `EGGNOG_MAPPER_SEARCH`) starts only when 16 CPUs are free at once, while 2-8
+CPU tasks take the CPUs freed in between. In a pool with room for one 16-CPU task, such
+as 28 CPUs, the read-level 16-CPU tasks queued first run one after another ahead of
+`MEGAHIT`: in a 28-CPU, 500 GB test run with Woltka on, the two co-assemblies started
+about 2.5 h late. Nothing is wrong with the results; only the wall time grows.
+
+**Solution:** give the pool room for two 16-CPU tasks (`--max_cpus 32` or more, 40 with
+the 2-8 CPU read-level tasks beside them) on a machine that has them. Otherwise lower
+the CPUs of a read-level 16-CPU step in a `-c` file, so `MEGAHIT` fits beside it, at
+the cost of a longer step:
+
+```groovy
+process {
+    withName: 'WOLTKA_ALIGN' { cpus = 8 }
+}
+```
+
+Lowering memory does not help here: the CPUs are what a 16-CPU task waits for.
+
 ---
 
 ## Container Issues
@@ -812,8 +840,9 @@ while the pin is `microbecensus:1.1.1--pyhca03a8a_2`.
 "Out of memory" message while loading the index.
 
 **Cause:** the Web of Life (WoLr2) Bowtie2 index is 93.6 GB on disk and needs
-**at least 68 GB RAM** to load. The task requests up to 256 GB (labels
-`process_high` + `process_high_memory`) but is capped by `--max_memory`.
+**at least 68 GB RAM** to load (64.8-65.0 GB peak measured with 16 threads, on every
+sample). The task requests 80 GB, and 160 GB on the retry after an out-of-memory
+failure, capped by `--max_memory`.
 
 **Solution:** run on a node with ≥ 68 GB available and set `--max_memory`
 accordingly (e.g. `--max_memory 96.GB`). There is no smaller WoLr2 index for

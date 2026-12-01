@@ -632,6 +632,14 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- `WOLTKA_ALIGN` requests 80 GB (160 GB on the out-of-memory retry) instead of 256 GB:
+  its peak is the WoLr2 index, 64.8-65.0 GB on every sample measured. A 500 GB local pool
+  now runs more than one Woltka alignment at a time. `docs/deployment.md` (Sizing the
+  local pool) and `docs/troubleshooting.md` explain why, with the local executor, the
+  assembly can start hours late behind the 16-CPU read-level steps (the executor has no
+  priorities, and a 16-CPU task waits for 16 free CPUs): give such runs room for two
+  16-CPU tasks (32-40 CPUs). The memory change does not shorten that wait in a pool with
+  room for only one.
 - The decontamination genome registries of `config/databases.config` are renamed
   `host_ref_db` (was `bowtie_ref_host_index`) and `phix_ref_db` (was
   `bowtie_ref_genomes_for_build`): both aligners build their index from them (issue
