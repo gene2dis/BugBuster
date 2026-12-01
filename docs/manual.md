@@ -73,7 +73,7 @@ reads; see [`DISK_OPTIMIZATION.md`](DISK_OPTIMIZATION.md).
 | + binning (`--include_binning`) | 256 GB requested by GTDB-Tk (60-142 GB measured) | 16 | + CheckM2 2.9 GB, GTDB-Tk r232 ~61 GB download |
 | + contig taxonomy and ARGs (`--contig_tax_and_arg`) | 36 GB (Metabuli, 5-12 GB used) | 8 | + Metabuli 110 GB, DeepARG 4.8 GB |
 | + contig functional (`--contig_level_functional`) | 96 GB (eggNOG-mapper search, ~80 GB peak) | 16 | + eggNOG 44 GB, dbCAN 7.4 GB |
-| + read functional, Woltka / HUMAnN | 80 GB requested by the Woltka alignment (≥ 68 GB needed, 65 GB peak) / 72 GB (HUMAnN, ~23.5 GB peak) | 16 | + WoLr2 ~94 GB / HUMAnN ~71 GB |
+| + read functional, Woltka / HUMAnN | 80 GB requested by the Woltka alignment (65 GB peak; plan for ≥ 68 GB) / 72 GB (HUMAnN, ~23.5 GB peak) | 16 | + WoLr2 ~94 GB / HUMAnN ~71 GB |
 
 The database sizes of every option are in [Automatic Download Databases](#automatic-download-databases),
 and the measured peaks behind this table under each stage in section 5.
@@ -961,7 +961,7 @@ time observed on the pipeline's own validation runs:
 | `EGGNOG_MAPPER_SEARCH` | contig | 23–28 GB | 48–60 min | 2-sample test data (loading the eggNOG DIAMOND database dominates, so even tiny inputs take this long) |
 | `EGGNOG_MAPPER_ANNOTATE` | contig | 35.1 GB | 18 min | real co-assembly |
 | `RUN_DBCAN` | contig | 5.6 GB | 40 min | real co-assembly |
-| `WOLTKA_ALIGN` | read (woltka) | 64.8–65.0 GB | 2–59 min per sample | test data and real samples; the WoLr2 index alone needs ≥ 68 GB RAM; requests 80 GB |
+| `WOLTKA_ALIGN` | read (woltka) | 64.8–65.0 GB | 2–59 min per sample | test data and real samples; the peak is the WoLr2 index with 16 threads, plan for ≥ 68 GB RAM; requests 80 GB |
 | `HUMANN` | read (humann) | 23.5 GB | ~9 min per sample | test data, full ChocoPhlAn |
 | `SUPERFOCUS` | read (superfocus) | ~16 GB | 66–93 min per sample | real samples, DIAMOND |
 | `NFCORE_BAKTA_BAKTA` | MAG | 7.9–12.7 GB | 16–24 min per bin | real bins |

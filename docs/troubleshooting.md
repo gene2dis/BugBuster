@@ -839,9 +839,9 @@ while the pin is `microbecensus:1.1.1--pyhca03a8a_2`.
 **Symptom:** `WOLTKA_ALIGN` fails with exit status 137/140 or a Bowtie2
 "Out of memory" message while loading the index.
 
-**Cause:** the Web of Life (WoLr2) Bowtie2 index is 93.6 GB on disk and needs
-**at least 68 GB RAM** to load (64.8-65.0 GB peak measured with 16 threads, on every
-sample). The task requests 80 GB, and 160 GB on the retry after an out-of-memory
+**Cause:** the Web of Life (WoLr2) Bowtie2 index is 93.6 GB on disk; loading it peaks
+at 64.8-65.0 GB of RAM (measured with 16 threads, on every sample), so plan for **at
+least 68 GB**. The task requests 80 GB, and 160 GB on the retry after an out-of-memory
 failure, capped by `--max_memory`.
 
 **Solution:** run on a node with ≥ 68 GB available and set `--max_memory`

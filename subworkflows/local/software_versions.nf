@@ -13,12 +13,7 @@
 
     Per-sample tasks of one process write byte-identical versions.yml files
     (and emit identical tuples), so content-level unique() collapses them to
-    one block per process. Nextflow already strips the script's indentation,
-    so the files are not indented. stripIndent() is Java's (JDK 15+): it
-    trims trailing whitespace on each line, but it counts the empty line
-    after the final newline, so it removes no indentation from a file ending
-    in a newline (a broken heredoc, e.g. the removed KARGVA's, stays indented;
-    parse_versions in bin/summary_common.py copes with it).
+    one block per process.
 
     A topic tuple mixed into ch_versions by mistake (a module's
     `.out.versions_<tool>` after an nf-core update) is handled as a tuple, not
@@ -26,24 +21,33 @@
     multi-line version string is joined into one line to keep the file
     line-based.
 
-    Every block goes through versionsYaml() (roadmap Phase 31, RF3): a value
-    that is not a safe plain YAML scalar is double-quoted, so a version read
-    from a database file or free text cannot break the file (HUMANN's
-    humann_db, the DB_VERSION line "v4_alpha-full: HUMAnN ...", made it
-    invalid YAML). Safe values, process keys and line order are unchanged.
+    Every block goes through versionsYaml() (roadmap Phase 31, RF3), which
+    writes it in the file's one format: process keys at column 0, each
+    'tool: version' line indented by 4 (whatever the module's heredoc left),
+    a line that continues a version joined to it, and other junk kept only as
+    a YAML comment. A value that would break the YAML is double-quoted, so a
+    version read from a database file or free text cannot make the file
+    unreadable (HUMANN's humann_db, the DB_VERSION line "v4_alpha-full:
+    HUMAnN ...", did). Safe values, process keys and line order are unchanged.
 ----------------------------------------------------------------------------------------
 */
 
-// A version value as a YAML scalar: kept as it is when YAML reads it back as
-// the same text, double-quoted otherwise (a ': ' or ' #' inside, a trailing
-// ':', a tab, or a leading indicator character such as '*' or '['). A value
-// already written as a well-formed quoted scalar is kept
+// A version value as a YAML scalar: double-quoted when, written plain, it
+// would break the file or the mapping (a ': ' or ' #' inside, a trailing ':',
+// a tab or another control character, a leading indicator character such as
+// '*' or '['); kept as it is otherwise. A plain value can still load as
+// another type in a YAML reader (1.20 as the number 1.2, true, null): the
+// file's own reader, parse_versions in bin/summary_common.py, reads text.
+// A value already written as a well-formed quoted scalar (only YAML's
+// escapes inside "...") is kept
 def yamlVersionValue(String value) {
     def v = value.trim()
-    if (v.isEmpty() || v ==~ /"(?:[^"\\]|\\.)*"/ || v ==~ /'(?:[^']|'')*'/) {
+    def escape = /\\(?:[0abtnvfre "\/\\N_LP\t]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})/
+    def double_quoted = '"(?:[^"\\\\\\x00-\\x08\\x0A-\\x1F\\x7F]|' + escape + ')*"'
+    if (v.isEmpty() || v ==~ double_quoted || v ==~ /'(?:[^'\x00-\x08\x0A-\x1F\x7F]|'')*'/) {
         return v
     }
-    def unsafe = v ==~ /[-?:,\[\]{}#&*!|>'"%@`].*/ || v.contains(': ') || v.contains(' #') || v.contains('\t') || v.endsWith(':')
+    def unsafe = v ==~ /[-?:,\[\]{}#&*!|>'"%@`].*/ || v.contains(': ') || v.contains(' #') || v.endsWith(':') || v =~ /[\x00-\x1F\x7F]/
     if (!unsafe) {
         return v
     }
@@ -51,32 +55,36 @@ def yamlVersionValue(String value) {
 }
 
 // A versions.yml text in the file's one format: process lines ("PROCESS":)
-// as they are, each 'tool: version' line as '    tool: <yamlVersionValue>'.
-// A line that is neither (a multi-line version's continuation, a broken
-// heredoc's junk) is joined to the version above it, blank lines dropped
+// as they are, each 'tool: version' line (a quoted tool key too) as
+// '    tool: <yamlVersionValue>'. A line that is neither (a multi-line
+// version's continuation, a broken heredoc's junk) is joined to the version
+// above it; with no version above it (right after a process line), it is
+// kept as a YAML comment. Blank lines are dropped
 def versionsYaml(String text) {
     def lines = []
     text.readLines().each { raw ->
         def line = raw.replaceAll(/\s+$/, '')
-        def tool = line =~ /^\s+([^\s:"]+):(?:\s+(.*))?$/
+        def tool = line =~ /^\s+([^\s:"]+|"[^"]+"):(?:\s+(.*))?$/
         if (line.trim().isEmpty()) {
             return
         }
-        if (line ==~ /\s*"[^"]+":/ || line ==~ /[^\s"].*:/) {
-            lines << [ line.trim(), null ]
+        if (line ==~ /\s*"[^"]+":/ || line ==~ /[^\s"#].*:/) {
+            lines << [ kind: 'process', text: line.trim() ]
         }
         else if (tool.matches()) {
-            lines << [ tool.group(1), (tool.group(2) ?: '').trim() ]
+            lines << [ kind: 'tool', text: tool.group(1), value: (tool.group(2) ?: '').trim() ]
         }
-        else if (lines && lines[-1][1] != null) {
-            lines[-1][1] = (lines[-1][1] + ' ' + line.trim()).trim()
+        else if (lines && lines[-1].kind == 'tool') {
+            lines[-1].value = (lines[-1].value + ' ' + line.trim()).trim()
         }
         else {
-            lines << [ line.trim(), null ]
+            lines << [ kind: 'comment', text: line.trim().replaceAll(/^#\s*/, '').replaceAll(/[\x00-\x08\x0A-\x1F\x7F]/, ' ') ]
         }
     }
-    return lines.collect { key, value ->
-        value == null ? key : (value ? "    ${key}: ${yamlVersionValue(value)}" : "    ${key}:")
+    return lines.collect { l ->
+        l.kind == 'process' ? l.text
+            : l.kind == 'comment' ? "    # ${l.text}"
+            : (l.value ? "    ${l.text}: ${yamlVersionValue(l.value)}" : "    ${l.text}:")
     }.join('\n') + '\n'
 }
 

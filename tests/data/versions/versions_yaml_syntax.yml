@@ -11,3 +11,8 @@
     rgi: 6.0.8
     kma: KMA-1.6.11
   printed on a second line
+"BROKEN_HEREDOC":
+WARNING: locale not set
+    tool: 1.0.3
+    "r-base": 4.2.1
+    path: "C:\data\v2"

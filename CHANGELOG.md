@@ -1505,15 +1505,16 @@ bold label names the full entry below (search for it).
 - `pipeline_info/software_versions.yml` is valid YAML when a version holds YAML syntax:
   with HUMAnN, the `humann_db` line (the database's `DB_VERSION`, `<key>: <provenance>` for
   every pipeline-built HUMAnN database) made the whole file unreadable to a YAML parser.
-  The file is written as before, except that a value with `: `, ` #`, a tab, a trailing `:`
-  or a leading YAML indicator (`*`, `[`, ...) is now double-quoted; the summary reads the
-  quoted value as the same text, and it reads files of earlier runs unchanged.
+  The file is written as before, except that a value with `: `, ` #`, a tab or another
+  control character, a trailing `:` or a leading YAML indicator (`*`, `[`, ...) is now
+  double-quoted; the summary reads the quoted value as the same text, and it reads files
+  of earlier runs unchanged.
 - `RGI_KMER`'s time limit (`ext.time_limit`) is a number of seconds, `7200` (2 h, as
   before), instead of the duration `2.h`, which Nextflow cannot hash: `.nextflow.log` no
   longer has the debug line "Unknown hashing type: class nextflow.util.Duration" for
-  every run with `--rgi_prediction`. A `-c` file that sets a duration (`8.h`) still works,
-  with that log line; give seconds (`ext.time_limit = 28800`) instead
-  (`docs/troubleshooting.md`).
+  every run with `--rgi_prediction`. A `-c` file that sets a duration still works: `8.h`
+  with that log line, a string such as `'8h'` without it; give seconds
+  (`ext.time_limit = 28800`) instead (`docs/troubleshooting.md`).
 - A launch with a `--databases_dir` (the default) no longer prints "The `file()` function
   was called with a glob pattern ... use `files()` instead" on Nextflow 26.04: the check for
   databases in an earlier release's layout looks up its glob patterns (`gtdbtk/release*`,

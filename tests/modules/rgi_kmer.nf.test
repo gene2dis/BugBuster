@@ -65,6 +65,32 @@ nextflow_process {
             assert process.success
             def script = path(process.out.kmer_json.get(0)[1]).resolveSibling(".command.sh").text
             assert script =~ /(?m)^\s*-m 0 \\$/
+            // ext.time_limit is a number of seconds (roadmap Phase 31, RF5)
+            assert script.contains('--time-limit 7200 ')
+        }
+    }
+
+    // A duration string from an older -c file ('8h') is still read as a
+    // duration, as before ext.time_limit became seconds (roadmap Phase 31, RF5)
+    test("a duration string in ext.time_limit is read as a duration") {
+        config "./rgi_kmer_time_limit.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 's1' ],
+                    file("${projectDir}/tests/data/rgi/s1_rgi_bwt.gene_mapping_data.txt", checkIfExists: true)
+                ]
+                input[1] = file("${projectDir}/tests/data/rgi/card_db_no_kmers", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def script = path(process.out.kmer_json.get(0)[1]).resolveSibling(".command.sh").text
+            assert script.contains('--time-limit 28800 ')
         }
     }
 }

@@ -69,7 +69,8 @@ nextflow_workflow {
                     file("${projectDir}/tests/data/versions/versions_yaml_syntax.yml", checkIfExists: true)
                 )
                 input[1] = channel.of(
-                    [ 'QC:NFCORE_FASTP', 'fastp', 'build: 1.4.0' ]
+                    [ 'QC:NFCORE_FASTP', 'fastp', 'build: 1.4.0' ],
+                    [ 'COLOURED', 'tool', '\\u001b[1m1.2.3\\u001b[0m' ]
                 )
                 """
             }
@@ -88,6 +89,16 @@ nextflow_workflow {
             assert yaml['KMARVEL']['card'] == 'CARD 4.0.1 (broadstreet-v4.0.1, https://card.mcmaster.ca)'
             assert yaml['RGI_BWT']['kma'] == 'KMA-1.6.11 printed on a second line'
             assert yaml['QC:NFCORE_FASTP']['fastp'] == 'build: 1.4.0'
+            // a control character (a tool's coloured --version) is quoted, as a space (trim() drops a leading one)
+            assert yaml['COLOURED']['tool'] == '[1m1.2.3 [0m'
+            // junk right after a process line stays a comment inside its block;
+            // a quoted tool key is a tool; a quoted value with an escape YAML
+            // does not have (\\d) is quoted again, so it loads as written
+            def broken = yaml['BROKEN_HEREDOC']
+            assert broken['tool'] == '1.0.3'
+            assert broken['r-base'] == '4.2.1'
+            assert broken['path'] == '"C:\\data\\v2"'
+            assert text.contains('"BROKEN_HEREDOC":\n    # WARNING: locale not set\n    tool: 1.0.3\n')
             // a safe value keeps its plain form, a quoted one is not quoted twice
             assert text.contains('    humann: 4.0.0.alpha.2\n')
             assert text.contains('    rgi: 6.0.8\n')
