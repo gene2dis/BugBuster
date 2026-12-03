@@ -26,7 +26,7 @@ input:
       description: Sample metadata (meta.id is the sample name; must not contain 's__' or 't__', a HUMAnN 4.0.0a2 defect enforced at the input check)
   - reads:
       type: file
-      description: Host-removed reads (R1, R2 and optional singleton file; gzipped or plain FASTQ). Concatenated into one input, mates counted as separate reads
+      description: Host-removed reads (R1, R2 and optional singleton file; gzipped or plain FASTQ). Concatenated into one input, the R1 / R2 read IDs made <id>/1 and <id>/2 so HUMAnN (which keys reads by ID) counts the mates as separate reads
       pattern: "*.{fastq,fq}{,.gz}"
   - humann_db:
       type: directory

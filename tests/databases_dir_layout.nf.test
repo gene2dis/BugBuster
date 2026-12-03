@@ -43,6 +43,55 @@ nextflow_pipeline {
             assert warning != null
             assert warning.contains("(release232)")
             assert !warning.contains("release_232")
+            // the sylph, checkm2 and cog patterns match nothing here: file()
+            // warned for those too (Phase 31, RF1)
+            assert !path("${outputDir}/../meta/nextflow.log").readLines().any { line -> line.contains("called with a glob pattern") }
+        }
+    }
+
+    // Roadmap Phase 31, RF1 (Phase 30 finding F1): the check called file()
+    // with its glob patterns, which Nextflow 26.04 answers with "The file()
+    // function was called with a glob pattern ... use files() instead" on
+    // every launch with a databases_dir (when a pattern matches no file or
+    // several: here sylph's matches two). The warning must still name an old
+    // folder found through a literal path and through each glob pattern
+    test("Earlier-layout warning for a literal path and each glob pattern; no file() glob warning") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                databases_dir = {
+                    def store = new File("${outputDir}", "store")
+                    new File(store, "kraken/k2_ref_db").mkdirs()
+                    new File(store, "gtdbtk/release232").mkdirs()
+                    ['sylph/old.syldb', 'sylph/old.syl2db', 'checkm2/uniref100.KO.1.dmnd', 'cog/cog-24.def.tab'].each { f ->
+                        def file = new File(store, f)
+                        file.parentFile.mkdirs()
+                        file.text = ''
+                    }
+                    store.absolutePath
+                }()
+                quality_control    = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                nonpareil          = false
+                results_summary    = false
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def lines = path("${outputDir}/../meta/nextflow.log").readLines()
+            def warning = lines.find { line -> line.contains("in the layout of an earlier release") }
+            assert warning != null
+            ['k2_ref_db', 'release232', 'old.syldb', 'old.syl2db', 'uniref100.KO.1.dmnd', 'cog-24.def.tab'].each { name ->
+                assert warning.contains(name)
+            }
+            assert !lines.any { line -> line.contains("called with a glob pattern") }
         }
     }
 }

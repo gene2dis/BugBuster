@@ -95,8 +95,10 @@ TABLE_DOCS = {
                                                              "an estimate of cells, like args_oap_ncell but from "
                                                              "other marker genes, so the two differ"),
             ("func_reads_assigned, func_fraction_annotated", "read functional profile: reads the backend assigned "
-                                                             "(Woltka: to WoL ORFs, mates counted separately) and "
-                                                             "the share of them with any functional term"),
+                                                             "(Woltka: to WoL ORFs; HUMAnN: every read given to it; "
+                                                             "mates counted separately) and the share of them with "
+                                                             "any functional term (HUMAnN: the reads it did not leave "
+                                                             "unmapped, 1 - READS_UNMAPPED / reads given)"),
             ("pct_reads_on_genes", "% of the sample's reads (mates counted separately) featureCounts placed on "
                                    "predicted genes of its assembly (--contig_level_functional; assembly_read_use): "
                                    "the reads the contig-level TPM describes"),
@@ -378,7 +380,8 @@ TABLE_DOCS = {
             ("abundance_cpge", "CPGE: reads per kb per genome equivalent (RPK / genome equivalents; "
                                "see CPGE in the units list). Blank without MicrobeCensus, or for SUPER-FOCUS"),
             ("abundance_native, native_unit", "abundance in the backend's unit (Woltka, SUPER-FOCUS: reads, mates "
-                                              "counted separately and fractional for multi-hit reads; HUMAnN: RPK)"),
+                                              "counted separately and fractional for multi-hit reads; HUMAnN: RPK, "
+                                              "mates counted separately)"),
         ],
     },
     "function_read_<ontology>": {

@@ -50,6 +50,113 @@ nextflow_workflow {
             assert text.contains('"gene2dis/BugBuster":\n    pipeline: ')
             // nothing but quoted process keys and 4-space tool lines
             assert text.readLines().every { line -> line ==~ /"[^"]+":/ || line ==~ /    [A-Za-z0-9_.+\-]+: \S.*/ }
+            assert new org.yaml.snakeyaml.Yaml().load(text) instanceof Map
+        }
+    }
+
+    // Roadmap Phase 31, RF3 (Phase 30 finding F3): a version read from a
+    // database file or free text (HUMAnN's DB_VERSION line "<key>: <provenance>")
+    // made software_versions.yml invalid YAML. A value with YAML syntax is
+    // double-quoted; a safe one is written as before
+    test("versions that hold YAML syntax are quoted and read back as written") {
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            workflow {
+                """
+                input[0] = channel.of(
+                    file("${projectDir}/tests/data/versions/versions_yaml_syntax.yml", checkIfExists: true)
+                )
+                input[1] = channel.of(
+                    [ 'QC:NFCORE_FASTP', 'fastp', 'build: 1.4.0' ],
+                    [ 'COLOURED', 'tool', '\\u001b[1m1.2.3\\u001b[0m' ],
+                    [ 'C1', 'tool', '1.2\\u009b3' ]
+                )
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            def text = path("${outputDir}/pipeline_info/software_versions.yml").text
+            def yaml = new org.yaml.snakeyaml.Yaml().load(text)
+            def humann = yaml['READ_FUNCTIONAL:HUMANN']
+            assert humann['humann'] == '4.0.0.alpha.2'
+            assert humann['humann_db'] == 'v4_alpha-full: HUMAnN v4_alpha (full ChocoPhlAn, UniRef90 EC-filtered, full_mapping_v4_alpha); MetaPhlAn mpa_vOct22_CHOCOPhlAnSGB_202403'
+            def dbcan = yaml['FUNCTIONAL_ANNOTATION:RUN_DBCAN']
+            assert dbcan['dbcan_db'] == 'dbCAN V14 # 2025-08'
+            assert dbcan['tool'] == '*pinned'
+            assert yaml['KMARVEL']['card'] == 'CARD 4.0.1 (broadstreet-v4.0.1, https://card.mcmaster.ca)'
+            // a line that is not 'tool: version' is a comment, not part of the
+            // version above: parse_versions never read it either
+            assert yaml['RGI_BWT']['kma'] == 'KMA-1.6.11'
+            assert text.contains('    kma: KMA-1.6.11\n    # printed on a second line\n')
+            assert yaml['QC:NFCORE_FASTP']['fastp'] == 'build: 1.4.0'
+            // a control character (a tool's coloured --version) is quoted, as a space (trim() drops a leading one)
+            assert yaml['COLOURED']['tool'] == '[1m1.2.3 [0m'
+            // a C1 control (8-bit CSI) as well
+            assert yaml['C1']['tool'] == '1.2 3'
+            // junk right after a process line stays a comment inside its block;
+            // a quoted tool key is a tool; a quoted value with an escape YAML
+            // does not have (\\d) is quoted again, so it loads as written
+            def broken = yaml['BROKEN_HEREDOC']
+            assert broken['tool'] == '1.0.3'
+            assert broken['r-base'] == '4.2.1'
+            assert broken['path'] == '"C:\\data\\v2"'
+            // a quoted key with no value, indented under a process, is a tool
+            assert broken.containsKey('empty-tool') && broken['empty-tool'] == null
+            assert broken['after'] == 2.0
+            assert text.contains('"BROKEN_HEREDOC":\n    # WARNING: locale not set\n    tool: 1.0.3\n')
+            // a safe value keeps its plain form, a quoted one is not quoted twice
+            assert text.contains('    humann: 4.0.0.alpha.2\n')
+            assert text.contains('    rgi: 6.0.8\n')
+            assert text.contains('    card: "CARD 4.0.1 (broadstreet-v4.0.1, https://card.mcmaster.ca)"\n')
+        }
+    }
+
+    // The same with the real HUMANN module on its committed fixture, whose
+    // DB_VERSION ("fixture: HUMAnN 4.0.0a2 ...") has the ": " of a
+    // pipeline-built database
+    test("software_versions.yml of a HUMAnN run is valid YAML") {
+        config "../modules/humann.config"
+
+        setup {
+            run("HUMANN") {
+                script "../../modules/local/humann/main.nf"
+                process {
+                    """
+                    input[0] = [
+                        [ id: 'htest' ],
+                        [
+                            file("${projectDir}/tests/data/humann/reads/htest_R1.fastq.gz", checkIfExists: true),
+                            file("${projectDir}/tests/data/humann/reads/htest_R2.fastq.gz", checkIfExists: true)
+                        ],
+                        file("${projectDir}/tests/data/humann/db", checkIfExists: true)
+                    ]
+                    """
+                }
+            }
+        }
+
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            workflow {
+                """
+                input[0] = HUMANN.out.versions
+                input[1] = channel.empty()
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            def text = path("${outputDir}/pipeline_info/software_versions.yml").text
+            def humann = new org.yaml.snakeyaml.Yaml().load(text)['HUMANN']
+            assert humann['humann'] == '4.0.0.alpha.2'
+            assert humann['humann_db'] == path("${projectDir}/tests/data/humann/db/DB_VERSION").readLines()[0]
         }
     }
 }

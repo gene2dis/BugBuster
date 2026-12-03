@@ -28,7 +28,13 @@
         -> a sample without reads short-circuits to empty tables without
         invoking the tool
       - R1, R2 and the singleton file are concatenated into one FASTQ under a
-        fixed name (mates are separate reads, the HUMAnN convention). Sample
+        fixed name (mates are separate reads, the HUMAnN convention). HUMAnN
+        keys its read store by read ID, so mates that share an ID (Illumina
+        names both '@<id>') were merged into one read after the search: a pair
+        counted once in READS_UNMAPPED and the RPKs. The R1 / R2 IDs get '/1'
+        and '/2' (an existing /1 or /2 replaced; the rest of the header line
+        dropped), so every mate is its own read, as the translated search
+        already treats it (roadmap Phase 31, RF4; design doc Q25). Sample
         ids containing 's__' or 't__' are rejected at the input check (a
         profile header line holding both crashes 4.0.0a2's prescreen parser,
         Q2 bug 2)
@@ -79,7 +85,14 @@ process HUMANN {
     def prefix = task.ext.prefix ?: "${meta.id}"
     // the one MetaPhlAn database HUMAnN 4.0.0a2 accepts (design doc Q2)
     def mpa_index = 'mpa_vOct22_CHOCOPhlAnSGB_202403'
-    def read_list = reads instanceof List ? reads.join(' ') : "${reads}"
+    def read_files = reads instanceof List ? reads : [reads]
+    // R1 -> '<id>/1', R2 -> '<id>/2' (RF4: HUMAnN merges reads by ID); the
+    // singleton file and a single-file sample keep their names
+    def concat = read_files.withIndex().collect { f, i ->
+        (read_files.size() >= 2 && i < 2)
+            ? "gzip -cdf ${f} | awk 'NR % 4 == 1 { id = \$1; sub(/\\/[12]\$/, \"\", id); \$0 = id \"/${i + 1}\" } { print }' >> reads.fastq"
+            : "gzip -cdf ${f} >> reads.fastq"
+    }.join('\n    ')
     """
     for sub in chocophlan uniref utility_mapping metaphlan; do
         if [ ! -d ${humann_db}/\${sub} ]; then
@@ -92,7 +105,8 @@ process HUMANN {
         exit 1
     fi
 
-    gzip -cdf ${read_list} > reads.fastq
+    rm -f reads.fastq
+    ${concat}
     n_lines=\$(wc -l < reads.fastq)
     if [ \$((n_lines % 4)) -ne 0 ]; then
         echo "ERROR: the concatenated reads have \${n_lines} lines, not a multiple of 4 (expected 4-line FASTQ records)" >&2

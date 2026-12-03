@@ -632,6 +632,24 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **HUMAnN counts every mate of a pair** (roadmap Phase 31, RF4): the module now gives
+  R1 and R2 reads the IDs `<id>/1` and `<id>/2` before HUMAnN runs. HUMAnN keys reads by
+  ID, and with the shared Illumina IDs it merged each pair into one read after the search,
+  so `READS_UNMAPPED` counted pairs while the annotated fraction divided by mates:
+  `func_fraction_annotated` was about 0.58 where HUMAnN's own figure was 0.16 (now 0.14,
+  the share of mates mapped). The HUMAnN gene-family, reaction and pathway values, the
+  read function abundance and CPGE rise by about 1.6 × on a real sample, with the same
+  features and nearly the same relative profiles (pathways Pearson 0.999, gene families
+  0.978). Rerun HUMAnN results before comparing them with earlier ones. Before / after:
+  `docs/benchmarks/humann_mate_ids_2026.md`.
+- `WOLTKA_ALIGN` requests 80 GB × attempt (capped by `--max_memory`) instead of 256 GB:
+  its peak is the WoLr2 index, 64.8-65.0 GB on every sample measured. A 500 GB local pool
+  now runs more than one Woltka alignment at a time. `docs/deployment.md` (Sizing the
+  local pool) and `docs/troubleshooting.md` explain why, with the local executor, the
+  assembly can start hours late behind the 16-CPU read-level steps (the executor has no
+  priorities, and a 16-CPU task waits for 16 free CPUs): give such runs room for two
+  16-CPU tasks (32-40 CPUs). The memory change does not shorten that wait in a pool with
+  room for only one.
 - The decontamination genome registries of `config/databases.config` are renamed
   `host_ref_db` (was `bowtie_ref_host_index`) and `phix_ref_db` (was
   `bowtie_ref_genomes_for_build`): both aligners build their index from them (issue
@@ -1484,6 +1502,26 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- `pipeline_info/software_versions.yml` is valid YAML when a version holds YAML syntax:
+  with HUMAnN, the `humann_db` line (the database's `DB_VERSION`, `<key>: <provenance>` for
+  every pipeline-built HUMAnN database) made the whole file unreadable to a YAML parser.
+  A value with `: `, ` #`, a tab or another control character, a trailing `:` or a
+  leading YAML indicator (`*`, `[`, ...) is now double-quoted. Tool lines are indented by
+  four spaces, blank lines are dropped, and any other line (a module's stray output, a
+  version's second line) is kept as a `# ...` comment under its process. The summary reads
+  the same versions as before, quoted values as the same text, and files of earlier runs
+  unchanged; it now also reads a tool key written in quotes.
+- `RGI_KMER`'s time limit (`ext.time_limit`) is a number of seconds, `7200` (2 h, as
+  before), instead of the duration `2.h`, which Nextflow cannot hash: `.nextflow.log` no
+  longer has the debug line "Unknown hashing type: class nextflow.util.Duration" for
+  every run with `--rgi_prediction`. A `-c` file that sets a duration still works: `8.h`
+  with that log line, a string such as `'8h'` without it; give seconds
+  (`ext.time_limit = 28800`) instead (`docs/troubleshooting.md`).
+- A launch with a `--databases_dir` (the default) no longer prints "The `file()` function
+  was called with a glob pattern ... use `files()` instead" on Nextflow 26.04: the check for
+  databases in an earlier release's layout looks up its glob patterns (`gtdbtk/release*`,
+  `sylph/*.syl*db`, `checkm2/*.dmnd`, `cog/*.def.tab`) with `files()`. The check itself is
+  unchanged.
 - An assembly whose contigs pass `--bbmap_length` but give Pyrodigal no gene no longer
   stops the run: EGGNOG_MAPPER_SEARCH, EGGNOG_MAPPER_ANNOTATE and DEEPARG_CONTIGS write
   the header-only tables of a run without hits instead of running their tool on an empty

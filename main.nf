@@ -446,12 +446,15 @@ workflow {
     // they are downloaded a second time
     if (params.databases_dir) {
         // gtdbtk/release[0-9]*: the old unpacked folder (release232), not the
-        // current store gtdbtk/release_232/ (roadmap Phase 21, RV12; review R3-01)
+        // current store gtdbtk/release_232/ (roadmap Phase 21, RV12; review R3-01).
+        // files(), not file(): file() with a glob pattern warns on every launch
+        // from Nextflow 26.04 (roadmap Phase 31, RF1); files() returns a literal
+        // path as a one-element list whether or not it exists
         def old_layout = ['kraken/k2_ref_db', 'metabuli_db', 'genomad_db', 'deeparg_db', 'gtdbtk/release[0-9]*',
                           'eggnog/eggnog_db', 'dbcan/dbcan_db', 'bakta/bakta_db', 'woltka/woltka_db',
                           'superfocus/superfocus_db', 'humann/humann_db', 'kmarvel/kmarvel_db', 'rgi/card_db',
                           'sylph/*.syl*db', 'checkm2/*.dmnd', 'cog/*.def.tab']
-            .collectMany { p -> [file("${params.databases_dir}/${p}", type: 'any')].flatten().findAll { f -> f.exists() } }
+            .collectMany { p -> files("${params.databases_dir}/${p}", type: 'any').findAll { f -> f.exists() } }
         if (old_layout) {
             log.warn "--databases_dir ${params.databases_dir} holds databases in the layout of an earlier release (${old_layout*.name.join(', ')}), which this release does not reuse: it stores them in <databases_dir>/<database>/<key>/ and downloads any it does not find there. Pass the old ones with the --custom_* options, or delete them to free the space (see CHANGELOG)"
         }

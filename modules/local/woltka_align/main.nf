@@ -34,8 +34,9 @@
 
 process WOLTKA_ALIGN {
     tag "${meta.id}"
+    // memory: 80 GB x attempt from WOLTKA_ALIGN's withName block in
+    // config/modules.config (roadmap Phase 31, RF2), not process_high_memory
     label 'process_high'
-    label 'process_high_memory'
 
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
         'https://depot.galaxyproject.org/singularity/bowtie2:2.5.5--ha27dd3b_0' :

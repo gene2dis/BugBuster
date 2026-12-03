@@ -32,7 +32,12 @@ Summary rows (decided at T8c plan review):
   any       reads_assigned  = reads given to HUMAnN (--input-reads, counted
                               by the module; mates count separately)
             reads_annotated = reads_assigned - READS_UNMAPPED (READS_UNMAPPED
-                              is a raw read count even under RPKs, verified)
+                              is a raw read count even under RPKs, verified).
+                              Both count mates only because the module gives
+                              R1 / R2 distinct IDs ('/1', '/2'): HUMAnN keys
+                              reads by ID, and with shared IDs READS_UNMAPPED
+                              counted pairs (0.58 instead of 0.14; roadmap
+                              Phase 31, RF4)
   ko/ec/metacyc  reads_* blank; fraction_annotated = share of the
                  unstratified gene-family RPK (excluding READS_UNMAPPED) that
                  carries >= 1 term of the ontology (metacyc: pathway RPK has

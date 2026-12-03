@@ -38,6 +38,18 @@ nextflow run main.nf \
     -profile singularity
 ```
 
+### Sizing the local pool
+
+With the local executor, `--max_cpus` and `--max_memory` are the run's whole pool as well
+as each task's cap. The executor has no priorities: it starts any queued task that fits,
+so a 16-CPU task (`MEGAHIT`, `WOLTKA_ALIGN`, `HUMANN`, `EGGNOG_MAPPER_SEARCH`) waits until
+16 CPUs are free at once while smaller tasks take the CPUs freed in between. A run that
+assembles and also runs read-level steps (ARGs-OAP, RGI, K-MARVEL, Woltka, HUMAnN) should
+have room for two 16-CPU tasks, `--max_cpus 32` or more (40 with the 2-8 CPU tasks
+beside them); in a 28-CPU pool the assembly can start hours late, behind the read-level
+16-CPU tasks queued before it. See
+[troubleshooting](troubleshooting.md#the-assembly-megahit-starts-hours-after-the-run-while-read-level-steps-run).
+
 ---
 
 ## HPC Clusters (SLURM)
