@@ -17,15 +17,26 @@ CPGE_GE_SOURCE = "genome equivalents estimated with MicrobeCensus (bases sequenc
 GTDB_SUFFIX = re.compile(r"_[A-Z]+$")
 ACCESSION = re.compile(r"(GC[AF]_\d+\.\d+)")
 
-VERSION_PROCESS = re.compile(r'^\s*"([^"]+)":\s*$')
-VERSION_TOOL = re.compile(r"^\s+([A-Za-z0-9_.+\-]+):\s*(\S.*)?$")
+VERSION_PROCESS = re.compile(r'^(\s*)"([^"]+)":\s*$')
+VERSION_TOOL = re.compile(r'^\s+([A-Za-z0-9_.+\-]+|"[^"]+"):\s*(\S.*)?$')
+# YAML's double-quoted escapes (the set SOFTWARE_VERSIONS keeps as written)
+YAML_ESCAPE = r'\\(?:[0abtnvfre "/\\N_LP\t]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})'
+YAML_ESCAPE_CHARS = {"0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v", "f": "\f",
+                     "r": "\r", "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\", "N": "\x85", "_": "\xa0",
+                     "L": "\u2028", "P": "\u2029"}
+
+
+def _yaml_escape(m):
+    e = m.group(0)[1:]
+    return chr(int(e[1:], 16)) if e[0] in "xuU" else YAML_ESCAPE_CHARS[e]
 
 
 def unquote_yaml_scalar(value):
-    """A YAML double- or single-quoted scalar's text (\\ \" and '' undone); any other value with stray
+    """A YAML double-quoted scalar's text (YAML's escapes decoded) or single-quoted one's ('' undone); any
+    other value, a "..." with an escape YAML does not have included (an older file's "C:\\data"), with stray
     double quotes stripped from its ends, as parse_versions always did."""
-    if len(value) >= 2 and value[0] == value[-1] == '"' and re.fullmatch(r'"(?:[^"\\]|\\.)*"', value):
-        return re.sub(r'\\(.)', lambda m: {"t": "\t", "n": "\n"}.get(m.group(1), m.group(1)), value[1:-1])
+    if len(value) >= 2 and value[0] == value[-1] == '"' and re.fullmatch(r'"(?:[^"\\]|' + YAML_ESCAPE + r')*"', value):
+        return re.sub(YAML_ESCAPE, _yaml_escape, value[1:-1])
     if len(value) >= 2 and value[0] == value[-1] == "'" and re.fullmatch(r"'(?:[^']|'')*'", value):
         return value[1:-1].replace("''", "'")
     return value.strip('"')
@@ -37,22 +48,25 @@ def parse_versions(text):
     Not YAML parsing on purpose: published files are not always valid YAML (the removed KARGVA's
     tab-indented heredoc left its terminator in older results; RGI_BWT/RGI_KMER write multi-line junk). A process is a
     quoted key ending in ':' ("QC:FASTP": -> FASTP, the name after the last ':'); its tools are the
-    indented 'tool: version' lines below it. A tool with no version, or an error message for one,
+    indented 'tool: version' lines below it (a quoted tool key too; an indented quoted key with no
+    version is a tool when it is indented deeper than its process line). A tool with no version, or an error message for one,
     is 'unknown'. A version SOFTWARE_VERSIONS quoted because it holds YAML syntax (roadmap Phase 31,
     RF3: "v4_alpha-full: HUMAnN ...") is unquoted, so old and new files give the same text.
     """
-    out, current = {}, None
+    out, current, process_indent = {}, None, -1
     for line in str(text or "").splitlines():
         m = VERSION_PROCESS.match(line)
-        if m:
-            current = out.setdefault(m.group(1).split(":")[-1], {})
+        # an indented quoted key under a process line is a tool with no version, as SOFTWARE_VERSIONS reads it
+        if m and (process_indent < 0 or len(m.group(1)) <= process_indent):
+            current = out.setdefault(m.group(2).split(":")[-1], {})
+            process_indent = len(m.group(1))
             continue
         m = VERSION_TOOL.match(line)
         if m and current is not None:
             value = unquote_yaml_scalar((m.group(2) or "").strip())
             if not value or "invalid option" in value.lower() or "error" in value.lower():
                 value = "unknown"
-            current.setdefault(m.group(1), value)
+            current.setdefault(m.group(1).strip('"'), value)
     return out
 
 

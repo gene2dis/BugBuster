@@ -642,7 +642,7 @@ bold label names the full entry below (search for it).
   features and nearly the same relative profiles (pathways Pearson 0.999, gene families
   0.978). Rerun HUMAnN results before comparing them with earlier ones. Before / after:
   `docs/benchmarks/humann_mate_ids_2026.md`.
-- `WOLTKA_ALIGN` requests 80 GB (160 GB on the out-of-memory retry) instead of 256 GB:
+- `WOLTKA_ALIGN` requests 80 GB × attempt (capped by `--max_memory`) instead of 256 GB:
   its peak is the WoLr2 index, 64.8-65.0 GB on every sample measured. A 500 GB local pool
   now runs more than one Woltka alignment at a time. `docs/deployment.md` (Sizing the
   local pool) and `docs/troubleshooting.md` explain why, with the local executor, the
@@ -1505,10 +1505,12 @@ bold label names the full entry below (search for it).
 - `pipeline_info/software_versions.yml` is valid YAML when a version holds YAML syntax:
   with HUMAnN, the `humann_db` line (the database's `DB_VERSION`, `<key>: <provenance>` for
   every pipeline-built HUMAnN database) made the whole file unreadable to a YAML parser.
-  The file is written as before, except that a value with `: `, ` #`, a tab or another
-  control character, a trailing `:` or a leading YAML indicator (`*`, `[`, ...) is now
-  double-quoted; the summary reads the quoted value as the same text, and it reads files
-  of earlier runs unchanged.
+  A value with `: `, ` #`, a tab or another control character, a trailing `:` or a
+  leading YAML indicator (`*`, `[`, ...) is now double-quoted. Tool lines are indented by
+  four spaces, blank lines are dropped, and any other line (a module's stray output, a
+  version's second line) is kept as a `# ...` comment under its process. The summary reads
+  the same versions as before, quoted values as the same text, and files of earlier runs
+  unchanged; it now also reads a tool key written in quotes.
 - `RGI_KMER`'s time limit (`ext.time_limit`) is a number of seconds, `7200` (2 h, as
   before), instead of the duration `2.h`, which Nextflow cannot hash: `.nextflow.log` no
   longer has the debug line "Unknown hashing type: class nextflow.util.Duration" for

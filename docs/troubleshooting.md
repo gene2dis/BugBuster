@@ -841,8 +841,9 @@ while the pin is `microbecensus:1.1.1--pyhca03a8a_2`.
 
 **Cause:** the Web of Life (WoLr2) Bowtie2 index is 93.6 GB on disk; loading it peaks
 at 64.8-65.0 GB of RAM (measured with 16 threads, on every sample), so plan for **at
-least 68 GB**. The task requests 80 GB, and 160 GB on the retry after an out-of-memory
-failure, capped by `--max_memory`.
+least 68 GB**. The task requests 80 GB × attempt (80, 160, then 240 GB when a failure
+with a retried exit status, such as an out-of-memory kill, is retried), capped by
+`--max_memory`; at the cap an out-of-memory kill is not retried.
 
 **Solution:** run on a node with ≥ 68 GB available and set `--max_memory`
 accordingly (e.g. `--max_memory 96.GB`). There is no smaller WoLr2 index for

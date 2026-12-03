@@ -284,9 +284,10 @@ The tuples of one process become one block with its tools sorted, identical bloc
 from per-sample tasks collapse to one, and the file keeps its format. Every value goes
 through `versionsYaml()` there: one that would break the YAML (a `: ` or ` #` inside, a
 leading `*` or `[`, as in a database's free-text provenance, a control character) is
-double-quoted, a version printed over several lines is joined into one, and other junk a
-heredoc left is kept as a YAML comment, so a module need not quote a version it reads
-from a file; `bin/summary_common.py` `parse_versions` unquotes it.
+double-quoted, and any other line a heredoc left (junk, a version's second line) is kept
+as a YAML comment, so a module need not quote a version it reads from a file;
+`bin/summary_common.py` `parse_versions` unquotes it. A multi-line version from a topic
+tuple is joined into one line.
 `tests/subworkflows/software_versions*.nf.test` cover both sources.
 
 Every tool name a module writes there needs a row in `assets/report/tool_references.tsv`

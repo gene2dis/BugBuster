@@ -30,12 +30,15 @@ process RGI_KMER {
         // Wall-clock cap in seconds, enforced by the wrapper (modules.config
         // ext.time_limit). A number, not a Duration: Nextflow cannot hash a
         // Duration in ext (a debug "Unknown hashing type" warning; roadmap
-        // Phase 31, RF5). A Duration or a duration string ('8h') from an
-        // older -c file still works
-        def time_limit_ext = task.ext.time_limit ?: 7200
+        // Phase 31, RF5). Any number of seconds (0: no limit, as the wrapper
+        // reads it); a Duration or a duration string ('8h') from an older -c
+        // file still works. != null, not ?: (Groovy reads 0 as false)
+        def time_limit_ext = task.ext.time_limit != null ? task.ext.time_limit : 7200
+        def time_limit_text = time_limit_ext.toString().trim()
         def time_limit = time_limit_ext instanceof Duration ? time_limit_ext.toSeconds()
-            : time_limit_ext.toString().trim() ==~ /\d+/ ? (time_limit_ext.toString().trim() as Long)
-            : (time_limit_ext.toString() as Duration).toSeconds()
+            : time_limit_ext instanceof Number ? Math.round(time_limit_ext as Double)
+            : time_limit_text ==~ /\d+(\.\d*)?/ ? Math.round(time_limit_text as Double)
+            : (time_limit_text as Duration).toSeconds()
         
         """
         set +u

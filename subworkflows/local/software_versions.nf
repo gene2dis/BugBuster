@@ -22,15 +22,24 @@
     line-based.
 
     Every block goes through versionsYaml() (roadmap Phase 31, RF3), which
-    writes it in the file's one format: process keys at column 0, each
+    writes it in the file's one format: process keys as they are, each
     'tool: version' line indented by 4 (whatever the module's heredoc left),
-    a line that continues a version joined to it, and other junk kept only as
-    a YAML comment. A value that would break the YAML is double-quoted, so a
-    version read from a database file or free text cannot make the file
-    unreadable (HUMANN's humann_db, the DB_VERSION line "v4_alpha-full:
-    HUMAnN ...", did). Safe values, process keys and line order are unchanged.
+    blank lines dropped, and any other line (a heredoc's junk, a version's
+    second line) kept only as a YAML comment, so YAML readers and
+    parse_versions in bin/summary_common.py see the same versions. A value
+    that would break the YAML is double-quoted, so a version read from a
+    database file or free text cannot make the file unreadable (HUMANN's
+    humann_db, the DB_VERSION line "v4_alpha-full: HUMAnN ...", did). Safe
+    values, process keys and line order are unchanged.
 ----------------------------------------------------------------------------------------
 */
+
+// Characters YAML does not allow in a document (C0 and C1 controls except
+// tab, LF, CR and NEL; surrogates; U+FFFE, U+FFFF), and the same with tab,
+// LF, CR and NEL: what a quoted scalar or a comment cannot hold as written
+def yamlBadChars() {
+    return /[\x00-\x08\x0A-\x1F\x7F-\x9F\x{D800}-\x{DFFF}\x{FFFE}\x{FFFF}]/
+}
 
 // A version value as a YAML scalar: double-quoted when, written plain, it
 // would break the file or the mapping (a ': ' or ' #' inside, a trailing ':',
@@ -43,42 +52,44 @@
 def yamlVersionValue(String value) {
     def v = value.trim()
     def escape = /\\(?:[0abtnvfre "\/\\N_LP\t]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})/
-    def double_quoted = '"(?:[^"\\\\\\x00-\\x08\\x0A-\\x1F\\x7F]|' + escape + ')*"'
-    if (v.isEmpty() || v ==~ double_quoted || v ==~ /'(?:[^'\x00-\x08\x0A-\x1F\x7F]|'')*'/) {
+    def double_quoted = '"(?:[^"\\\\\\x00-\\x08\\x0A-\\x1F\\x7F-\\x9F\\x{D800}-\\x{DFFF}\\x{FFFE}\\x{FFFF}]|' + escape + ')*"'
+    if (v.isEmpty() || v ==~ double_quoted || v ==~ /'(?:[^'\x00-\x08\x0A-\x1F\x7F-\x9F\x{D800}-\x{DFFF}\x{FFFE}\x{FFFF}]|'')*'/) {
         return v
     }
-    def unsafe = v ==~ /[-?:,\[\]{}#&*!|>'"%@`].*/ || v.contains(': ') || v.contains(' #') || v.endsWith(':') || v =~ /[\x00-\x1F\x7F]/
+    def unsafe = v ==~ /[-?:,\[\]{}#&*!|>'"%@`].*/ || v.contains(': ') || v.contains(' #') || v.endsWith(':') || v.contains('\t') || v =~ yamlBadChars()
     if (!unsafe) {
         return v
     }
-    return '"' + v.replace('\\', '\\\\').replace('"', '\\"').replaceAll(/[\x00-\x08\x0A-\x1F\x7F]/, ' ') + '"'
+    return '"' + v.replace('\\', '\\\\').replace('"', '\\"').replaceAll(yamlBadChars(), ' ') + '"'
 }
 
 // A versions.yml text in the file's one format: process lines ("PROCESS":)
 // as they are, each 'tool: version' line (a quoted tool key too) as
-// '    tool: <yamlVersionValue>'. A line that is neither (a multi-line
-// version's continuation, a broken heredoc's junk) is joined to the version
-// above it; with no version above it (right after a process line), it is
-// kept as a YAML comment. Blank lines are dropped
+// '    tool: <yamlVersionValue>'. An indented quoted key with no value is a
+// tool when it is indented deeper than the process line above it. Any other
+// line is kept as a YAML comment ('    # ...'), not joined to the version
+// above: parse_versions never read such lines, so the summary's versions
+// stay as they were. Blank lines are dropped
 def versionsYaml(String text) {
     def lines = []
+    def process_indent = -1
     text.readLines().each { raw ->
         def line = raw.replaceAll(/\s+$/, '')
-        def tool = line =~ /^\s+([^\s:"]+|"[^"]+"):(?:\s+(.*))?$/
         if (line.trim().isEmpty()) {
             return
         }
-        if (line ==~ /\s*"[^"]+":/ || line ==~ /[^\s"#].*:/) {
+        def indent = line.length() - line.replaceAll(/^\s+/, '').length()
+        def tool = line =~ /^\s+([^\s:"]+|"[^"]+"):(?:\s+(.*))?$/
+        def quoted_key = line ==~ /\s*"[^"]+":/
+        if ((quoted_key && (process_indent < 0 || indent <= process_indent)) || line ==~ /[^\s"#].*:/) {
             lines << [ kind: 'process', text: line.trim() ]
+            process_indent = indent
         }
         else if (tool.matches()) {
             lines << [ kind: 'tool', text: tool.group(1), value: (tool.group(2) ?: '').trim() ]
         }
-        else if (lines && lines[-1].kind == 'tool') {
-            lines[-1].value = (lines[-1].value + ' ' + line.trim()).trim()
-        }
         else {
-            lines << [ kind: 'comment', text: line.trim().replaceAll(/^#\s*/, '').replaceAll(/[\x00-\x08\x0A-\x1F\x7F]/, ' ') ]
+            lines << [ kind: 'comment', text: line.trim().replaceAll(/^#\s*/, '').replaceAll(yamlBadChars(), ' ').replace('\t', ' ') ]
         }
     }
     return lines.collect { l ->

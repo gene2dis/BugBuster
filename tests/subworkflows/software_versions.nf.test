@@ -70,7 +70,8 @@ nextflow_workflow {
                 )
                 input[1] = channel.of(
                     [ 'QC:NFCORE_FASTP', 'fastp', 'build: 1.4.0' ],
-                    [ 'COLOURED', 'tool', '\\u001b[1m1.2.3\\u001b[0m' ]
+                    [ 'COLOURED', 'tool', '\\u001b[1m1.2.3\\u001b[0m' ],
+                    [ 'C1', 'tool', '1.2\\u009b3' ]
                 )
                 """
             }
@@ -87,10 +88,15 @@ nextflow_workflow {
             assert dbcan['dbcan_db'] == 'dbCAN V14 # 2025-08'
             assert dbcan['tool'] == '*pinned'
             assert yaml['KMARVEL']['card'] == 'CARD 4.0.1 (broadstreet-v4.0.1, https://card.mcmaster.ca)'
-            assert yaml['RGI_BWT']['kma'] == 'KMA-1.6.11 printed on a second line'
+            // a line that is not 'tool: version' is a comment, not part of the
+            // version above: parse_versions never read it either
+            assert yaml['RGI_BWT']['kma'] == 'KMA-1.6.11'
+            assert text.contains('    kma: KMA-1.6.11\n    # printed on a second line\n')
             assert yaml['QC:NFCORE_FASTP']['fastp'] == 'build: 1.4.0'
             // a control character (a tool's coloured --version) is quoted, as a space (trim() drops a leading one)
             assert yaml['COLOURED']['tool'] == '[1m1.2.3 [0m'
+            // a C1 control (8-bit CSI) as well
+            assert yaml['C1']['tool'] == '1.2 3'
             // junk right after a process line stays a comment inside its block;
             // a quoted tool key is a tool; a quoted value with an escape YAML
             // does not have (\\d) is quoted again, so it loads as written
@@ -98,6 +104,9 @@ nextflow_workflow {
             assert broken['tool'] == '1.0.3'
             assert broken['r-base'] == '4.2.1'
             assert broken['path'] == '"C:\\data\\v2"'
+            // a quoted key with no value, indented under a process, is a tool
+            assert broken.containsKey('empty-tool') && broken['empty-tool'] == null
+            assert broken['after'] == 2.0
             assert text.contains('"BROKEN_HEREDOC":\n    # WARNING: locale not set\n    tool: 1.0.3\n')
             // a safe value keeps its plain form, a quoted one is not quoted twice
             assert text.contains('    humann: 4.0.0.alpha.2\n')

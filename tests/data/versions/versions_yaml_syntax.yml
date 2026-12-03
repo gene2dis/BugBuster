@@ -16,3 +16,5 @@ WARNING: locale not set
     tool: 1.0.3
     "r-base": 4.2.1
     path: "C:\data\v2"
+    "empty-tool":
+    after: 2.0
