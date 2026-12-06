@@ -47,8 +47,10 @@ flowchart TD
     BINNING -->|gunc_prediction| GUNC_RUN["GUNC_RUN<br/>chimerism of the refined MAGs"]
     BINNING -->|"dereplicate_mags<br/>(≥ 2 binners)"| Derep["GALAH_CLUSTER → COVERM_GENOME<br/>run-level MAG clusters and<br/>their abundance per sample"]
     Clean -->|dereplicate_mags| Derep
-    ASSEMBLY -->|"contig_tax_and_arg or<br/>arg_bin_clustering or<br/>contig_level_functional"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>shared gene calling"]
+    ASSEMBLY -->|"contig_tax_and_arg or<br/>arg_bin_clustering or<br/>contig_level_functional or<br/>amrfinderplus_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>shared gene calling"]
     NFCORE_PYRODIGAL -->|"contig_tax_and_arg or<br/>arg_bin_clustering"| DEEPARG_CONTIGS
+    NFCORE_PYRODIGAL -->|amrfinderplus_prediction| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>combined mode, --plus"]
+    NFCORE_AMRFINDERPLUS_RUN -->|with contig_tax_and_arg| ContigTax
     ASSEMBLY -->|genomad_prediction| NFCORE_GENOMAD_ENDTOEND["NFCORE_GENOMAD_ENDTOEND<br/>plasmid / virus / provirus"]
     ASSEMBLY -->|contig_tax_and_arg| ContigTax["Contig taxonomy + ARG<br/>METABULI_CLASSIFY, BLOBTOOLS,<br/>ARG_CONTIG_LEVEL_REPORT"]
     DEEPARG_CONTIGS --> ContigTax
@@ -88,7 +90,7 @@ flowchart TD
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     classDef data fill:#FFF8E6,stroke:#E69F00,stroke-width:1.5px,color:#111
     class INPUT_CHECK,PREPARE_DATABASES,QC,NONPAREIL,TAXONOMY,ASSEMBLY,SOFTWARE_VERSIONS,RESULTS_SUMMARY on
-    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
+    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
     class Input,Clean,Versions data
 ```
 
@@ -125,9 +127,10 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `MULTISAMPLE_COVERAGE` | `multisample_binning` and `include_binning` (groups of ≥ 2 samples; by `multisample_group_by`, else the whole run) | needs `assembly_mode == 'assembly'`, `include_binning`, `metabat2` in `binners`, `read_aligner == 'bwamem3'`; `multisample_group_by` needs `multisample_binning` and `sample_metadata`, with the group rules of `coassembly_group_by` (label not `multisample`); warning above 20 samples per group |
 | `GUNC_RUN` | `gunc_prediction` and `include_binning` (assemblies without refined bins skipped) | `gunc_prediction` needs `include_binning` |
 | `GALAH_CLUSTER`, `COVERM_GENOME` | `dereplicate_mags` and `include_binning` (assemblies without refined bins left out; no task without any); either assembly mode, with or without `multisample_binning` | `dereplicate_mags` needs `include_binning` and ≥ 2 `binners`; `dereplicate_ani` 80-100 |
-| `NFCORE_PYRODIGAL` | (`contig_tax_and_arg` or `arg_bin_clustering` or `contig_level_functional`) and an assembly | — |
+| `NFCORE_PYRODIGAL` | (`contig_tax_and_arg` or `arg_bin_clustering` or `contig_level_functional` or `amrfinderplus_prediction`) and an assembly | — |
 | `DEEPARG_CONTIGS` | (`contig_tax_and_arg` or `arg_bin_clustering`) and an assembly | — |
 | `ARGNORM_DEEPARG` | `DEEPARG_CONTIGS` runs | — |
+| `NFCORE_AMRFINDERPLUS_RUN`, `ARGNORM_AMRFINDERPLUS` | `amrfinderplus_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
 | K-MARVEL CARD database for the summary (`FORMAT_KMARVEL_DB` or `custom_kmarvel_db`) | `kmarvel_prediction`, or `results_summary` with `ARGNORM_SARG` or `ARGNORM_DEEPARG` (the CARD families and tiers of their hits) | — |
 | `BIN_CONTIG_LABELS` | `include_binning` and (`contig_tax_and_arg` or `arg_bin_clustering`) | — |
 | `NFCORE_GENOMAD_ENDTOEND` | `genomad_prediction` and an assembly (assemblies without contigs skipped) | needs an assembly |
@@ -182,6 +185,7 @@ flowchart LR
         FORMAT_METABULI_DB["FORMAT_METABULI_DB<br/>contig_tax_and_arg<br/>(its taxdump feeds BLOBTOOLS_NODESDB)"]
         FORMAT_GENOMAD_DB["FORMAT_GENOMAD_DB<br/>genomad_prediction"]
         FORMAT_CHECKV_DB["FORMAT_CHECKV_DB<br/>checkv_prediction"]
+        FORMAT_AMRFINDERPLUS_DB["FORMAT_AMRFINDERPLUS_DB<br/>amrfinderplus_prediction"]
     end
     subgraph Func["Functional stages"]
         direction TB
@@ -200,7 +204,7 @@ flowchart LR
     classDef on fill:#E8F4EC,stroke:#009E73,stroke-width:2px,color:#111
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     class BWAMEM3_BUILD_COMBINED,FORMAT_SYLPH_DB on
-    class BOWTIE2_BUILD_COMBINED,FORMAT_KRAKEN_DB,SOURMASH_TAX_PREPARE,RGI_LOAD,FORMAT_KMARVEL_DB,FORMAT_CHECKM2_DB,FORMAT_GUNC_DB,DOWNLOAD_DEEPARG_DB,FORMAT_METABULI_DB,FORMAT_GENOMAD_DB,FORMAT_CHECKV_DB,FORMAT_EGGNOG_DB,FORMAT_DBCAN_DB,FORMAT_COG_DB,FORMAT_BAKTA_DB,FORMAT_WOLTKA_DB,FORMAT_SUPERFOCUS_DB,FORMAT_HUMANN_DB opt
+    class BOWTIE2_BUILD_COMBINED,FORMAT_KRAKEN_DB,SOURMASH_TAX_PREPARE,RGI_LOAD,FORMAT_KMARVEL_DB,FORMAT_CHECKM2_DB,FORMAT_GUNC_DB,DOWNLOAD_DEEPARG_DB,FORMAT_METABULI_DB,FORMAT_GENOMAD_DB,FORMAT_CHECKV_DB,FORMAT_AMRFINDERPLUS_DB,FORMAT_EGGNOG_DB,FORMAT_DBCAN_DB,FORMAT_COG_DB,FORMAT_BAKTA_DB,FORMAT_WOLTKA_DB,FORMAT_SUPERFOCUS_DB,FORMAT_HUMANN_DB opt
 ```
 
 Exceptions to the storeDir rule: the decontamination index built from
@@ -398,8 +402,12 @@ split by bin, the bin-level ARGs.
 
 ```mermaid
 flowchart TD
-    Contigs(["contigs + BAM"]) -->|"contig_tax_and_arg or arg_bin_clustering<br/>or contig_level_functional"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>proteins + GFF"]
+    Contigs(["contigs + BAM"]) -->|"contig_tax_and_arg or arg_bin_clustering<br/>or contig_level_functional<br/>or amrfinderplus_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>proteins + GFF"]
     NFCORE_PYRODIGAL -->|"contig_tax_and_arg or<br/>arg_bin_clustering"| DEEPARG_CONTIGS["DEEPARG_CONTIGS<br/>one run per assembly"]
+    NFCORE_PYRODIGAL -->|"amrfinderplus_prediction:<br/>proteins + GFF + contigs"| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>AMRFinderPlus 4.2.7, combined, --plus"]
+    NFCORE_AMRFINDERPLUS_RUN -->|"amrfinderplus_* columns,<br/>one row per ARG gene"| ARG_CONTIG_LEVEL_REPORT
+    NFCORE_AMRFINDERPLUS_RUN --> ARGNORM_AMRFINDERPLUS["ARGNORM_AMRFINDERPLUS<br/>argNorm: AMRFinderPlus row → CARD ARO"]
+    ARGNORM_AMRFINDERPLUS -.-> RESULTS_SUMMARY
 
     Contigs -->|contig_tax_and_arg| METABULI_CLASSIFY["METABULI_CLASSIFY<br/>refseq_standard"]
     Contigs -->|contig_tax_and_arg| NFCORE_SAMTOOLS_INDEX
@@ -425,7 +433,7 @@ flowchart TD
     ARGNORM_DEEPARG -.-> RESULTS_SUMMARY
 
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
-    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
+    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,NFCORE_AMRFINDERPLUS_RUN,ARGNORM_AMRFINDERPLUS,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
 ```
 
 `METABULI_CLASSIFY` through `ARG_BLOBPLOT` need `contig_tax_and_arg`; geNomad runs on its own
@@ -433,7 +441,9 @@ with `genomad_prediction`, and adds its columns to the contig table only when
 `contig_tax_and_arg` is on too. CheckV (`checkv_prediction`, which needs `genomad_prediction`)
 runs on geNomad's virus contigs and proviruses; its quality columns reach the contig table
 with `contig_tax_and_arg`. `bin/blobtools_nodes_fix.sh` renames NCBI's `domain` rank to
-`superkingdom` for BlobTools.
+`superkingdom` for BlobTools. AMRFinderPlus (`amrfinderplus_prediction`) runs on its own on the
+contigs and their Pyrodigal proteins and GFF; with `contig_tax_and_arg` its AMR rows join the
+contig table by gene, next to DeepARG's.
 
 ### 9. Bin-level ARG clustering
 
@@ -547,6 +557,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `FORMAT_METABULI_DB` | Metabuli database (`metabuli_db`, default `refseq_standard`) with its taxdump |
 | `FORMAT_GENOMAD_DB` | geNomad database v1.9 |
 | `FORMAT_CHECKV_DB` | CheckV database v1.5 |
+| `FORMAT_AMRFINDERPLUS_DB` | AMRFinderPlus database, a pinned NCBI version (`amrfinderplus_db`, default `2026-10-29.1`), indexed |
 | `FORMAT_EGGNOG_DB` / `FORMAT_DBCAN_DB` / `FORMAT_COG_DB` | eggNOG 7, dbCAN, NCBI COG definitions |
 | `FORMAT_BAKTA_DB` | Bakta database |
 | `FORMAT_WOLTKA_DB` / `FORMAT_SUPERFOCUS_DB` / `FORMAT_HUMANN_DB` | Read functional backends' databases |
@@ -615,6 +626,8 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `NFCORE_PYRODIGAL` | Shared gene calling on the contigs (nf-core; feeds DeepARG and the functional branch) |
 | `DEEPARG_CONTIGS` | DeepARG on an assembly's proteins, one run per assembly |
 | `ARGNORM_DEEPARG` | argNorm: each DeepARG hit's best hit mapped to a CARD ARO (with the RGI cut-off and drug classes) |
+| `NFCORE_AMRFINDERPLUS_RUN` | AMRFinderPlus 4.2.7 on an assembly's contigs, proteins and GFF (nf-core, patched for combined mode; `--plus`) |
+| `ARGNORM_AMRFINDERPLUS` | argNorm: each AMRFinderPlus row mapped to a CARD ARO |
 | `METABULI_CLASSIFY` | Per-contig taxonomy with Metabuli |
 | `NFCORE_SAMTOOLS_INDEX` | BAM index for BlobTools |
 | `BLOBTOOLS_NODESDB` / `BLOBTOOLS` / `BLOBPLOT` | BlobTools nodesDB (once), tables from Metabuli's hits, phylum blob plot |

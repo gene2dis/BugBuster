@@ -310,6 +310,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--contig_tax_and_arg` | `false` | `true`, `false` | Contig taxonomy (Metabuli; BlobTools tables and plots) and ARG prediction (DeepARG); see 5.8 |
 | `--genomad_prediction` | `false` | `true`, `false` | Plasmid / virus / provirus classification of the contigs with geNomad (needs an assembly); see 5.8 |
 | `--checkv_prediction` | `false` | `true`, `false` | CheckV quality of geNomad's virus contigs and proviruses (needs `--genomad_prediction`); see 5.8 |
+| `--amrfinderplus_prediction` | `false` | `true`, `false` | AMRFinderPlus (combined mode, `--plus`) on the contigs and their genes, next to DeepARG (needs an assembly); see 5.8 |
 | `--contig_level_functional` | `false` | `true`, `false` | Contig functional annotation (Pyrodigal + eggNOG-mapper v3 + run_dbcan CAZy + featureCounts gene abundance + TPM/CPGE summary tables); see engine note below |
 | `--microbecensus` | `true` | `true`, `false` | MicrobeCensus average genome size for CPGE normalization (with the contig or read functional branch; failure is non-fatal — affected samples get no CPGE: TPM-only in the contig tables, native read counts only in the read tables) |
 | `--functional_cazy` | `true` | `true`, `false` | run_dbcan v5 CAZy annotation of the predicted proteins (only with the functional branch; reported separately from the eggNOG CAZy calls, never merged) |
@@ -845,16 +846,20 @@ like the sample's own alignment; the index's memory grows with the group
 - **Does:** classifies every contig with Metabuli and predicts the ARGs on its genes
   with DeepARG (`--contig_tax_and_arg`); classifies contigs as chromosome, plasmid or
   virus and finds proviruses with geNomad (`--genomad_prediction`); rates geNomad's
-  viruses with CheckV (`--checkv_prediction`). With binning, each contig also carries
+  viruses with CheckV (`--checkv_prediction`); predicts ARGs a second way with
+  AMRFinderPlus (`--amrfinderplus_prediction`). With binning, each contig also carries
   its bin and the bin's GTDB-Tk classification.
 - **Needs:** an assembly for each of them (`--checkv_prediction` also needs
   `--genomad_prediction`); the Metabuli `refseq_standard` database (110 GB on disk, an
-  80 GB download) and DeepARG's (4.8 GB); geNomad 1.9 (2.2 GB) and CheckV 1.5 (6.4 GB).
+  80 GB download) and DeepARG's (4.8 GB); geNomad 1.9 (2.2 GB), CheckV 1.5 (6.4 GB) and
+  AMRFinderPlus 2026-10-29.1 (245 MB).
 - **Costs:** Metabuli 5-12 GB and 443-942 CPU-s per assembly, geNomad ~18 GB and
-  1.1-5.5 CPU-hours per assembly, CheckV a few minutes (*Cost of ...* below).
+  1.1-5.5 CPU-hours per assembly, CheckV and AMRFinderPlus a few minutes (*Cost of ...*
+  below).
 - **Outputs:** `05_arg_prediction/contig_level/` and `06_contig_taxonomy/`; the
   combined contig table is explained in section 7.6, and the summary's contig ARG
-  tables (`arg_contig_long`, `arg_contig_hosts`, `arg_contig_mobile`) in section 7.2.
+  tables (`arg_contig_long`, `arg_contig_hosts`, `arg_contig_mobile`,
+  `arg_contig_amrfinderplus`, `arg_contig_method_overlap`) in section 7.2.
 - **Options:** [Contig Taxonomy Parameters](parameters.md#contig-taxonomy-parameters)
   (Metabuli scores) and [ARG Prediction Parameters](parameters.md#arg-prediction-parameters)
   (DeepARG).
@@ -885,6 +890,23 @@ CheckV run. Outputs in `06_contig_taxonomy/checkv/<sample>/<sample>_checkv/`
 (co-assembly: `checkv/coassembly/coassembly_checkv/`, or
 `checkv/coassembly/<group>/<group>_checkv/` with `--coassembly_group_by`).
 
+**AMRFinderPlus (a second contig ARG tool).** `--amrfinderplus_prediction` runs
+AMRFinderPlus 4.2.7 (nf-core `amrfinderplus/run`, patched for combined mode) on each
+assembly's contigs together with their Pyrodigal proteins and GFF (`-n -p -g`), with
+`--plus` and no `--organism`. Combined mode keeps what the nucleotide search finds:
+allele names (`blaMUN-1`, `qnrB19`) and exact matches where Pyrodigal chose another
+start codon than the reference's, which protein mode alone reports as the gene family
+(BLASTP). Its table (all rows, stress and virulence included) and argNorm's CARD
+mapping of it are in `05_arg_prediction/contig_level/amrfinderplus/<sample>/`. With
+`--contig_tax_and_arg` its AMR rows join the contig table by Pyrodigal gene: a gene
+both tools call is one row; a row called from the contig sequence on no predicted gene
+keeps its own row. The two tools differ by design: on six test assemblies 214 genes
+were called by both (the class agreeing every time), 130 by AMRFinderPlus only (gene
+families, partial genes at a contig end) and 533 by DeepARG only, mostly broad efflux
+and housekeeping families AMRFinderPlus does not report as resistance genes. The
+database (`--amrfinderplus_db`, a pinned NCBI version) is only read; a Bakta database's
+`amrfinderplus-db/<version>/` folder can be passed as `--custom_amrfinderplus_db`.
+
 BlobTools' tables and phylum plot use Metabuli's calls and the database's own
 taxdump; its 2025 `domain` rank is renamed `superkingdom` for BlobTools 1.1.1,
 which otherwise wrote `undef` as every contig's superkingdom.
@@ -901,6 +923,13 @@ and 1.1-5.5 CPU-h per assembly. Contig taxonomy no longer uses BLAST against nt
 (201,739 CPU-s for one 36.6 Mbp assembly); see
 `docs/benchmarks/contig_taxonomy_2026.md` and
 `docs/benchmarks/contig_classifiers_2026.md`.
+
+#### Cost of AMRFinderPlus
+
+`--amrfinderplus_prediction` (8 CPUs, 16 GB requested) took 25 s to 8.5 min per
+assembly on six test assemblies of 3.8-166 Mbp (combined mode, 6.8 of the 8 CPUs
+busy, 4.8 GB peak on the largest): about 3 s per Mbp, so about 51 min for a 1 Gbp
+co-assembly. That is 1-2 % of the CPU time of the rest of the contig branch.
 
 ### 5.9 Contig and MAG Functional Annotation
 
@@ -1305,6 +1334,10 @@ results/
 │   │   │   └── {sample}/                       # (coassembly/ under co-assembly)
 │   │   │       ├── *_contigs_deep_arg.out.mapping.ARG
 │   │   │       └── {sample}.deeparg.argnorm.tsv  # argNorm: each DeepARG hit mapped to a CARD ARO
+│   │   ├── amrfinderplus/                      # AMRFinderPlus (if amrfinderplus_prediction=true)
+│   │   │   └── {sample}/                       # (coassembly/ under co-assembly groups)
+│   │   │       ├── {sample}.amrfinderplus.tsv  # combined mode, --plus: AMR, stress and virulence rows
+│   │   │       └── {sample}.amrfinderplus.argnorm.tsv  # argNorm: each row mapped to a CARD ARO
 │   │   ├── summary/                            # ARG summary reports
 │   │   │   └── Contig_tax_and_arg_prediction.tsv  # One row per contig or contig ARG (7.6)
 │   │   └── figures/                            # ARG blob plot per assembly
@@ -1429,7 +1462,7 @@ How the summary reports the results:
 - **Read functional profile and MicrobeCensus.** With `--read_level_functional`, `function_read_long` holds AGGREGATE_READ_FUNCTIONS' table of every batch and `function_read_<ontology>` one wide table per ontology, in CPGE (reads per kb per genome equivalent) when the backend computes it (Woltka, HUMAnN), else in its native unit; a sample without a MicrobeCensus estimate is `NA_no_ags` there. `samples_qc` adds the reads assigned, the annotated fraction, the MicrobeCensus average genome size and genome equivalents. A COG-category heatmap gives an overview. An ORF can carry several terms, so the tables are not compositional.
 - **Assembly.** With an assembly, `assembly_stats` gives each assembly's contigs, length, N50 / L50, GC and the contigs the length filter kept, and `assembly_read_use` the share of each sample's reads on the contigs and on their predicted genes (with `--contig_level_functional`; `NA_not_run` otherwise). Reads not on contigs are outside every contig-based table.
 - **MAGs.** With binning, `mags` has one row per refined MAG: CheckM2 completeness and contamination, a MIMAG tier (`quality_tier`: high needs completeness > 90 %, contamination < 5 %, 23S + 16S + 5S rRNA and at least 18 tRNA amino acids; medium completeness >= 50 %, contamination < 10 %), the GTDB-Tk lineage and, with `--mag_level_functional`, Bakta's rRNA, tRNA, CDS and CRISPR counts. Without Bakta the rRNA/tRNA part is unchecked and a MAG is at most medium (`tier_basis checkm2_only`). The High/Mid/Low classes of `04_binning/` are an older, different scheme. `mag_abundance` gives each MAG's depth per sample and `pct_sample_bases` (depth x MAG size / bases sequenced): the length-weighted mean of its contigs' MetaBAT2 depths (alignments at >= 97 % identity), for every sample under co-assembly and for the MAG's own sample under per-sample assembly. With `--dereplicate_mags`, `mag_clusters` gives each MAG's run-level cluster and representative (galah) and `mag_cluster_abundance` each representative's share of every sample's reads (CoverM); both cover this run's samples only.
-- **Contig ARGs (linkage).** With `--contig_tax_and_arg`, `arg_contig_long` lists every DeepARG hit with its contig's Metabuli taxon (lowest rank reached), bin, MIMAG tier and geNomad class, and `arg_contig_hosts` the ARG genes per host genus. The ARG and the taxon are on one assembled contig, unlike the read-level candidate hosts; the counts are genes on contigs, not read abundance. With `--contig_level_functional`, `arg_contig_abundance` adds each gene's reads per sample (count, TPM, CPGE). `arg_deeparg_card` gives every DeepARG hit (contig and bin) the CARD ARO argNorm maps its best hit to (`ARGNORM_DEEPARG`), with the CARD gene, tier, drug classes and the contig's bin; Loose mappings get no tier.
+- **Contig ARGs (linkage).** With `--contig_tax_and_arg`, `arg_contig_long` lists every DeepARG hit with its contig's Metabuli taxon (lowest rank reached), bin, MIMAG tier and geNomad class, and `arg_contig_hosts` the ARG genes per host genus. The ARG and the taxon are on one assembled contig, unlike the read-level candidate hosts; the counts are genes on contigs, not read abundance. With `--contig_level_functional`, `arg_contig_abundance` adds each gene's reads per sample (count, TPM, CPGE). `arg_deeparg_card` gives every DeepARG hit (contig and bin) the CARD ARO argNorm maps its best hit to (`ARGNORM_DEEPARG`), with the CARD gene, tier, drug classes and the contig's bin; Loose mappings get no tier. With `--amrfinderplus_prediction`, `arg_contig_amrfinderplus` lists every AMRFinderPlus ARG gene the same way (with whether DeepARG calls it too), and `arg_contig_method_overlap` counts the genes each tool calls, by each tool's class.
 - **Bin-level ARG clusters.** With `--arg_bin_clustering`, `arg_mag_long` lists the ARG genes of the MAGs and their MMseqs2 cluster at 90, 95, 99 and 100 % identity, and `arg_cluster_sharing` the 90 % clusters found in more than one MAG. A shared cluster is the same sequence in different genomes: consistent with transfer, not evidence of it alone.
 - **Contig functional profile.** With `--contig_level_functional`, `function_contig_long` and `function_contig_<ontology>` (ko, cog, ec, pfam, cazy from eggNOG, cazy_dbcan from dbCAN) hold AGGREGATE_FUNCTIONS' tables, in CPGE when MicrobeCensus ran, else in TPM. TPM_i = RPK_i / (sum of RPK_j) x 1e6 is a share of the reads on predicted genes (compositional); CPGE_i = RPK_i / genome equivalents is reads per kb per genome equivalent (not compositional; a single-copy gene is about 1000 / read length). A gene with two terms of one ontology counts for each. COG categories and eggNOG CAZy families are named; KO, EC and Pfam keep their identifiers only. These tables are never merged with the read-level `function_read_*`.
 - **ARGs per genome equivalent.** When MicrobeCensus ran, `arg_gene_rpkg`, `arg_family_rpkg` and `arg_drug_class_rpkg` repeat the RPKM matrices per genome equivalent (RPKM x clean read pairs / 1e6 / genome equivalents).
@@ -1627,6 +1660,14 @@ has one row per contig, or per ARG gene on a contig with several:
   genes on virus contigs and in proviruses by tier
   (`arg_genes_viral_checkv_high`, `_medium`, `_low`, `_not_determined`).
 - `ARG_gene` ... `counts`: DeepARG.
+- `amrfinderplus_symbol`, `amrfinderplus_name`, `amrfinderplus_class`,
+  `amrfinderplus_subclass`, `amrfinderplus_method`, `amrfinderplus_identity`,
+  `amrfinderplus_coverage`, `amrfinderplus_accession`, `amrfinderplus_start`,
+  `amrfinderplus_stop` (with `--amrfinderplus_prediction`): AMRFinderPlus' AMR call on
+  the gene (its stress and virulence rows stay in its own table). A gene only
+  AMRFinderPlus calls has its own row with the DeepARG columns empty; a call from the
+  contig sequence on no predicted gene has an empty `gene_id`. Of several calls on one
+  gene the table keeps the best (exact or allele matches first).
 
 ### 7.7 Functional Annotation Tables
 

@@ -1,0 +1,50 @@
+Changes in component 'nf-core/amrfinderplus/run'
+Changes in 'amrfinderplus/run/main.nf':
+--- modules/nf-core/amrfinderplus/run/main.nf
++++ modules/nf-core/amrfinderplus/run/main.nf
+@@ -11,7 +11,7 @@
+         : 'community.wave.seqera.io/library/ncbi-amrfinderplus:4.2.7--01f7d2a8fad0d3aa'}"
+ 
+     input:
+-    tuple val(meta), path(fasta), val(organism), val(is_proteins)
++    tuple val(meta), path(fasta), val(organism), val(is_proteins), path(proteins), path(gff)
+     path db
+ 
+     output:
+@@ -34,9 +34,19 @@
+     def organism_param = organism ? "--organism ${organism} --mutation_all ${prefix}-mutations.tsv" : ""
+     def fasta_name = fasta.getName().replace(".gz", "")
+     def fasta_param = is_proteins ? "-p" : "-n"
++    // BugBuster patch: combined mode (-n contigs -p proteins -g GFF) when proteins and gff are given ([] otherwise)
++    def combined = proteins && gff
++    def proteins_name = combined ? proteins.getName().replace(".gz", "") : ""
++    def gff_name = combined ? gff.getName().replace(".gz", "") : ""
++    def input_param = combined ? "-n ${fasta_name} -p ${proteins_name} -g ${gff_name}" : "${fasta_param} ${fasta_name}"
+     """
+     if [ "${is_compressed_fasta}" == "true" ]; then
+         gzip -c -d ${fasta} > ${fasta_name}
++    fi
++
++    if [ "${combined}" == "true" ]; then
++        gzip -cdf ${proteins} > ${proteins_name}.tmp && mv ${proteins_name}.tmp ${proteins_name}
++        gzip -cdf ${gff} > ${gff_name}.tmp && mv ${gff_name}.tmp ${gff_name}
+     fi
+ 
+     if [ "${is_compressed_db}" == "true" ]; then
+@@ -47,7 +57,7 @@
+     fi
+ 
+     amrfinder \\
+-        ${fasta_param} ${fasta_name} \\
++        ${input_param} \\
+         ${organism_param} \\
+         ${args} \\
+         --database amrfinderdb \\
+
+'modules/nf-core/amrfinderplus/run/environment.yml' is unchanged
+'modules/nf-core/amrfinderplus/run/meta.yml' is unchanged
+'modules/nf-core/amrfinderplus/run/tests/main.nf.test' is unchanged
+'modules/nf-core/amrfinderplus/run/tests/main.nf.test.snap' is unchanged
+'modules/nf-core/amrfinderplus/run/.conda-lock/linux_arm64-bd-60903f6584a51c19_1.txt' is unchanged
+'modules/nf-core/amrfinderplus/run/.conda-lock/linux_amd64-bd-01f7d2a8fad0d3aa_1.txt' is unchanged
+************************************************************

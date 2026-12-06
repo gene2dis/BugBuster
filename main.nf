@@ -78,6 +78,7 @@ def printHelp() {
       --arg_bin_clustering          Bin-level ARGs (DeepARG contig hits split by refined bin) clustered with MMseqs2; needs --include_binning (default: ${params.arg_bin_clustering})
       --genomad_prediction          Classify contigs as chromosome / plasmid / virus with geNomad (default: ${params.genomad_prediction})
       --checkv_prediction           CheckV quality of geNomad's viruses and proviruses; needs --genomad_prediction (default: ${params.checkv_prediction})
+      --amrfinderplus_prediction    AMRFinderPlus (combined mode, --plus) on the contigs and their genes (default: ${params.amrfinderplus_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
       --microbecensus               Estimate average genome size for CPGE normalization (contig/read functional branches; default: ${params.microbecensus})
       --functional_cazy             Run run_dbcan CAZy annotation on predicted proteins (functional branch; default: ${params.functional_cazy})
@@ -166,6 +167,8 @@ include { ARGS_OAP         } from './modules/local/args_oap/main'
 include { ARGS_OAP_REPORT  } from './modules/local/args_oap_report/main'
 include { ARGNORM as ARGNORM_SARG    } from './modules/local/argnorm/main'
 include { ARGNORM as ARGNORM_DEEPARG } from './modules/local/argnorm/main'
+include { ARGNORM as ARGNORM_AMRFINDERPLUS } from './modules/local/argnorm/main'
+include { AMRFINDERPLUS_RUN as NFCORE_AMRFINDERPLUS_RUN } from './modules/nf-core/amrfinderplus/run/main'
 
 	// RGI AMR PREDICTION
 include { RGI_BWT          } from './modules/local/rgi_bwt/main'
@@ -306,6 +309,9 @@ workflow {
     }
     if (flagOn(params.genomad_prediction) && params.assembly_mode == 'none') {
         error("--genomad_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
+    }
+    if (flagOn(params.amrfinderplus_prediction) && params.assembly_mode == 'none') {
+        error("--amrfinderplus_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
     }
     if (flagOn(params.contig_level_functional) && params.assembly_mode == 'none') {
         error("--contig_level_functional requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
@@ -520,6 +526,7 @@ workflow {
     log.info "  Contig tax and ARG   : ${params.contig_tax_and_arg}"
     log.info "  geNomad (mobile)     : ${params.genomad_prediction}"
     log.info "  CheckV (viruses)     : ${params.checkv_prediction}"
+    log.info "  AMRFinderPlus contigs: ${params.amrfinderplus_prediction}${flagOn(params.amrfinderplus_prediction) ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})" : ''}"
     log.info "  Contig functional    : ${params.contig_level_functional}"
     log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
     log.info "  Read functional      : ${params.read_level_functional}${params.read_level_functional == 'superfocus' ? " (${params.superfocus_aligner})" : params.read_level_functional == 'humann' ? " (${params.custom_humann_db ? 'custom database' : params.humann_db})" : ''}"
@@ -861,7 +868,8 @@ workflow {
 
     def run_contig_deeparg    = (flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering)) && params.assembly_mode != "none"
     def run_contig_functional = flagOn(params.contig_level_functional) && params.assembly_mode != "none"
-    if ( run_contig_deeparg || run_contig_functional ) {
+    def run_contig_amrfinderplus = flagOn(params.amrfinderplus_prediction) && params.assembly_mode != "none"
+    if ( run_contig_deeparg || run_contig_functional || run_contig_amrfinderplus ) {
         //
         // Run nf-core pyrodigal (NFCORE_PYRODIGAL) for contig ORF prediction
         // nf-core pyrodigal signature:
@@ -1012,6 +1020,38 @@ workflow {
     }
 
     //
+    // MODULE: AMRFinderPlus on the contigs (roadmap Phase 32b, CT1): nf-core
+    // amrfinderplus/run, patched for combined mode (-n contigs -p proteins -g
+    // GFF of the shared Pyrodigal calls), --plus. Its table is published;
+    // argNorm maps it to CARD for the summary, and with --contig_tax_and_arg
+    // its AMR rows join the contig table. Versions come on the topic channel
+    //
+    ch_contig_amrfinderplus = channel.empty()   // [meta, AMRFinderPlus table]
+    if ( run_contig_amrfinderplus ) {
+        NFCORE_AMRFINDERPLUS_RUN(
+            ch_contigs_meta
+                .filter { meta, contigs ->
+                    def has_contigs = hasFastaRecord(contigs)
+                    if ( !has_contigs ) {
+                        log.warn "No contigs for ${meta.id}: skipping AMRFinderPlus"
+                    }
+                    has_contigs
+                }
+                .join(ch_contig_proteins)
+                .join(ch_contig_genes_gff)
+                // no organism (a metagenome), nucleotide FASTA + proteins + GFF
+                .map { meta, contigs, faa, gff -> [meta, contigs, '', false, faa, gff] },
+            PREPARE_DATABASES.out.amrfinderplus_db
+                .ifEmpty { error "ERROR: no AMRFinderPlus database. --custom_amrfinderplus_db must be an indexed AMRFinderPlus database directory (AMRProt.fa and its BLAST files, AMR.LIB, version.txt, ...); without it the --amrfinderplus_db version is downloaded." }
+                .first()
+        )
+        ch_contig_amrfinderplus = NFCORE_AMRFINDERPLUS_RUN.out.report
+        ARGNORM_AMRFINDERPLUS(ch_contig_amrfinderplus, 'amrfinderplus')
+        ch_versions = ch_versions.mix(ARGNORM_AMRFINDERPLUS.out.versions.first())
+        ch_summary_reports = ch_summary_reports.mix(ARGNORM_AMRFINDERPLUS.out.tsv.map { _meta, tsv -> tsv })
+    }
+
+    //
     // MODULE: geNomad plasmid / virus / provirus classification of the
     // contigs (Phase 9b, L6 d; nf-core genomad/endtoend, 1.13.0 image set in
     // config/modules.config). Its summaries are published; with
@@ -1102,10 +1142,12 @@ workflow {
                     METABULI_CLASSIFY.out.classifications.map { _meta, calls -> calls },
                     ch_contig_bins.map { _meta, labels -> labels },
                     ch_gtdbtk_reports,
-                    // geNomad's tables, and the Pyrodigal GFF for the ARG
-                    // genes' coordinates (proviruses)
+                    // geNomad's tables and AMRFinderPlus' AMR rows, and the
+                    // Pyrodigal GFF for the ARG genes' coordinates (proviruses;
+                    // AMRFinderPlus rows called from the contig sequence)
                     ch_genomad_tables,
-                    flagOn(params.genomad_prediction)
+                    ch_contig_amrfinderplus.map { _meta, table -> table },
+                    flagOn(params.genomad_prediction) || run_contig_amrfinderplus
                         ? ch_contig_genes_gff.map { _meta, gff -> gff }
                         : channel.empty()
                 )

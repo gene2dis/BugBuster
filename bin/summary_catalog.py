@@ -132,6 +132,17 @@ STAGES = [
         "needs": "contig_arg",
     },
     {
+        "key": "amrfinderplus", "title": "Contig ARGs with AMRFinderPlus",
+        "params": "--amrfinderplus_prediction (needs an assembly; ARG columns with --contig_tax_and_arg), "
+                  "--amrfinderplus_db",
+        "processes": ["NFCORE_AMRFINDERPLUS_RUN", "ARGNORM_AMRFINDERPLUS"],
+        "summary": "arg_contig_amrfinderplus (each AMRFinderPlus AMR gene with argNorm's CARD ARO, gene and tier), "
+                   "arg_contig_method_overlap (genes found by DeepARG, AMRFinderPlus or both; needs "
+                   "--contig_tax_and_arg)",
+        # its tables come from the contig stage's table, as geNomad's do
+        "needs": "contig_arg",
+    },
+    {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",
         "params": "--arg_bin_clustering (needs binning)",
         "processes": ["BIN_ARG_SPLIT", "ARG_FASTA_FORMATTER", "CLUSTERING"],

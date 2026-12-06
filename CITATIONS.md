@@ -105,6 +105,8 @@ run, by pipeline step. Tools and databases that rest on the same publication sha
   - Steinegger, Martin & Söding, Johannes. MMseqs2 enables sensitive protein sequence searching for the analysis of massive data sets. *Nature Biotechnology* 35, 1026-1028 (2017). [doi:10.1038/nbt.3988](https://doi.org/10.1038/nbt.3988)
 - **DeepARG**, **DeepARG (database)**
   - Arango-Argoty, Gustavo, Garner, Emily, Pruden, Amy et al. DeepARG: a deep learning approach for predicting antibiotic resistance genes from metagenomic data. *Microbiome* 6, 23 (2018). [doi:10.1186/s40168-018-0401-z](https://doi.org/10.1186/s40168-018-0401-z)
+- **AMRFinderPlus**, **AMRFinderPlus (database)**
+  - Feldgarden, Michael, Brover, Vyacheslav, Gonzalez-Escalona, Narjol et al. AMRFinderPlus and the Reference Gene Catalog facilitate examination of the genomic links among antimicrobial resistance, stress response, and virulence. *Scientific Reports* 11, 12728 (2021). [doi:10.1038/s41598-021-91456-0](https://doi.org/10.1038/s41598-021-91456-0)
 - **DIAMOND**
   - Buchfink, Benjamin, Reuter, Klaus & Drost, Hajk-Georg. Sensitive protein alignments at tree-of-life scale using DIAMOND. *Nature Methods* 18, 366-368 (2021). [doi:10.1038/s41592-021-01101-x](https://doi.org/10.1038/s41592-021-01101-x)
 - **Pyrodigal**

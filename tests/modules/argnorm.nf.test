@@ -49,6 +49,36 @@ nextflow_process {
         }
     }
 
+    test("AMRFinderPlus table: every row mapped, rows from the contig sequence included") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/argnorm/sampleA.amrfinderplus.tsv", checkIfExists: true) ]
+                input[1] = 'amrfinderplus'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out.tsv[0][1]).readLines()
+            def header = lines[1].split('\t') as List
+            assert header[0..1] == ['Protein id', 'Contig id'] && header[22..24] == ['ARO', 'ARO_name', 'Cut_Off']
+            def rows = lines.drop(2).collect { l -> l.split('\t', -1) as List }
+            // a combined-mode table (Phase 32a, a real run): the allele and the
+            // BLASTX row called from the contig sequence are mapped too
+            assert rows.collect { r -> [r[5], r[12], r[22], r[24]] } == [
+                ['tet(Q)', 'PARTIAL_CONTIG_ENDP', 'ARO:3000191', 'Strict'],
+                ['cfxA3', 'BLASTP', 'ARO:3003003', 'Perfect'],
+                ['cfxA3', 'BLASTX', 'ARO:3003003', 'Perfect'],
+                ['tet(W)', 'PARTIAL_CONTIG_ENDP', 'ARO:3000194', 'Perfect'],
+                ['erm(F)', 'BLASTP', 'ARO:3000498', 'Strict'],
+                ['msr(D)', 'PARTIAL_CONTIG_ENDP', 'ARO:3003109', 'Loose'],
+                ['qnrB19', 'ALLELEX', 'ARO:3002734', 'Perfect']
+            ]
+        }
+    }
+
     test("DeepARG table: each best hit mapped, Loose cut-offs kept") {
         when {
             process {

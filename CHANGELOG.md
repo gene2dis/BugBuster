@@ -33,6 +33,21 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **AMRFinderPlus on the contigs** (`--amrfinderplus_prediction`, off by default; needs an assembly; roadmap
+  Phases 32a/32b, issue #82). AMRFinderPlus 4.2.7 (nf-core `amrfinderplus/run`, patched for combined mode,
+  `amrfinderplus-run.diff`) runs on each assembly's contigs together with their Pyrodigal proteins and GFF
+  (`-n -p -g`, `--annotation_format prokka`), with `--plus` and no `--organism`, so allele names and exact
+  matches of the nucleotide sequence are kept. Its table and argNorm's CARD mapping of it (`ARGNORM_AMRFINDERPLUS`;
+  the ARGNORM module now takes `amrfinderplus`) go to `05_arg_prediction/contig_level/amrfinderplus/<sample>/`.
+  With `--contig_tax_and_arg`, its AMR rows join `Contig_tax_and_arg_prediction.tsv` by Pyrodigal gene (the
+  `amrfinderplus_*` columns; a gene only AMRFinderPlus calls adds a row with the DeepARG columns empty), and the
+  summary gains `arg_contig_amrfinderplus` (each AMR gene with its CARD ARO, gene and tier) and
+  `arg_contig_method_overlap` (the genes DeepARG, AMRFinderPlus or both call). The database is a new registry
+  entry, `--amrfinderplus_db` (`2026-10-29.1`, default, or `2025-12-03.1`): `FORMAT_AMRFINDERPLUS_DB` downloads
+  NCBI's folder of that version and indexes it in the AMRFinderPlus image (`amrfinder_update` would fetch the
+  latest), into `<databases_dir>/amrfinderplus/<version>/`; `--custom_amrfinderplus_db` takes an indexed
+  `<version>/` folder, a Bakta database's `amrfinderplus-db/<version>/` included. Runs without the option keep
+  every output as before (the contig table's new `gene_id` column aside, see Changed).
 - `pipeline_info/software_versions.yml` lists the tools that download and format each
   database (`FORMAT_*` / `DOWNLOAD_*`: wget, tar, gzip, xz, bzip2, unzip, DIAMOND,
   makeblastdb, amrfinder, as each process runs them; issue #24). The versions are stored

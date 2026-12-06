@@ -513,6 +513,105 @@ PYEOF
 check "CheckV: a CheckV batch without ARGs merged with one without CheckV" \
     documented cv_noarg_out --results co1_cv_noarg/results co2/results --batch-labels cv plain --min-clean-pairs 10000
 
+# AMRFinderPlus on the contigs (--amrfinderplus_prediction, roadmap Phase 32b, CT1): the contig table's gene_id and
+# amrfinderplus_* columns and the argNorm table give arg_contig_amrfinderplus and arg_contig_method_overlap; every
+# other table is unchanged. ACRA's gene k141_0_1 is also an AMRFinderPlus allele (blaTEM-1, ALLELEX); k141_820_2 is
+# called by AMRFinderPlus only (tet(W)); the argNorm table also holds a STRESS row, which is left out
+add_amrfinderplus() {
+    # add_amrfinderplus <results dir> [assembly]: gene_id and AMRFinderPlus columns in the contig table, and the
+    # assembly's argNorm table (assembly sampleA by default)
+    py - "$1" "${2:-sampleA}" <<'PYEOF'
+import os, sys
+import pandas as pd
+root, assembly = sys.argv[1], sys.argv[2]
+p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+genes = {"ACRA": "k141_0_1", "TETM": "k141_0_2", "MEFA": "k141_820_1", "BCRA": "k141_231_1"}
+t.insert(2, "gene_id", t["ARG_gene"].map(genes).fillna(""))
+cols = ["amrfinderplus_symbol", "amrfinderplus_name", "amrfinderplus_class", "amrfinderplus_subclass",
+        "amrfinderplus_method", "amrfinderplus_identity", "amrfinderplus_coverage", "amrfinderplus_accession",
+        "amrfinderplus_start", "amrfinderplus_stop"]
+for c in cols:
+    t[c] = ""
+tem = ["blaTEM-1", "class A beta-lactamase TEM-1", "BETA-LACTAM", "BETA-LACTAM", "ALLELEX", "100.00", "100.00",
+       "WP_000027057.1", "1", "397"]
+t.loc[t["ARG_gene"] == "ACRA", cols] = tem
+new = t[t["contig_name"] == "k141_820"].iloc[[0]].copy()
+for c in t.columns[t.columns.get_loc("ARG_gene"):t.columns.get_loc("counts") + 1]:
+    new[c] = ""
+new["gene_id"] = "k141_820_2"
+new[cols] = ["tet(W)", "tetracycline resistance ribosomal protection protein Tet(W)", "TETRACYCLINE", "TETRACYCLINE",
+             "BLASTP", "98.50", "100.00", "WP_000691735.1", "400", "900"]
+pd.concat([t, new], ignore_index=True).to_csv(p, sep="\t", index=False)
+d = f"{root}/05_arg_prediction/contig_level/amrfinderplus/{assembly}"
+os.makedirs(d, exist_ok=True)
+head = ["Protein id", "Contig id", "Start", "Stop", "Strand", "Element symbol", "Element name", "Scope", "Type",
+        "Subtype", "Class", "Subclass", "Method", "Target length", "Reference sequence length",
+        "% Coverage of reference", "% Identity to reference", "Alignment length", "Closest reference accession",
+        "Closest reference name", "HMM accession", "HMM description", "ARO", "ARO_name", "Cut_Off",
+        "confers_resistance_to", "confers_resistance_to_names", "resistance_to_drug_classes",
+        "resistance_to_drug_classes_names"]
+rows = [["NA", "k141_0", "1", "397", "+", "blaTEM-1", "class A beta-lactamase TEM-1", "core", "AMR", "AMR",
+         "BETA-LACTAM", "BETA-LACTAM", "ALLELEX", "286", "286", "100.00", "100.00", "286", "WP_000027057.1", "TEM-1",
+         "NA", "NA", "ARO:3000873", "TEM-1", "Strict", "ARO:0000054", "ampicillin", "ARO:0000044", "penam"],
+        ["k141_820_2", "k141_820", "400", "900", "+", "tet(W)", "tetracycline resistance ribosomal protection protein Tet(W)",
+         "core", "AMR", "AMR", "TETRACYCLINE", "TETRACYCLINE", "BLASTP", "639", "639", "100.00", "98.50", "639",
+         "WP_000691735.1", "Tet(W)", "NA", "NA", "ARO:3000194", "tet(W)", "Strict", "ARO:0000051", "tetracycline",
+         "ARO:3000050", "tetracycline antibiotic"],
+        ["k141_231_1", "k141_231", "10", "300", "+", "merR", "mercury resistance regulator MerR", "plus", "STRESS",
+         "METAL", "MERCURY", "MERCURY", "BLASTP", "96", "144", "66.00", "80.00", "96", "WP_000000004.1", "MerR",
+         "NA", "NA", "", "", "", "", "", "", ""]]
+with open(f"{d}/{assembly}.amrfinderplus.argnorm.tsv", "w") as fh:
+    fh.write("# argNorm version: 1.1.0\n" + "\t".join(head) + "\n" + "".join("\t".join(r) + "\n" for r in rows))
+PYEOF
+}
+cp -r run1 run1_amr
+add_amrfinderplus run1_amr/results
+check "AMRFinderPlus: the same tree without it, with the CARD metadata" \
+    documented amr_plain_out --results run1/results --batch-labels run1 --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "AMRFinderPlus: every column documented" \
+    documented amr_out --results run1_amr/results --batch-labels run1 --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "AMRFinderPlus: its two tables, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+a = pd.read_csv("amr_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(a["element_symbol"]) == ["blaTEM-1", "tet(W)"], a
+tem, tet = a.iloc[0], a.iloc[1]
+assert (tem["gene_id"], tem["method"], tem["aro_id"], tem["found_by_deeparg"]) == ("k141_0_1", "ALLELEX", "ARO:3000873", "True"), tem
+assert tem["gene"] != "" and tem["tier"] not in ("", "NA_no_aro_mapping"), tem
+assert (tet["gene_id"], tet["aro_id"], tet["found_by_deeparg"]) == ("k141_820_2", "ARO:3000194", "False"), tet
+assert "merR" not in set(a["element_symbol"])
+o = pd.read_csv("amr_out/tables/arg_contig_method_overlap.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {(r.found_by, r.deeparg_class, r.amrfinderplus_class): int(r.arg_genes) for r in o.itertuples()}
+assert got == {("both", "multidrug", "BETA-LACTAM"): 1, ("amrfinderplus_only", "", "TETRACYCLINE"): 1,
+               ("deeparg_only", "tetracycline", ""): 2, ("deeparg_only", "bacitracin", ""): 1}, got
+differ = [t for t in sorted(os.listdir("amr_plain_out/tables"))
+          if not filecmp.cmp(f"amr_plain_out/tables/{t}", f"amr_out/tables/{t}", shallow=False)]
+assert differ == [], differ
+extra = sorted(set(os.listdir("amr_out/tables")) - set(os.listdir("amr_plain_out/tables")))
+assert extra == ["arg_contig_amrfinderplus.tsv", "arg_contig_method_overlap.tsv"], extra
+md = open("amr_out/README.md").read()
+row = next(l for l in md.splitlines() if l.startswith("| Contig ARGs with AMRFinderPlus"))
+assert "| ran |" in row, row
+assert "Contig ARGs, second tool: AMRFinderPlus in combined mode" in open("amr_out/report/methods.html").read()
+assert "called 2 ARG genes on the contigs of 1 assembly, 1 of them named to the allele" in open("amr_out/report/contig_args.html").read()
+PYEOF
+# a co-assembly batch with AMRFinderPlus merged with one without: the tables hold the AMRFinderPlus batch only, and
+# the report says where it ran
+cp -r co1 co1_amr
+add_amrfinderplus co1_amr/results coassembly
+check "AMRFinderPlus: a batch without it merged with one with it" \
+    documented amr_merge_out --results co1_amr/results co2/results --batch-labels amr plain --min-clean-pairs 10000 \
+    --kmarvel-db "${FIX}/argnorm/card"
+check "AMRFinderPlus: only the batch where it ran, and the report says so" py - <<'PYEOF'
+import pandas as pd
+for t in ("arg_contig_amrfinderplus", "arg_contig_method_overlap"):
+    d = pd.read_csv(f"amr_merge_out/tables/{t}.tsv", sep="\t", dtype=str, keep_default_na=False)
+    assert set(d["batch"]) == {"amr"}, (t, set(d["batch"]))
+assert "AMRFinderPlus (in the results directories where it ran) in combined mode" in open("amr_merge_out/report/methods.html").read()
+assert "AMRFinderPlus, in the results directories where it ran, called" in open("amr_merge_out/report/contig_args.html").read()
+PYEOF
+
 # Nonpareil (--nonpareil, roadmap Phase 17 N1), from tests/data/nonpareil (tests/bin/make_nonpareil_fixtures.sh):
 # sampleA a real 2 M-pair curve with a model (coverage 0.18), sampleB 500 reads without one (coverage 0.04, Nd and
 # the 95 % depth blank). Its three samples_qc columns, figure, note and caveat are additions; nothing else changes

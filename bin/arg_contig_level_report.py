@@ -14,7 +14,11 @@ virus scores, virus taxonomy and plasmid conjugation genes, and each ARG gene
 the provirus regions it overlaps (gene coordinates from the Pyrodigal GFF).
 With CheckV too (--checkv_prediction, on geNomad's virus FASTA), the virus
 contigs and the ARG genes inside proviruses get CheckV's quality tier,
-completeness, contamination and its own provirus call.
+completeness, contamination and its own provirus call. With AMRFinderPlus
+(--amrfinderplus_prediction, combined mode), its AMR rows are placed on the
+Pyrodigal genes and add the amrfinderplus_* columns: a gene both tools call is
+one row, a gene only AMRFinderPlus calls adds a row with the DeepARG columns
+empty.
 Python migration of Contig_arg_unify.R
 """
 
@@ -76,6 +80,18 @@ GENOMAD_SUFFIX = '_filtered_contigs_'
 CHECKV_COLS = ['checkv_quality', 'checkv_completeness', 'checkv_contamination', 'checkv_provirus']
 CHECKV_SUFFIX = '_checkv_quality_summary.tsv'
 
+# AMRFinderPlus (NFCORE_AMRFINDERPLUS_RUN, ext.prefix <sample>.amrfinderplus)
+AMRFINDERPLUS_SUFFIX = '.amrfinderplus.tsv'
+AMRFINDERPLUS_COLS = ['amrfinderplus_symbol', 'amrfinderplus_name', 'amrfinderplus_class', 'amrfinderplus_subclass',
+                      'amrfinderplus_method', 'amrfinderplus_identity', 'amrfinderplus_coverage',
+                      'amrfinderplus_accession', 'amrfinderplus_start', 'amrfinderplus_stop']
+AMRFINDERPLUS_SOURCE = {'Element symbol': 'amrfinderplus_symbol', 'Element name': 'amrfinderplus_name',
+                        'Class': 'amrfinderplus_class', 'Subclass': 'amrfinderplus_subclass',
+                        'Method': 'amrfinderplus_method', '% Identity to reference': 'amrfinderplus_identity',
+                        '% Coverage of reference': 'amrfinderplus_coverage',
+                        'Closest reference accession': 'amrfinderplus_accession',
+                        'Start': 'amrfinderplus_start', 'Stop': 'amrfinderplus_stop'}
+
 
 def read_tsv(path):
     """A TSV as strings; a missing file (geNomad's aggregated classification is an optional output) or an empty
@@ -134,7 +150,7 @@ def checkv_tables():
     return out
 
 
-def gene_coordinates(sample):
+def gene_coordinates(sample, why='geNomad tables'):
     """{gene id: (start, end)} from the sample's Pyrodigal GFF (<sample>.gff.gz)."""
     coords = {}
     path = f'{sample}.gff.gz'
@@ -151,8 +167,73 @@ def gene_coordinates(sample):
                     # already that, Prodigal's is <seqnum>_<n>
                     coords[f"{f[0]}_{gene.group(1).rsplit('_', 1)[-1]}"] = (int(f[3]), int(f[4]))
     except FileNotFoundError:
-        sys.exit(f"ERROR: geNomad tables for {sample} but no Pyrodigal GFF ({path}) for the ARG gene coordinates")
+        sys.exit(f"ERROR: {why} for {sample} but no Pyrodigal GFF ({path}) for the ARG gene coordinates")
     return coords
+
+
+def method_rank(method):
+    """AMRFinderPlus methods, best first: exact and allele matches, then BLAST, partial, HMM."""
+    for rank, prefixes in enumerate((('ALLELE', 'EXACT'), ('BLAST',), ('PARTIAL', 'INTERNAL_STOP'), ('HMM',))):
+        if method.startswith(prefixes):
+            return rank
+    return 4
+
+
+def to_float(value):
+    try:
+        return float(value)
+    except ValueError:
+        return 0.0
+
+
+def amrfinderplus_tables():
+    """{sample: frame of its AMRFinderPlus AMR rows, one per gene: Sample, contig_name, gene_id and
+    AMRFINDERPLUS_COLS}. A row is placed on the Pyrodigal gene by its Protein id; a row called from the contig
+    sequence (Protein id NA: an allele or exact match found by the nucleotide search) on the gene of the same
+    contig that overlaps at least half the shorter of the two; with no such gene its gene_id stays empty. Several
+    rows on one gene keep the best: exact or allele matches first, then the higher coverage and identity."""
+    out = {}
+    for path in sorted(glob.glob(f'*{AMRFINDERPLUS_SUFFIX}')):
+        sample = path[:-len(AMRFINDERPLUS_SUFFIX)]
+        df = read_tsv(path)
+        frame = pd.DataFrame(columns=['Sample', 'contig_name', 'gene_id'] + AMRFINDERPLUS_COLS)
+        if not df.empty:
+            missing = ({'Protein id', 'Contig id', 'Type'} | set(AMRFINDERPLUS_SOURCE)) - set(df.columns)
+            if missing:
+                sys.exit(f"ERROR: {path} is not an AMRFinderPlus table (no {', '.join(sorted(missing))})")
+            df = df[df['Type'] == 'AMR']
+        if not df.empty:
+            coords = gene_coordinates(sample, 'AMRFinderPlus table')
+            by_contig = {}
+            for gene, (a, b) in coords.items():
+                by_contig.setdefault(gene.rsplit('_', 1)[0], []).append((gene, a, b))
+            rows = []
+            for r in df.to_dict('records'):
+                protein, contig = r['Protein id'], r['Contig id']
+                if protein not in ('', 'NA'):
+                    gene = protein
+                    if contig in ('', 'NA'):
+                        contig = protein.rsplit('_', 1)[0]
+                else:
+                    gene = ''
+                    start, stop = sorted((int(r['Start']), int(r['Stop'])))
+                    best = 0
+                    for g, a, b in by_contig.get(contig, []):
+                        overlap = min(b, stop) - max(a, start) + 1
+                        if overlap >= 0.5 * min(b - a + 1, stop - start + 1) and overlap > best:
+                            gene, best = g, overlap
+                row = {'Sample': sample, 'contig_name': contig, 'gene_id': gene}
+                row.update({col: r[src] for src, col in AMRFINDERPLUS_SOURCE.items()})
+                rows.append(row)
+            frame = pd.DataFrame(rows, columns=frame.columns)
+            frame['_rank'] = frame['amrfinderplus_method'].map(method_rank)
+            frame['_cov'] = frame['amrfinderplus_coverage'].map(to_float)
+            frame['_id'] = frame['amrfinderplus_identity'].map(to_float)
+            frame = frame.sort_values(['_rank', '_cov', '_id'], ascending=[True, False, False], kind='stable')
+            placed = frame[frame['gene_id'] != ''].drop_duplicates(['Sample', 'gene_id'])
+            frame = pd.concat([placed, frame[frame['gene_id'] == '']]).drop(columns=['_rank', '_cov', '_id'])
+        out[sample] = frame
+    return out
 
 
 def main():
@@ -253,16 +334,27 @@ def main():
     # read_id is the Pyrodigal gene id, <contig>_<gene number>
     all_arg_reports['contig_name'] = all_arg_reports['read_id'].str.rsplit('_', n=1).str[0]
 
-    # Select and rename columns
+    # Select and rename columns; the gene id is DeepARG's read_id, the
+    # Pyrodigal gene <contig>_<n> (empty for a contig without an ARG gene)
     all_arg_reports = all_arg_reports[[
         'Sample', 'contig_name', 'read_id', '#ARG', 'predicted_ARG-class',
         'best-hit', 'probability', 'identity', 'alignment-evalue', 'counts'
     ]].rename(columns={
+        'read_id': 'gene_id',
         '#ARG': 'ARG_gene',
         'predicted_ARG-class': 'predicted_ARG_class',
         'best-hit': 'best_hit',
         'alignment-evalue': 'alignment_evalue'
     })
+
+    # AMRFinderPlus: its genes join DeepARG's by gene id (a gene both call is
+    # one row); its rows without a gene keep their own row on the contig
+    amrfinderplus = amrfinderplus_tables()
+    amrfinderplus_cols = []
+    if amrfinderplus:
+        amr = pd.concat(list(amrfinderplus.values()), ignore_index=True)
+        all_arg_reports = all_arg_reports.merge(amr, on=['Sample', 'contig_name', 'gene_id'], how='outer')
+        amrfinderplus_cols = AMRFINDERPLUS_COLS
 
     # Left join blob reports with ARG reports
     all_data = all_blob_reports.merge(
@@ -281,17 +373,24 @@ def main():
         all_data['provirus'] = ''
         for sample, (_contig, proviruses, _plasmids, _viruses) in genomad.items():
             coords = gene_coordinates(sample)
-            rows = all_data.index[(all_data['Sample'] == sample) & all_data['read_id'].notna()
+            has_gene = all_data['gene_id'].notna() & (all_data['gene_id'] != '')
+            if amrfinderplus_cols:
+                has_gene |= all_data['amrfinderplus_start'].notna()
+            rows = all_data.index[(all_data['Sample'] == sample) & has_gene
                                   & all_data['contig_name'].isin(list(proviruses))]
             missing = []
             for i in rows:
-                gene = coords.get(all_data.at[i, 'read_id'])
+                gene = coords.get(all_data.at[i, 'gene_id'])
+                if gene is None and amrfinderplus_cols and pd.notna(all_data.at[i, 'amrfinderplus_start']):
+                    # an AMRFinderPlus row on no Pyrodigal gene: its own coordinates
+                    gene = tuple(sorted((int(all_data.at[i, 'amrfinderplus_start']),
+                                         int(all_data.at[i, 'amrfinderplus_stop']))))
                 if gene is None:
                     # an ARG gene on a provirus contig without a GFF row: its
                     # provirus overlap is unknown and left empty. The GFF key
                     # is the same <contig>_<n> as DeepARG's gene id, so this
                     # is not expected (review R6-07)
-                    missing.append(str(all_data.at[i, 'read_id']))
+                    missing.append(str(all_data.at[i, 'gene_id']))
                     continue
                 hits = [(a, b, tax) for a, b, tax in proviruses[all_data.at[i, 'contig_name']]
                         if gene[0] <= b and gene[1] >= a]
@@ -326,9 +425,7 @@ def main():
                     all_data.loc[i, CHECKV_COLS] = [';'.join(v[k] for v in found) for k in range(len(CHECKV_COLS))]
         checkv_cols = CHECKV_COLS
 
-    # Reorder columns; the gene id is DeepARG's read_id, the Pyrodigal gene
-    # <contig>_<n> (empty for a contig without an ARG gene)
-    all_data = all_data.rename(columns={'read_id': 'gene_id'})
+    # Reorder columns
     all_data = all_data[[
         'Sample', 'contig_name', 'gene_id', 'contig_length', 'GC', 'coverage'
     ] + RANKS + [
@@ -336,13 +433,15 @@ def main():
     ] + bin_cols + genomad_cols + checkv_cols + [
         'ARG_gene', 'predicted_ARG_class', 'best_hit', 'probability',
         'identity', 'alignment_evalue', 'counts'
-    ]]
+    ] + amrfinderplus_cols]
 
     # Write output (tab-separated, as the file name says)
     all_data.to_csv('Contig_tax_and_arg_prediction.tsv', sep='\t', index=False)
 
     print(f"Successfully generated Contig_tax_and_arg_prediction.tsv with {len(all_data)} contigs")
     print(f"  - Contigs with ARG predictions: {all_data['ARG_gene'].notna().sum()}")
+    if amrfinderplus_cols:
+        print(f"  - Rows with an AMRFinderPlus AMR call: {all_data['amrfinderplus_symbol'].notna().sum()}")
 
 
 if __name__ == '__main__':

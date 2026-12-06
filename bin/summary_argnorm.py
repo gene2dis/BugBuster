@@ -1,4 +1,5 @@
-"""argNorm's CARD ARO mapping of ARGs-OAP and DeepARG hits, for bin/results_summary.py (roadmap Phase 27b).
+"""argNorm's CARD ARO mapping of ARGs-OAP, DeepARG and AMRFinderPlus hits, for bin/results_summary.py (roadmap
+Phases 27b, 32b).
 
 ARGNORM_SARG maps every ARGs-OAP stage two hit (05_arg_prediction/read_level/args_oap/argnorm/
 <sample>.args_oap.argnorm.tsv) and ARGNORM_DEEPARG every DeepARG contig hit (contig_level/deeparg/<assembly>/
@@ -6,7 +7,9 @@ ARGNORM_SARG maps every ARGs-OAP stage two hit (05_arg_prediction/read_level/arg
 for argNorm's own curation) and the drug classes. The summary gives each mapped hit the CARD gene family and
 mechanism of the K-MARVEL database's CARD metadata (metadata.tsv = CARD aro_index.tsv, snps.txt), the same gene
 key (allele numbers collapsed) and tier as the K-MARVEL / RGI calls. Loose mappings often name a homolog (Phase
-27a: DeepARG penA -> mecA): they get no tier and never count as a detection.
+27a: DeepARG penA -> mecA): they get no tier and never count as a detection. ARGNORM_AMRFINDERPLUS maps the contig
+AMRFinderPlus table (contig_level/amrfinderplus/<assembly>/<assembly>.amrfinderplus.argnorm.tsv); its AMR rows give
+arg_contig_amrfinderplus its CARD ARO, gene and tier, joined to the contig table's rows by contig and coordinates.
 """
 
 from pathlib import Path
@@ -28,6 +31,8 @@ ARGNORM_COLUMNS = ["ARO", "ARO_name", "Cut_Off", "resistance_to_drug_classes_nam
 # ARGs-OAP 4.0.0 blastout.filtered.txt, read by argNorm without its header: columns named 0-17
 SARG_ID, SARG_SUBTYPE, SARG_TYPE = "1", "12", "13"
 DEEPARG_COLUMNS = ["#ARG", "read_id", "predicted_ARG-class", "best-hit"]
+AMRFINDERPLUS_SUFFIX = ".amrfinderplus.argnorm.tsv"
+AMRFINDERPLUS_COLUMNS = ["Contig id", "Start", "Stop", "Element symbol", "Type"]
 
 
 def _read(path, needed):
@@ -87,6 +92,29 @@ def load_argnorm(root):
     sarg = pd.concat(sarg, ignore_index=True) if sarg else (pd.DataFrame() if sran else None)
     deep = pd.concat(deep, ignore_index=True) if deep else (pd.DataFrame() if dran else None)
     return sarg, sran, deep, dran
+
+
+def load_argnorm_amrfinderplus(root):
+    """(AMRFinderPlus AMR rows with their ARO, assemblies argNorm ran on) from one results directory; None, set()
+    without the tables. Keyed by assembly, contig, start, stop and symbol, as the contig table's amrfinderplus_*
+    columns are."""
+    adir = root / "05_arg_prediction" / "contig_level" / "amrfinderplus"
+    rows, ran = [], set()
+    paths = (sorted(adir.glob(f"*/*{AMRFINDERPLUS_SUFFIX}")) + sorted(adir.glob(f"coassembly/*/*{AMRFINDERPLUS_SUFFIX}"))
+             if adir.is_dir() else [])
+    for p in paths:
+        assembly = p.parent.name
+        ran.add(assembly)
+        df = _read(p, ARGNORM_COLUMNS + AMRFINDERPLUS_COLUMNS)
+        if df is None or df.empty:
+            continue
+        df = df[df["Type"] == "AMR"]
+        rows.append(pd.DataFrame({
+            "assembly": assembly, "contig": df["Contig id"], "start": df["Start"], "stop": df["Stop"],
+            "symbol": df["Element symbol"], "aro_id": df["ARO"], "argnorm_aro_name": df["ARO_name"],
+            "cut_off": df["Cut_Off"], "drug_classes": df["resistance_to_drug_classes_names"].map(_classes)}))
+    out = pd.concat(rows, ignore_index=True) if rows else (pd.DataFrame() if ran else None)
+    return out, ran
 
 
 def card_catalog(kmarvel_db):
@@ -209,6 +237,80 @@ def arg_deeparg_card_table(parts):
     cols = ["assembly", "batch", "contig", "gene_id", "arg_gene", "arg_class", "best_hit", "aro_id", "aro_name",
             "gene", "gene_family", "cut_off", "tier", "category", "drug_classes", "bin"]
     return df[cols]
+
+
+def arg_contig_amrfinderplus_table(parts):
+    """arg_contig_amrfinderplus: one row per AMRFinderPlus AMR gene of the contig table (a gene both tools call, or
+    AMRFinderPlus alone), with its CARD ARO, gene and tier from argNorm, whether DeepARG calls the same gene, and the
+    contig's mobile context and bin where those stages ran. parts: [(batch label, contig table, annotated argNorm
+    rows or None)]."""
+    frames = []
+    for label, ct, card in parts:
+        if ct is None or "amrfinderplus_symbol" not in ct:
+            continue
+        a = ct[ct["amrfinderplus_symbol"] != ""]
+        if a.empty:
+            continue
+        d = pd.DataFrame({
+            "assembly": a["Sample"].values, "batch": label, "contig": a["contig_name"].values,
+            "gene_id": a["gene_id"].values if "gene_id" in a else "",
+            "element_symbol": a["amrfinderplus_symbol"].values, "element_name": a["amrfinderplus_name"].values,
+            "amr_class": a["amrfinderplus_class"].values, "amr_subclass": a["amrfinderplus_subclass"].values,
+            "method": a["amrfinderplus_method"].values, "identity_pct": a["amrfinderplus_identity"].values,
+            "coverage_pct": a["amrfinderplus_coverage"].values, "accession": a["amrfinderplus_accession"].values,
+            "_start": a["amrfinderplus_start"].values, "_stop": a["amrfinderplus_stop"].values,
+            "deeparg_gene": a["ARG_gene"].values})
+        cols = ["aro_id", "aro_name", "gene", "gene_family", "cut_off", "tier", "category", "drug_classes"]
+        if card is not None and not card.empty:
+            c = card.drop_duplicates(["assembly", "contig", "start", "stop", "symbol"])
+            d = d.merge(c[["assembly", "contig", "start", "stop", "symbol"] + cols].rename(
+                columns={"start": "_start", "stop": "_stop", "symbol": "element_symbol"}),
+                on=["assembly", "contig", "_start", "_stop", "element_symbol"], how="left")
+        else:
+            for col in cols:
+                d[col] = ""
+        d["tier"] = d["tier"].astype(object).where(d["tier"].notna(), NA_NO_ARO)
+        for col in cols:
+            if col != "tier":
+                d[col] = d[col].fillna("")
+        d["found_by_deeparg"] = d.pop("deeparg_gene") != ""
+        extra = [c for c in ("mobile_class", "bin") if c in a]
+        for c in extra:
+            d[c] = a[c].values
+        frames.append(d.drop(columns=["_start", "_stop"]))
+    if not frames:
+        return None
+    df = pd.concat(frames, ignore_index=True)
+    base = ["assembly", "batch", "contig", "gene_id", "element_symbol", "element_name", "amr_class", "amr_subclass",
+            "method", "identity_pct", "coverage_pct", "accession", "aro_id", "aro_name", "gene", "gene_family",
+            "cut_off", "tier", "category", "drug_classes", "found_by_deeparg"]
+    return df[base + [c for c in df.columns if c not in base]]
+
+
+def arg_contig_method_overlap_table(parts):
+    """arg_contig_method_overlap: per batch, assembly and pair of classes, the ARG genes of the contig table found
+    by both DeepARG and AMRFinderPlus, by DeepARG only or by AMRFinderPlus only (the same Pyrodigal gene id);
+    DeepARG's class and AMRFinderPlus' class are kept apart (different vocabularies). Only batches where
+    AMRFinderPlus ran. parts: [(batch label, contig table)]."""
+    frames = []
+    for label, ct in parts:
+        if ct is None or "amrfinderplus_symbol" not in ct:
+            continue
+        d, a = ct["ARG_gene"] != "", ct["amrfinderplus_symbol"] != ""
+        sub = ct[d | a]
+        if sub.empty:
+            continue
+        found = pd.Series("deeparg_only", index=sub.index)
+        found[d[sub.index] & a[sub.index]] = "both"
+        found[~d[sub.index] & a[sub.index]] = "amrfinderplus_only"
+        frames.append(pd.DataFrame({"assembly": sub["Sample"], "batch": label, "found_by": found,
+                                    "deeparg_class": sub["predicted_ARG_class"],
+                                    "amrfinderplus_class": sub["amrfinderplus_class"]}))
+    if not frames:
+        return None
+    df = pd.concat(frames, ignore_index=True)
+    return (df.groupby(["assembly", "batch", "found_by", "deeparg_class", "amrfinderplus_class"], sort=False)
+              .size().reset_index(name="arg_genes"))
 
 
 def _tiered(d):

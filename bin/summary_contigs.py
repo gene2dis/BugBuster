@@ -16,6 +16,7 @@ CONTIG_TABLE = ("05_arg_prediction", "contig_level", "summary", "Contig_tax_and_
 NEEDED = {"Sample", "contig_name", "ARG_gene", "predicted_ARG_class"}
 GENOMAD = {"mobile_class", "provirus"}
 CHECKV = {"checkv_quality"}
+AMRFINDERPLUS = {"amrfinderplus_symbol", "amrfinderplus_class"}
 # CheckV's quality tiers -> arg_contig_mobile's count columns, best first; a blank tier (no CheckV row) is
 # not_determined
 CHECKV_TIERS = {"Complete": "high", "High-quality": "high", "Medium-quality": "medium", "Low-quality": "low",
@@ -61,6 +62,11 @@ def has_genomad(df):
 def has_checkv(df):
     """The contig table carries CheckV's columns (--checkv_prediction, on geNomad's virus calls)."""
     return df is not None and CHECKV <= set(df.columns)
+
+
+def has_amrfinderplus(df):
+    """The contig table carries AMRFinderPlus' columns (--amrfinderplus_prediction)."""
+    return df is not None and AMRFINDERPLUS <= set(df.columns)
 
 
 def checkv_tier(value):

@@ -1,11 +1,12 @@
 name: argnorm
-description: argNorm maps every hit of an ARG table to the CARD Antibiotic Resistance Ontology (ARO term, its name, the RGI cut-off of the mapping - Perfect, Strict, Loose or Manual - and the drug and drug-class AROs it confers resistance to). Run on ARGs-OAP stage two's blastout.filtered.txt (tool argsoap; the 4.0.0 header row is dropped first) and on DEEPARG_CONTIGS' .mapping.ARG (tool deeparg). The mapping tables ship inside the argNorm package, so no database is staged
+description: argNorm maps every hit of an ARG table to the CARD Antibiotic Resistance Ontology (ARO term, its name, the RGI cut-off of the mapping - Perfect, Strict, Loose or Manual - and the drug and drug-class AROs it confers resistance to). Run on ARGs-OAP stage two's blastout.filtered.txt (tool argsoap; the 4.0.0 header row is dropped first) on DEEPARG_CONTIGS' .mapping.ARG (tool deeparg) and on the contig AMRFinderPlus table (tool amrfinderplus). The mapping tables ship inside the argNorm package, so no database is staged
 keywords:
   - antimicrobial resistance
   - aro
   - card
   - args-oap
   - deeparg
+  - amrfinderplus
   - normalisation
 tools:
   - argnorm:
@@ -18,14 +19,14 @@ tools:
 input:
   - meta:
       type: map
-      description: Sample (ARGs-OAP) or assembly (DeepARG) metadata; id is the sample or assembly name
+      description: Sample (ARGs-OAP) or assembly (DeepARG, AMRFinderPlus) metadata; id is the sample or assembly name
   - hits:
       type: file
-      description: ARGs-OAP 4.0.0 blastout.filtered.txt (header row and 18 columns, column 2 the SARG sequence id) or a DeepARG .mapping.ARG table (#ARG, ..., best-hit, ...)
-      pattern: "{blastout.filtered.txt,*.mapping.ARG}"
+      description: ARGs-OAP 4.0.0 blastout.filtered.txt (header row and 18 columns, column 2 the SARG sequence id) a DeepARG .mapping.ARG table (#ARG, ..., best-hit, ...) or an AMRFinderPlus 4.2 table (Protein id, Contig id, ..., Closest reference accession, HMM accession, ...)
+      pattern: "{blastout.filtered.txt,*.mapping.ARG,*.amrfinderplus.tsv}"
   - tool:
       type: string
-      description: argNorm tool name, argsoap or deeparg
+      description: argNorm tool name, argsoap, deeparg or amrfinderplus
 
 output:
   - tsv:

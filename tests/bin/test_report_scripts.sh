@@ -840,6 +840,72 @@ rm -f "${ACCN_WORK}/Contig_tax_and_arg_prediction.tsv"
 NEXT_WORKDIR="${ACCN_WORK}"
 expect_err "arg_contig_level_report: CheckV tables without geNomad's fail" "ERROR: CheckV quality summaries but no geNomad tables" arg_contig_level_report.py
 
+# arg_contig_level_report.py with AMRFinderPlus (roadmap Phase 32b, CT1): a
+# synthetic combined-mode table (AMRFinderPlus 4.2 header) for the base
+# fixtures. k141_0_1 is called by both tools (one row); k141_0_2 only by
+# AMRFinderPlus, twice: an allele from the contig sequence (Protein id NA,
+# placed on the gene by coordinates) and a BLASTP row, of which the allele is
+# kept; a nucleotide call on k141_820 overlaps no gene and keeps its own row
+# with an empty gene_id; a STRESS row is left out.
+#
+echo "--- arg_contig_level_report.py (AMRFinderPlus) ---"
+ACA_WORK="${WORK}/arg_contig_level_report_amrfinderplus"
+mkdir -p "${ACA_WORK}"
+cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_classifications.tsv" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG" "${ACA_WORK}/"
+AMR_HEADER="Protein id\tContig id\tStart\tStop\tStrand\tElement symbol\tElement name\tScope\tType\tSubtype\tClass\tSubclass\tMethod\tTarget length\tReference sequence length\t%% Coverage of reference\t%% Identity to reference\tAlignment length\tClosest reference accession\tClosest reference name\tHMM accession\tHMM description\n"
+{
+    printf "${AMR_HEADER}"
+    printf "k141_0_1\tk141_0\t1\t397\t+\tacrF\tmultidrug efflux RND transporter AcrF\tplus\tAMR\tAMR\tEFFLUX\tEFFLUX\tBLASTP\t132\t1034\t12.77\t91.00\t132\tWP_000000001.1\tAcrF\tNA\tNA\n"
+    printf "NA\tk141_0\t1010\t1148\t+\tblaMUN-1\tclass A beta-lactamase MUN-1\tcore\tAMR\tAMR\tBETA-LACTAM\tBETA-LACTAM\tALLELEX\t46\t302\t100.00\t100.00\t46\tWP_000000002.1\tMUN-1\tNA\tNA\n"
+    printf "k141_0_2\tk141_0\t1000\t1150\t+\tblaMUN\tclass A beta-lactamase MUN\tcore\tAMR\tAMR\tBETA-LACTAM\tBETA-LACTAM\tBLASTP\t50\t302\t96.36\t100.00\t50\tWP_000000002.1\tMUN-1\tNA\tNA\n"
+    printf "NA\tk141_820\t400\t900\t-\ttet(Q)\ttetracycline resistance protein Tet(Q)\tcore\tAMR\tAMR\tTETRACYCLINE\tTETRACYCLINE\tEXACTX\t167\t641\t100.00\t100.00\t167\tWP_000000003.1\tTet(Q)\tNA\tNA\n"
+    printf "k141_456_1\tk141_456\t5\t200\t+\tmerR\tmercury resistance regulator MerR\tplus\tSTRESS\tMETAL\tMERCURY\tMERCURY\tBLASTP\t65\t144\t45.00\t80.00\t65\tWP_000000004.1\tMerR\tNA\tNA\n"
+} > "${ACA_WORK}/test_sample2.amrfinderplus.tsv"
+printf "##gff-version  3\nk141_0\tpyrodigal_v3.7.1\tCDS\t1\t397\t50.0\t+\t0\tID=k141_0_1;partial=10;\nk141_0\tpyrodigal_v3.7.1\tCDS\t1000\t1150\t50.0\t+\t0\tID=k141_0_2;partial=00;\nk141_820\tpyrodigal_v3.7.1\tCDS\t10\t300\t50.0\t+\t0\tID=k141_820_1;\nk141_456\tpyrodigal_v3.7.1\tCDS\t5\t200\t50.0\t+\t0\tID=k141_456_1;\n" \
+    | gzip > "${ACA_WORK}/test_sample2.gff.gz"
+NEXT_WORKDIR="${ACA_WORK}"
+expect_pass "arg_contig_level_report: with an AMRFinderPlus table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: AMRFinderPlus columns after DeepARG's" "Contig_tax_and_arg_prediction.tsv" \
+    "	alignment_evalue	counts	amrfinderplus_symbol	amrfinderplus_name	amrfinderplus_class	amrfinderplus_subclass	amrfinderplus_method	amrfinderplus_identity	amrfinderplus_coverage	amrfinderplus_accession	amrfinderplus_start	amrfinderplus_stop$"
+check_grep "arg_contig_level_report: a gene both tools call is one row" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	multidrug	.*	acrF	multidrug efflux RND transporter AcrF	EFFLUX	EFFLUX	BLASTP	91.00	12.77	WP_000000001.1	1	397$"
+check_grep "arg_contig_level_report: an allele from the contig sequence is placed on its gene, over the gene's BLASTP row" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_2	.*								blaMUN-1	class A beta-lactamase MUN-1	BETA-LACTAM	BETA-LACTAM	ALLELEX	100.00	100.00	WP_000000002.1	1010	1148$"
+check_grep "arg_contig_level_report: a call on no predicted gene keeps its own row with an empty gene_id" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_820		.*	tet(Q)	.*	EXACTX	"
+for absent in "	blaMUN	" "	merR	"; do
+    if grep -qF "${absent}" "${ACA_WORK}/Contig_tax_and_arg_prediction.tsv"; then
+        echo "✗ arg_contig_level_report: no row for '${absent//	/}' (duplicate on a gene, or not AMR)"; FAIL=$((FAIL + 1))
+    else
+        echo "✓ arg_contig_level_report: no row for '${absent//	/}' (duplicate on a gene, or not AMR)"; PASS=$((PASS + 1))
+    fi
+done
+# An AMRFinderPlus table with AMR rows but no GFF to place them fails
+ACAN_WORK="${WORK}/arg_contig_level_report_amrfinderplus_nogff"
+mkdir -p "${ACAN_WORK}"
+cp "${ACA_WORK}"/test_sample2_* "${ACA_WORK}/test_sample2.amrfinderplus.tsv" "${ACAN_WORK}/"
+NEXT_WORKDIR="${ACAN_WORK}"
+expect_err "arg_contig_level_report: AMRFinderPlus rows without a GFF fail" \
+    "ERROR: AMRFinderPlus table for test_sample2 but no Pyrodigal GFF (test_sample2.gff.gz)" arg_contig_level_report.py
+# A header-only AMRFinderPlus table (no AMR gene) still gives the columns,
+# and the DeepARG rows are those of a run without AMRFinderPlus
+ACAE_WORK="${WORK}/arg_contig_level_report_amrfinderplus_empty"
+mkdir -p "${ACAE_WORK}"
+cp "${ACA_WORK}"/test_sample2_* "${ACAE_WORK}/"
+printf "${AMR_HEADER}" > "${ACAE_WORK}/test_sample2.amrfinderplus.tsv"
+NEXT_WORKDIR="${ACAE_WORK}"
+expect_pass "arg_contig_level_report: header-only AMRFinderPlus table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: header-only AMRFinderPlus table still gives the columns" "Contig_tax_and_arg_prediction.tsv" \
+    "	counts	amrfinderplus_symbol	.*	amrfinderplus_stop$"
+if [ "$(cut -f1-22 "${ACAE_WORK}/Contig_tax_and_arg_prediction.tsv" | tail -n +2 | md5sum)" = \
+     "$(cut -f1-22 "${ACR_WORK}/Contig_tax_and_arg_prediction.tsv" 2>/dev/null | tail -n +2 | md5sum)" ]; then
+    echo "✓ arg_contig_level_report: header-only AMRFinderPlus table keeps the DeepARG rows"; PASS=$((PASS + 1))
+else
+    echo "✗ arg_contig_level_report: header-only AMRFinderPlus table keeps the DeepARG rows"; FAIL=$((FAIL + 1))
+fi
+
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

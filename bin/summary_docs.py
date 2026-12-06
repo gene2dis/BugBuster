@@ -615,6 +615,43 @@ TABLE_DOCS = {
             ("bin", "the contig's MAG when the assembly was binned (arg_contig_long, arg_mag_long); blank otherwise"),
         ],
     },
+    "arg_contig_amrfinderplus": {
+        "title": "Contig ARGs found by AMRFinderPlus, mapped to CARD (argNorm)",
+        "description": "One row per ARG gene AMRFinderPlus calls on an assembly's contigs (--amrfinderplus_prediction, "
+                       "combined mode with --plus: its AMR rows; stress and virulence rows stay in its own table), "
+                       "placed on the Pyrodigal gene, with the CARD ARO argNorm maps it to, the CARD gene and tier, "
+                       "and whether DeepARG calls the same gene. Allele names (e.g. blaMUN-1) come from the "
+                       "nucleotide search.",
+        "columns": ASSEMBLY_KEY + [
+            ("contig, gene_id", "contig and Pyrodigal gene; gene_id is blank for a call on no predicted gene"),
+            ("element_symbol, element_name", "AMRFinderPlus gene or allele symbol and its name"),
+            ("amr_class, amr_subclass", "AMRFinderPlus drug class and subclass (its own vocabulary, upper case)"),
+            ("method", "how AMRFinderPlus called it: ALLELEX / EXACTX / EXACTP (an exact or allele match), "
+                       "BLASTX / BLASTP, PARTIAL*, HMM"),
+            ("identity_pct, coverage_pct", "identity to and coverage of the closest reference (%)"),
+            ("accession", "the closest reference protein"),
+            ("aro_id, aro_name", "the CARD ARO and its name, as in arg_sarg_card"),
+            ("gene, gene_family", "the CARD gene (allele numbers collapsed) and AMR gene family"),
+            ("cut_off", "RGI cut-off of argNorm's mapping, as in arg_sarg_card"),
+            ("tier, category", "reporting tier and category, as in arg_sarg_card"),
+            ("drug_classes", "CARD drug classes the ARO confers resistance to (argNorm), ';'-separated"),
+            ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
+            ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),
+            ("bin", "the contig's MAG when the assembly was binned; absent otherwise"),
+        ],
+    },
+    "arg_contig_method_overlap": {
+        "title": "Contig ARG genes found by DeepARG, AMRFinderPlus or both",
+        "description": "Per assembly, the ARG genes of the contig table by the tool that calls them (the same "
+                       "Pyrodigal gene), with each tool's class. DeepARG's classes and AMRFinderPlus' classes are "
+                       "different vocabularies and are kept apart. Batches without AMRFinderPlus are left out.",
+        "columns": ASSEMBLY_KEY + [
+            ("found_by", "both, deeparg_only or amrfinderplus_only"),
+            ("deeparg_class", "DeepARG's predicted class (blank for amrfinderplus_only)"),
+            ("amrfinderplus_class", "AMRFinderPlus' class (blank for deeparg_only)"),
+            ("arg_genes", "ARG genes"),
+        ],
+    },
     "arg_mag_long": {
         "title": "ARG genes of MAGs and their clusters",
         "description": "One row per ARG gene on a MAG (--arg_bin_clustering: DeepARG hits of the assembly split by "

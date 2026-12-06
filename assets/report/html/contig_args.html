@@ -9,9 +9,14 @@
 {% if f.card is defined %}
 <p>argNorm maps each DeepARG hit's best database hit to a CARD ARO: {{ f.n_card_mapped }} hits by a Perfect, Strict or Manual mapping, which gives them the CARD gene and reporting tier of the read-level calls{% if f.tier1_genes %} (tier 1: {{ f.tier1_genes }}){% endif %}, and {{ f.n_card_loose }} by a Loose mapping (often a homolog), which get no tier{{ m.refs(s, tabs=["card"]) }}.</p>
 {% endif %}
+{% if f.amr_genes is defined %}
+<p>AMRFinderPlus{% if f.amr_partial %}, in the results directories where it ran,{% endif %} called {{ f.amr_genes }} ARG genes on the contigs of {{ f.amr_assemblies }} assembl{{ "y" if f.amr_assemblies == 1 else "ies" }}{% if f.amr_alleles %}, {{ f.amr_alleles }} of them named to the allele from the nucleotide sequence{% endif %}{{ m.refs(s, tabs=["amrfinderplus"]) }}. Gene by gene, {{ f.amr_both }} are called by both tools, {{ f.amr_only }} by AMRFinderPlus only and {{ f.deeparg_only }} by DeepARG only (DeepARG's database also covers broad efflux and housekeeping families that AMRFinderPlus does not report as resistance genes){{ m.refs(s, tabs=["overlap"]) }}.</p>
+{% endif %}
 {{ m.figure(s, "arg_contig_hosts", specs) }}
 {{ m.table(s, "hosts") }}
 {{ m.table(s, "mobile") }}
 {{ m.table(s, "card") }}
+{{ m.table(s, "amrfinderplus") }}
+{{ m.table(s, "overlap") }}
 {{ m.table(s, "long") }}
 {% endblock %}

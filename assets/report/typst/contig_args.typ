@@ -13,8 +13,14 @@ DeepARG found #s.facts.n_genes ARG genes on the contigs of #s.facts.n_assemblies
   argNorm maps each DeepARG hit's best database hit to a CARD ARO: #f.n_card_mapped hits by a Perfect, Strict or Manual mapping, which gives them the CARD gene and reporting tier of the read-level calls#if f.tier1_genes != "" [ (tier 1: #f.tier1_genes)], and #f.n_card_loose by a Loose mapping (often a homolog), which get no tier#refs(s, tabs: ("card",)).
 ]
 
+#if "amr_genes" in f [
+  AMRFinderPlus#if f.amr_partial [, in the results directories where it ran,] called #f.amr_genes ARG genes on the contigs of #f.amr_assemblies assembl#if f.amr_assemblies == 1 [y] else [ies]#if f.amr_alleles > 0 [, #f.amr_alleles of them named to the allele from the nucleotide sequence]#refs(s, tabs: ("amrfinderplus",)). Gene by gene, #f.amr_both are called by both tools, #f.amr_only by AMRFinderPlus only and #f.deeparg_only by DeepARG only (DeepARG's database also covers broad efflux and housekeeping families that AMRFinderPlus does not report as resistance genes)#refs(s, tabs: ("overlap",)).
+]
+
 #fig(s, "arg_contig_hosts")
 #datatable(s, "hosts")
 #datatable(s, "mobile")
 #datatable(s, "card")
+#datatable(s, "amrfinderplus")
+#datatable(s, "overlap")
 #datatable(s, "long")

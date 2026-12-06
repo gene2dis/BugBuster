@@ -1,0 +1,176 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Contig AMRFinderPlus, IntegronFinder and ISEScan (roadmap Phase 32b: CT1
+    --amrfinderplus_prediction, CT2 --integronfinder_prediction, CT3
+    --isescan_prediction)
+
+    - With the flags on, a per-sample run with every assembly-side stage on
+      publishes dev's paths (tests/data/stub_paths/assembly_dev.txt, the same
+      settings as tests/mag_virus_quality.nf.test) plus the new tools' outputs
+      only; their stub databases go to databases_dir, never under the output.
+    - The new tools' tables reach the contig report, and their versions
+      software_versions.yml.
+    - Each needs an assembly (launch errors), and a database already in
+      databases_dir is not prepared again.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_pipeline {
+
+    name "Contig AMRFinderPlus, IntegronFinder and ISEScan"
+    script "../main.nf"
+
+    test("AMRFinderPlus on: dev's paths plus its table and argNorm's") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control          = true
+                nonpareil                = false  // dev's path lists predate Nonpareil (on by default)
+                custom_phiX_fasta        = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta        = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode            = "assembly"
+                taxonomic_profiler       = "none"
+                include_binning          = true
+                binners                  = "semibin,metabat2"
+                contig_tax_and_arg       = true
+                genomad_prediction       = true
+                amrfinderplus_prediction = true
+                arg_bin_clustering       = true
+                contig_level_functional  = true
+                mag_level_functional     = true
+                microbecensus            = true
+                results_summary          = true
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
+            assert count("NFCORE_AMRFINDERPLUS_RUN (") == 2
+            assert count("ARGNORM_AMRFINDERPLUS (") == 2
+            assert count("PREPARE_DATABASES:FORMAT_AMRFINDERPLUS_DB") == 1
+
+            def added = []
+            for (s in ["test_sample1", "test_sample2"]) {
+                added << "05_arg_prediction/contig_level/amrfinderplus/${s}/${s}.amrfinderplus.tsv".toString()
+                added << "05_arg_prediction/contig_level/amrfinderplus/${s}/${s}.amrfinderplus.argnorm.tsv".toString()
+            }
+            assert TestData.databaseFolders(outputDir) == []
+            assert TestData.publishedPathsDiff(outputDir, projectDir, 'assembly_dev', added) == [missing: [], unexpected: []]
+
+            // the AMRFinderPlus tables and the Pyrodigal GFFs reach the contig
+            // report (its task: the one that writes the contig table from the
+            // BlobTools tables)
+            def report = new File("${outputDir}/../work").listFiles().collectMany { a ->
+                (a.listFiles() ?: []).findAll { d ->
+                    def names = d.list() ?: []
+                    'Contig_tax_and_arg_prediction.tsv' in names && names.any { n -> n.contains('_Blob_table') }
+                }
+            }
+            assert report.size() == 1
+            def staged = report[0].list() as List
+            assert staged.findAll { n -> n.endsWith('.amrfinderplus.tsv') }.sort() ==
+                ['test_sample1.amrfinderplus.tsv', 'test_sample2.amrfinderplus.tsv']
+            assert staged.findAll { n -> n.endsWith('.gff.gz') }.sort() == ['test_sample1.gff.gz', 'test_sample2.gff.gz']
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("amrfinderplus: 4.2.7")
+            assert vtext.contains('FORMAT_AMRFINDERPLUS_DB":') && vtext.contains("amrfinder: 4.2.7")
+            assert vtext.contains('"ARGNORM_AMRFINDERPLUS":')
+            assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map
+        }
+    }
+
+    test("AMRFinderPlus alone: Pyrodigal and AMRFinderPlus, no contig report") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                nonpareil                = false
+                custom_phiX_fasta        = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta        = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode            = "assembly"
+                taxonomic_profiler       = "none"
+                amrfinderplus_prediction = true
+                microbecensus            = false
+                results_summary          = false
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
+            assert count("NFCORE_PYRODIGAL (") == 2
+            assert count("NFCORE_AMRFINDERPLUS_RUN (") == 2
+            assert count("DEEPARG_CONTIGS") == 0
+            assert count("ARG_CONTIG_LEVEL_REPORT") == 0
+            assert path("${outputDir}/05_arg_prediction/contig_level/amrfinderplus/test_sample1/test_sample1.amrfinderplus.tsv").exists()
+        }
+    }
+
+    test("Rejects amrfinderplus_prediction with assembly_mode none") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode            = "none"
+                amrfinderplus_prediction = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("--amrfinderplus_prediction requires an assembly")
+        }
+    }
+
+    test("Stub run skips an AMRFinderPlus database already stored in databases_dir") {
+        // FORMAT_AMRFINDERPLUS_DB's storeDir already holds the database, as a
+        // previous run leaves it: the process is skipped and AMRFinderPlus
+        // reads the stored copy
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                databases_dir = {
+                    def store = new File("${outputDir}", "store")
+                    def db = new File(store, "stub/amrfinderplus/2026-10-29.1/amrfinderplus_db")
+                    db.mkdirs()
+                    ['AMRProt.fa', 'AMR.LIB', 'AMR_CDS.fa'].each { name -> new File(db, name).text = '' }
+                    new File(db, "version.txt").text = '2026-10-29.1\n'
+                    store.absolutePath
+                }()
+                nonpareil                = false
+                custom_phiX_fasta        = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta        = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode            = "assembly"
+                taxonomic_profiler       = "none"
+                amrfinderplus_prediction = true
+                microbecensus            = false
+                results_summary          = false
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
+            assert count("PREPARE_DATABASES:FORMAT_AMRFINDERPLUS_DB") == 0
+            assert count("NFCORE_AMRFINDERPLUS_RUN (") == 2
+        }
+    }
+}

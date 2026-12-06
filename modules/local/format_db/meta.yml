@@ -18,7 +18,7 @@ tools:
       doi: "10.1186/s40168-018-0401-z"
       licence: ["MIT"]
   - amrfinderplus:
-      description: NCBI AMRFinderPlus; amrfinder_update refreshes the AMRFinderPlus database bundled in the Bakta database (bakta 1.12.2 image)
+      description: NCBI AMRFinderPlus; amrfinder_update refreshes the AMRFinderPlus database bundled in the Bakta database (bakta 1.12.2 image), and amrfinder_index indexes the pinned database version FORMAT_AMRFINDERPLUS_DB downloads (AMRFinderPlus 4.2.7 image)
       homepage: https://github.com/ncbi/amr/wiki
       documentation: https://github.com/ncbi/amr/wiki
       doi: "10.1038/s41598-021-91456-0"
@@ -144,6 +144,22 @@ processes:
           type: directory
           description: CheckV database directory (genome_db/, hmm_db/, README.txt)
           pattern: "checkv_db"
+      - versions:
+          type: file
+          description: Tool versions of the download and formatting, stored with the database and re-emitted when the store is reused; absent for a store built before BugBuster recorded them (software_versions.yml then says not recorded)
+          pattern: "versions.yml"
+
+  - name: FORMAT_AMRFINDERPLUS_DB
+    description: Runs bin/amrfinderplus_db_reformat.sh in the AMRFinderPlus image - downloads every file of the pinned AMRFinderPlus database version folder (NCBI; amrfinder_update would fetch the latest), checks version.txt against the registry's version, indexes it with amrfinder_index and checks that amrfinder loads it as that version
+    input:
+      - key:
+          type: value
+          description: AMRFinderPlus database registry key (params.amrfinderplus_db), its version
+    output:
+      - amrfinderplus_db:
+          type: directory
+          description: Indexed AMRFinderPlus database directory (AMRProt.fa and its BLAST files, AMR.LIB, version.txt, ...)
+          pattern: "amrfinderplus_db"
       - versions:
           type: file
           description: Tool versions of the download and formatting, stored with the database and re-emitted when the store is reused; absent for a store built before BugBuster recorded them (software_versions.yml then says not recorded)
