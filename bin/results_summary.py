@@ -106,7 +106,8 @@ from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_contig_
                              card_catalog, load_argnorm, load_argnorm_amrfinderplus, sarg_calls, unmapped_warning)
 from summary_nonpareil import load_nonpareil, low_coverage, merge_nonpareil, sample_columns  # noqa: E402
 from summary_contigs import (arg_contig_hosts_table, arg_contig_long_table, arg_rows,  # noqa: E402
-                             contig_mobile_table, has_amrfinderplus, has_checkv, has_genomad, load_arg_gene_abundance,
+                             contig_integrons_table, contig_mobile_table, has_amrfinderplus, has_checkv, has_genomad,
+                             has_integron, load_arg_gene_abundance, load_integrons,
                              load_contig_table)
 from summary_figures import (FigureWriter, fig_args, fig_arg_contig_hosts, fig_cog, fig_mag_abundance,  # noqa: E402
                              fig_mag_quality, fig_method_by_category, fig_method_upset, fig_nonpareil, fig_qc,
@@ -514,6 +515,11 @@ def method_notes(ctx):
                      "bin and geNomad class: physical linkage of an ARG and its host, counted in genes on contigs."
                      + (f" CheckV{where('checkv')} rates geNomad's viruses and proviruses (arg_contig_mobile "
                         "arg_genes_viral_checkv_*)." if "checkv" in ran else ""))
+    if "contig_integrons" in t:
+        notes.append(f"Integrons: IntegronFinder{where('integronfinder')} in default mode on the contigs (complete "
+                     "integrons, In0, CALIN: contig_integrons); an ARG gene with at least half its length inside an "
+                     "integron's span counts as in it (arg_contig_mobile arg_genes_in_integron). The more sensitive "
+                     "--local-max search is not used: it adds weak CALIN calls that change with the assembly.")
     if "arg_contig_amrfinderplus" in t:
         notes.append(f"Contig ARGs, second tool: AMRFinderPlus{where('amrfinderplus')} in combined mode (the contigs "
                      "with their Pyrodigal proteins and GFF, so allele and exact matches of the nucleotide sequence "
@@ -626,6 +632,7 @@ def main(argv=None):
         func = load_read_functional(root)
         mc = load_microbecensus(root)
         contig_table = load_contig_table(root)
+        integrons = load_integrons(root)
         contig_args = arg_rows(contig_table)
         assembly = load_assembly(root)
         mags = load_mags(root)
@@ -659,6 +666,7 @@ def main(argv=None):
                                 ("gunc", mags is not None and mags.get("gunc", False)),
                                 ("checkv", has_checkv(contig_args)), ("nonpareil", nonpareil is not None),
                                 ("amrfinderplus", has_amrfinderplus(contig_table)),
+                                ("integronfinder", integrons is not None or has_integron(contig_table)),
                                 ("dereplication", derep is not None),
                                 # no table of its own: MetaBAT2's depth columns (the binning tables)
                                 ("multisample", "MULTISAMPLE_SPLIT_DEPTH" in processes
@@ -671,7 +679,7 @@ def main(argv=None):
                         "kmarvel": kmarvel, "kmarvel_ran": kran, "rgi": rgi, "rgi_kmer": rgi_kmer, "rgi_ran": rgi_ran,
                         "rgi_kmer_ran": rgi_kmer_ran, "sarg": sarg, "sarg_cells": sarg_cells,
                         "sarg_ran": sarg_ran, "an_sarg": an_sarg, "an_sran": an_sran, "an_deep": an_deep,
-                        "an_dran": an_dran, "an_amr": an_amr, "func": func, "mc": mc, "contig_args": contig_args,
+                        "an_dran": an_dran, "an_amr": an_amr, "integrons": integrons, "func": func, "mc": mc, "contig_args": contig_args,
                         "contig_table": contig_table, "assembly": assembly, "mags": mags, "derep": derep,
                         "clusters": clusters,
                         "cfunc": cfunc, "arg_abund": arg_abund, "samples": names,
@@ -987,6 +995,9 @@ def main(argv=None):
 
     # ---- contig-level ARGs on geNomad's plasmids, viruses and proviruses (per assembly: a co-assembly is one
     # row set, not a sample)
+    integ = contig_integrons_table([(b["label"], b["integrons"]) for b in batches])
+    if integ is not None:
+        tables["contig_integrons"] = (integ, False)
     mobile = contig_mobile_table([(b["label"], b["contig_args"]) for b in batches])
     if mobile is not None:
         tables["arg_contig_mobile"] = (mobile, False)
@@ -1220,6 +1231,8 @@ def main(argv=None):
             "genomad": any("contig_arg" in b["found"] and "genomad" not in b["found"] for b in batches),
             "checkv": any("genomad" in b["found"] and "checkv" not in b["found"] for b in batches),
             "amrfinderplus": any("contig_arg" in b["found"] and "amrfinderplus" not in b["found"] for b in batches),
+            "integronfinder": any((b["assembly"] is not None or "contig_arg" in b["found"])
+                                  and "integronfinder" not in b["found"] for b in batches),
         },
     }
     ctx["method_notes"], arg_notes = method_notes(ctx)

@@ -33,6 +33,15 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **Integrons on the contigs** (`--integronfinder_prediction`, off by default; needs an assembly; roadmap Phases
+  32a/32b, issue #83). IntegronFinder 2.0.5 (nf-core `integronfinder`, default mode, one CPU, 24 h × attempt) runs
+  on each assembly's contigs; results in `06_contig_taxonomy/integronfinder/<sample>/`, and the summary gains
+  `contig_integrons` (complete integrons, In0 and CALIN per assembly). With `--contig_tax_and_arg`, the ARG genes
+  inside an integron get `integron_id` / `integron_type` in `Contig_tax_and_arg_prediction.tsv` and
+  `arg_contig_mobile` counts them (`arg_genes_in_integron`; the table now holds every batch with geNomad or
+  IntegronFinder, each tool's columns blank for a batch without it). `--local-max` is not used (only weak CALINs on
+  the Phase 32a assemblies); the module's `MPLCONFIGDIR` container option is kept. A class 1 integron from NCBI
+  (OQ116833.1) is the test fixture. Runs without the option keep every output as before.
 - **AMRFinderPlus on the contigs** (`--amrfinderplus_prediction`, off by default; needs an assembly; roadmap
   Phases 32a/32b, issue #82). AMRFinderPlus 4.2.7 (nf-core `amrfinderplus/run`, patched for combined mode,
   `amrfinderplus-run.diff`) runs on each assembly's contigs together with their Pyrodigal proteins and GFF

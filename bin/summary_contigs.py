@@ -7,6 +7,8 @@ DEEPARG_CONTIGS' hits and AGGREGATE_FUNCTIONS' gene_abundance.tsv.
 This is linkage: the ARG and the taxon are on the same assembled contig. Counts are genes on contigs, not read
 abundances."""
 
+import io
+
 import pandas as pd
 
 from id_columns import read_table
@@ -17,6 +19,11 @@ NEEDED = {"Sample", "contig_name", "ARG_gene", "predicted_ARG_class"}
 GENOMAD = {"mobile_class", "provirus"}
 CHECKV = {"checkv_quality"}
 AMRFINDERPLUS = {"amrfinderplus_symbol", "amrfinderplus_class"}
+INTEGRON = {"integron_id", "integron_type"}
+GENOMAD_COUNTS = ["arg_genes_on_plasmid", "arg_genes_on_virus", "arg_genes_in_provirus"]
+INTEGRON_COUNTS = ["arg_genes_in_integron"]
+INTEGRONFINDER_DIR = ("06_contig_taxonomy", "integronfinder")
+INTEGRON_SUMMARY_SUFFIX = "_filtered_contigs.summary"
 # CheckV's quality tiers -> arg_contig_mobile's count columns, best first; a blank tier (no CheckV row) is
 # not_determined
 CHECKV_TIERS = {"Complete": "high", "High-quality": "high", "Medium-quality": "medium", "Low-quality": "low",
@@ -64,6 +71,11 @@ def has_checkv(df):
     return df is not None and CHECKV <= set(df.columns)
 
 
+def has_integron(df):
+    """The contig table carries IntegronFinder's columns (--integronfinder_prediction)."""
+    return df is not None and INTEGRON <= set(df.columns)
+
+
 def has_amrfinderplus(df):
     """The contig table carries AMRFinderPlus' columns (--amrfinderplus_prediction)."""
     return df is not None and AMRFINDERPLUS <= set(df.columns)
@@ -78,39 +90,99 @@ def checkv_tier(value):
 
 def contig_mobile_table(parts):
     """arg_contig_mobile: per batch, assembly (sample, or coassembly) and DeepARG class, the ARG genes and how many
-    sit on plasmid contigs, on virus contigs and inside proviruses. parts: [(batch label, contig ARG rows)]. The
-    batch is part of the key: every co-assembly is called 'coassembly'. None when no batch has the geNomad
-    columns. With CheckV's columns in some batch, the genes on virus contigs or in proviruses are also counted by
-    CheckV tier (a gene in several proviruses at its best one); blank for a batch without CheckV."""
-    parts = [p.assign(batch=label, _checkv=has_checkv(p)) for label, p in parts if has_genomad(p) and not p.empty]
-    if not parts:
+    sit on mobile elements: on geNomad's plasmid and virus contigs and inside its proviruses (with CheckV's tier
+    counts of the viral ones), and inside an IntegronFinder integron. parts: [(batch label, contig ARG rows)]. The
+    batch is part of the key: every co-assembly is called 'coassembly'. Batches with none of these tools are left
+    out (None when no batch has one). A tool's columns appear when a kept batch ran it and are blank in the rows of
+    a batch that did not; with geNomad in every batch and no other tool the table is as before IntegronFinder."""
+    kept = []
+    for label, p in parts:
+        if p is None or p.empty:
+            continue
+        ran = {"genomad": has_genomad(p), "checkv": has_checkv(p), "integron": has_integron(p)}
+        if ran["genomad"] or ran["integron"]:
+            kept.append(p.assign(batch=label, **{f"_{k}": v for k, v in ran.items()}))
+    if not kept:
         return None
-    # from the batches kept: a CheckV batch without ARG rows adds no column to count on
-    with_checkv = any(p["_checkv"].iat[0] for p in parts)
-    df = pd.concat(parts, ignore_index=True)
-    df["on_plasmid"] = df["mobile_class"] == "plasmid"
-    df["on_virus"] = df["mobile_class"] == "virus"
-    df["in_provirus"] = df["provirus"] != ""
-    df["mobile"] = df["on_plasmid"] | df["on_virus"] | df["in_provirus"]
+    # from the batches kept: a batch without ARG rows adds no column to count on
+    tools = [t for t in ("genomad", "checkv", "integron") if any(p[f"_{t}"].iat[0] for p in kept)]
+    df = pd.concat(kept, ignore_index=True)
     counts = {}
-    if with_checkv:
+    if "genomad" in tools:
+        df["on_plasmid"] = df["mobile_class"] == "plasmid"
+        df["on_virus"] = df["mobile_class"] == "virus"
+        df["in_provirus"] = df["provirus"].fillna("") != ""
+        df["mobile"] = df["on_plasmid"] | df["on_virus"] | df["in_provirus"]
+        counts.update(arg_genes_on_plasmid=("on_plasmid", "sum"), arg_genes_on_virus=("on_virus", "sum"),
+                      arg_genes_in_provirus=("in_provirus", "sum"), mobile=("mobile", "sum"))
+    if "checkv" in tools:
         viral = df["on_virus"] | df["in_provirus"]
         tier = df["checkv_quality"].fillna("").map(checkv_tier)
         for col in CHECKV_COUNTS:
             df[col] = viral & (tier == col.rsplit("_checkv_", 1)[1])
             counts[col] = (col, "sum")
+    if "integron" in tools:
+        df["arg_genes_in_integron"] = df["integron_id"].fillna("") != ""
+        counts["arg_genes_in_integron"] = ("arg_genes_in_integron", "sum")
+    flags = {f"_{t}": (f"_{t}", "first") for t in tools}
     out = (df.groupby(["batch", "Sample", "predicted_ARG_class"])
-             .agg(arg_genes=("ARG_gene", "size"), arg_genes_on_plasmid=("on_plasmid", "sum"),
-                  arg_genes_on_virus=("on_virus", "sum"), arg_genes_in_provirus=("in_provirus", "sum"),
-                  mobile=("mobile", "sum"), _checkv=("_checkv", "first"), **counts)
+             .agg(arg_genes=("ARG_gene", "size"), **counts, **flags)
              .reset_index()
              .rename(columns={"Sample": "assembly", "predicted_ARG_class": "arg_class"}))
-    out["pct_mobile"] = (out.pop("mobile") / out["arg_genes"] * 100).round(2)
-    no_checkv = ~out.pop("_checkv").astype(bool)
-    for col in CHECKV_COUNTS if with_checkv else []:
-        out[col] = out.pop(col).astype("Int64").mask(no_checkv)
-    out = out[["assembly", "batch"] + [c for c in out.columns if c not in ("assembly", "batch")]]
+    if "genomad" in tools:
+        out["pct_mobile"] = (out.pop("mobile") / out["arg_genes"] * 100).round(2)
+    groups = {"genomad": GENOMAD_COUNTS + ["pct_mobile"], "checkv": CHECKV_COUNTS, "integron": INTEGRON_COUNTS}
+    for t in tools:
+        missing = ~out.pop(f"_{t}").astype(bool)
+        if missing.any():
+            # a batch without the tool: its counts are blank, not 0
+            for col in groups[t]:
+                out[col] = out[col].astype("Float64" if col == "pct_mobile" else "Int64").mask(missing)
+    order = ["assembly", "batch", "arg_class", "arg_genes"] + [c for t in ("genomad", "checkv", "integron")
+                                                                if t in tools for c in groups[t]]
+    # the geNomad-only layout as before: pct_mobile after the three geNomad counts, CheckV's after it
+    out = out[order]
     return sort_natural(out, ["batch", "assembly", "arg_genes"], ascending=[True, True, False])
+
+
+def load_integrons(root):
+    """contig_integrons rows of one results directory: per assembly, IntegronFinder's complete integrons, In0
+    (an integrase without attC sites) and CALIN (attC sites without an integrase), and the contigs with any; read
+    from each assembly's <assembly>_filtered_contigs.summary (06_contig_taxonomy/integronfinder/). None when
+    IntegronFinder did not run."""
+    base = root.joinpath(*INTEGRONFINDER_DIR)
+    paths = sorted(base.rglob(f"*{INTEGRON_SUMMARY_SUFFIX}")) if base.is_dir() else []
+    if not paths:
+        return None
+    rows = []
+    for p in paths:
+        assembly = p.name[: -len(INTEGRON_SUMMARY_SUFFIX)]
+        with open(p) as fh:
+            lines = [line for line in fh if not line.startswith("#") and line.strip()]
+        counts = {"complete": 0, "In0": 0, "CALIN": 0}
+        contigs = 0
+        if lines:
+            df = pd.read_csv(io.StringIO("".join(lines)), sep="\t", dtype=str, keep_default_na=False)
+            missing = {"ID_replicon", "complete", "In0", "CALIN"} - set(df.columns)
+            if missing:
+                die(f"{p}: not an IntegronFinder .summary table (lacks {', '.join(sorted(missing))})")
+            n = df[["complete", "In0", "CALIN"]].apply(pd.to_numeric, errors="coerce").fillna(0).astype(int)
+            counts = {k: int(n[k].sum()) for k in counts}
+            contigs = int((n.sum(axis=1) > 0).groupby(df["ID_replicon"]).any().sum())
+        rows.append({"assembly": assembly, "integrons_complete": counts["complete"], "integrons_in0": counts["In0"],
+                     "integrons_calin": counts["CALIN"], "contigs_with_integron": contigs})
+    return pd.DataFrame(rows).drop_duplicates("assembly")
+
+
+def contig_integrons_table(parts):
+    """contig_integrons: IntegronFinder's integrons per batch and assembly. parts: [(batch label, load_integrons
+    result or None)]."""
+    frames = [d.assign(batch=label) for label, d in parts if d is not None and not d.empty]
+    if not frames:
+        return None
+    df = pd.concat(frames, ignore_index=True)
+    df = df[["assembly", "batch", "integrons_complete", "integrons_in0", "integrons_calin", "contigs_with_integron"]]
+    return sort_natural(df, ["batch", "assembly"])
 
 
 def host(row):

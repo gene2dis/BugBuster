@@ -434,7 +434,9 @@ allowed = {("arg_long", "card_plasmid_associated"), ("arg_long", "candidate_host
            ("samples_qc", "nonpareil_depth_95pct"),
            # ARGs-OAP through argNorm's CARD mapping (tested on tests/data/summary/argnorm below)
            ("arg_method_comparison", "detected_args_oap"), ("arg_method_comparison", "args_oap_read_hits"),
-           ("samples_qc", "n_genes_args_oap")}
+           ("samples_qc", "n_genes_args_oap"),
+           # IntegronFinder's ARG count (tested on a copy of this fixture with integron columns below)
+           ("arg_contig_mobile", "arg_genes_in_integron")}
 assert unused <= allowed, sorted(unused - allowed)
 PYEOF
 
@@ -610,6 +612,90 @@ for t in ("arg_contig_amrfinderplus", "arg_contig_method_overlap"):
     assert set(d["batch"]) == {"amr"}, (t, set(d["batch"]))
 assert "AMRFinderPlus (in the results directories where it ran) in combined mode" in open("amr_merge_out/report/methods.html").read()
 assert "AMRFinderPlus, in the results directories where it ran, called" in open("amr_merge_out/report/contig_args.html").read()
+PYEOF
+
+# IntegronFinder (--integronfinder_prediction, roadmap Phase 32b, CT2): its .summary files give contig_integrons, and
+# the contig table's integron columns add arg_genes_in_integron to arg_contig_mobile; nothing else changes. sampleA
+# has one complete integron holding ACRA, sampleB none
+add_integrons() {
+    # add_integrons <results dir> <assemblies...>: integron columns in the contig table (ACRA's gene in a complete
+    # integron), and an IntegronFinder .summary per assembly (the first with one complete integron)
+    py - "$@" <<'PYEOF'
+import os, sys
+import pandas as pd
+root, assemblies = sys.argv[1], sys.argv[2:]
+p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+t["integron_id"], t["integron_type"] = "", ""
+t.loc[t["ARG_gene"] == "ACRA", ["integron_id", "integron_type"]] = ["integron_01", "complete"]
+t.to_csv(p, sep="\t", index=False)
+for k, a in enumerate(assemblies):
+    d = f"{root}/06_contig_taxonomy/integronfinder/{a}/Results_Integron_Finder_{a}_filtered_contigs"
+    os.makedirs(d, exist_ok=True)
+    rows = "k141_0\t0\t1\t0\tlin\t1196\nk141_820\t0\t0\t0\tlin\t1015\n" if k == 0 else "k141_5\t0\t0\t0\tlin\t900\n"
+    open(f"{d}/{a}_filtered_contigs.summary", "w").write(
+        "# integron_finder 2.0.5 \n# cmd: integron_finder --cpu 1 x.fa\nID_replicon\tCALIN\tcomplete\tIn0\ttopology\tsize\n" + rows)
+PYEOF
+}
+cp -r run1 run1_int
+add_integrons run1_int/results sampleA sampleB
+check "IntegronFinder: every column documented" \
+    documented int_out --results run1_int/results --batch-labels run1 --min-clean-pairs 10000
+check "IntegronFinder: contig_integrons and the integron column, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+ig = pd.read_csv("int_out/tables/contig_integrons.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {r.assembly: (r.integrons_complete, r.integrons_in0, r.integrons_calin, r.contigs_with_integron) for r in ig.itertuples()}
+assert got == {"sampleA": ("1", "0", "0", "1"), "sampleB": ("0", "0", "0", "0")}, got
+old = pd.read_csv("docs_plain_out/tables/arg_contig_mobile.tsv", sep="\t")
+new = pd.read_csv("int_out/tables/arg_contig_mobile.tsv", sep="\t")
+assert list(new.columns) == list(old.columns) + ["arg_genes_in_integron"], new.columns
+assert new[list(old.columns)].equals(old), "IntegronFinder changed another arg_contig_mobile column"
+assert dict(zip(new["arg_class"], new["arg_genes_in_integron"]))["multidrug"] == 1, new
+assert new["arg_genes_in_integron"].sum() == 1, new
+differ = [t for t in sorted(os.listdir("docs_plain_out/tables"))
+          if not filecmp.cmp(f"docs_plain_out/tables/{t}", f"int_out/tables/{t}", shallow=False)]
+assert differ == ["arg_contig_mobile.tsv"], differ
+extra = sorted(set(os.listdir("int_out/tables")) - set(os.listdir("docs_plain_out/tables")))
+assert extra == ["contig_integrons.tsv"], extra
+row = next(l for l in open("int_out/README.md").read().splitlines() if l.startswith("| Integrons on the contigs"))
+assert "| ran |" in row, row
+page = open("int_out/report/contig_args.html").read()
+assert "IntegronFinder found 1 complete integron, 0 In0 (" in page and "and 0 CALIN (" in page
+assert "of them lie inside an integron" not in page and " 1 lie inside an integron" in page
+PYEOF
+# a co-assembly batch with IntegronFinder merged with one without: the latter's integron counts are blank
+cp -r co1 co1_int
+add_integrons co1_int/results coassembly
+check "IntegronFinder: a batch without it merged with one with it" \
+    documented int_merge_out --results co1_int/results co2/results --batch-labels int plain --min-clean-pairs 10000
+check "IntegronFinder: the batch without it has blank integron counts" py - <<'PYEOF'
+import pandas as pd
+m = pd.read_csv("int_merge_out/tables/arg_contig_mobile.tsv", sep="\t", dtype=str, keep_default_na=False)
+plain, it = m[m["batch"] == "plain"], m[m["batch"] == "int"]
+assert not plain.empty and (plain["arg_genes_in_integron"] == "").all(), plain
+assert set(it["arg_genes_in_integron"]) == {"0", "1"}, it
+ig = pd.read_csv("int_merge_out/tables/contig_integrons.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(ig["batch"]) == ["int"], ig
+assert "IntegronFinder, in the results directories where it ran, found" in open("int_merge_out/report/contig_args.html").read()
+PYEOF
+# IntegronFinder without geNomad: arg_contig_mobile has the integron column and none of geNomad's
+cp -r run1_int run1_int_ng
+py - run1_int_ng/results/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv <<'PYEOF'
+import sys
+import pandas as pd
+t = pd.read_csv(sys.argv[1], sep="\t", dtype=str, keep_default_na=False)
+t.drop(columns=["mobile_class", "plasmid_score", "virus_score", "provirus", "virus_taxonomy",
+                "plasmid_conjugation_genes"]).to_csv(sys.argv[1], sep="\t", index=False)
+PYEOF
+check "IntegronFinder without geNomad: every column documented" \
+    documented int_ng_out --results run1_int_ng/results --batch-labels run1 --min-clean-pairs 10000
+check "IntegronFinder without geNomad: arg_contig_mobile holds the integron count only" py - <<'PYEOF'
+import pandas as pd
+m = pd.read_csv("int_ng_out/tables/arg_contig_mobile.tsv", sep="\t")
+assert list(m.columns) == ["assembly", "batch", "arg_class", "arg_genes", "arg_genes_in_integron"], m.columns
+page = open("int_ng_out/report/contig_args.html").read()
+assert "geNomad places" not in page and "lie inside an integron" in page
 PYEOF
 
 # Nonpareil (--nonpareil, roadmap Phase 17 N1), from tests/data/nonpareil (tests/bin/make_nonpareil_fixtures.sh):

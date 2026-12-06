@@ -610,23 +610,32 @@ def build(ctx, assets):
                      "comparable with mag_abundance's depths.", html_rows=1000)
         secs.append(mg)
 
-    if "arg_contig_long" in t or "arg_contig_mobile" in t or "arg_contig_amrfinderplus" in t:
+    if any(k in t for k in ("arg_contig_long", "arg_contig_mobile", "arg_contig_amrfinderplus", "contig_integrons")):
         ca = Section("contig_args", nums, records)
         cl = t["arg_contig_long"][0] if "arg_contig_long" in t else None
         ca.facts = {"n_genes": len(cl) if cl is not None else 0,
-                    "n_assemblies": int(cl["assembly"].nunique()) if cl is not None else 0}
+                    "n_assemblies": int(cl["assembly"].nunique()) if cl is not None else 0,
+                    # IntegronFinder runs without the contig table too (contig_integrons only)
+                    "deeparg": cl is not None}
         ca.fig("arg_contig_hosts")
         if "arg_contig_hosts" in t:
             ca.table("hosts", t["arg_contig_hosts"][0], "arg_contig_hosts", "ARG genes per host taxon, ARG class and "
                      "assembly.")
         if "arg_contig_mobile" in t:
             mob = t["arg_contig_mobile"][0]
-            # arg_contig_mobile holds the geNomad batches only
-            ca.facts.update({"mobile_genes": int(mob["arg_genes"].sum()),
-                             "mobile_partial": ctx.get("partial", {}).get("genomad", False),
-                             "on_plasmid": int(mob["arg_genes_on_plasmid"].sum()),
-                             "on_virus": int(mob["arg_genes_on_virus"].sum()),
-                             "in_provirus": int(mob["arg_genes_in_provirus"].sum())})
+            # arg_contig_mobile holds the batches with geNomad or IntegronFinder; a tool's columns are blank in the
+            # rows of a batch without it
+            num = lambda c: int(pd.to_numeric(mob[c], errors="coerce").sum())  # noqa: E731
+            if "arg_genes_on_plasmid" in mob.columns:
+                gm = pd.to_numeric(mob["arg_genes_on_plasmid"], errors="coerce").notna()
+                ca.facts.update({"mobile_genes": int(mob.loc[gm, "arg_genes"].sum()),
+                                 "mobile_partial": ctx.get("partial", {}).get("genomad", False),
+                                 "on_plasmid": num("arg_genes_on_plasmid"), "on_virus": num("arg_genes_on_virus"),
+                                 "in_provirus": num("arg_genes_in_provirus")})
+            if "arg_genes_in_integron" in mob.columns:
+                im = pd.to_numeric(mob["arg_genes_in_integron"], errors="coerce").notna()
+                ca.facts.update({"integron_arg_genes": int(mob.loc[im, "arg_genes"].sum()),
+                                 "in_integron": num("arg_genes_in_integron")})
             if CHECKV_COUNTS[0] in mob.columns:
                 # blank in the rows of a batch without CheckV
                 cv = {tier: int(pd.to_numeric(mob[c], errors="coerce").sum())
@@ -647,6 +656,15 @@ def build(ctx, assets):
             ca.table("card", dc, "arg_deeparg_card", "DeepARG hits with the CARD gene and tier of argNorm's mapping.",
                      html_rows=1000, pdf_columns=["assembly", "contig", "arg_gene", "gene", "tier", "category",
                                                   "cut_off", "bin"])
+        if "contig_integrons" in t:
+            # IntegronFinder on the contigs (roadmap Phase 32b, CT2)
+            ig = t["contig_integrons"][0]
+            ca.facts.update({"integrons_complete": int(ig["integrons_complete"].sum()),
+                             "integrons_in0": int(ig["integrons_in0"].sum()),
+                             "integrons_calin": int(ig["integrons_calin"].sum()),
+                             "integron_assemblies": int(len(ig)),
+                             "integron_partial": ctx.get("partial", {}).get("integronfinder", False)})
+            ca.table("integrons", ig, "contig_integrons", "Integrons per assembly (IntegronFinder).")
         if "arg_contig_amrfinderplus" in t:
             # AMRFinderPlus on the contigs (roadmap Phase 32b, CT1)
             am = t["arg_contig_amrfinderplus"][0]

@@ -143,6 +143,13 @@ STAGES = [
         "needs": "contig_arg",
     },
     {
+        "key": "integronfinder", "title": "Integrons on the contigs (IntegronFinder)",
+        "params": "--integronfinder_prediction (needs an assembly; ARG columns with --contig_tax_and_arg)",
+        "processes": ["NFCORE_INTEGRONFINDER"],
+        "summary": "contig_integrons (complete integrons, In0 and CALIN per assembly); arg_contig_mobile column "
+                   "arg_genes_in_integron (ARG genes inside an integron; needs --contig_tax_and_arg)",
+    },
+    {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",
         "params": "--arg_bin_clustering (needs binning)",
         "processes": ["BIN_ARG_SPLIT", "ARG_FASTA_FORMATTER", "CLUSTERING"],

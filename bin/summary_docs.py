@@ -341,7 +341,9 @@ TABLE_DOCS = {
                        "cfxA2), which it has no class for: 'on plasmid' means mobile-element contig, not "
                        "necessarily a plasmid. The per-contig calls are in the run's "
                        "contig_level/summary/Contig_tax_and_arg_prediction.tsv (mobile_class, plasmid_score, "
-                       "virus_score, provirus).",
+                       "virus_score, provirus). With IntegronFinder (--integronfinder_prediction) the genes inside an "
+                       "integron are counted too; each tool's columns appear only when it ran, and are blank for a "
+                       "batch without it.",
         "columns": [
             ("assembly", "the assembly the contigs come from: a sample name, coassembly, or a co-assembly group's "
                          "label"),
@@ -364,6 +366,24 @@ TABLE_DOCS = {
                                                       "match or viral HMM to estimate completeness from), or with no "
                                                       "CheckV row; the four columns sum to arg_genes_on_virus + "
                                                       "arg_genes_in_provirus"),
+            ("arg_genes_in_integron", "IntegronFinder (--integronfinder_prediction): genes with at least half "
+                                      "their length inside an integron (complete, In0 or CALIN); blank for a batch "
+                                      "without IntegronFinder"),
+        ],
+    },
+    "contig_integrons": {
+        "title": "Integrons on the contigs (IntegronFinder)",
+        "description": "IntegronFinder (--integronfinder_prediction, default mode) on each assembly's contigs: complete "
+                       "integrons (an integrase and attC sites), In0 (an integrase without attC sites) and CALIN "
+                       "(clusters of attC sites without an integrase). A CALIN with two weak attC sites is a "
+                       "candidate, not a confirmed integron remnant. The integrons with their elements are in "
+                       "06_contig_taxonomy/integronfinder/; the ARG genes inside one are counted in "
+                       "arg_contig_mobile.",
+        "columns": ASSEMBLY_KEY + [
+            ("integrons_complete", "complete integrons"),
+            ("integrons_in0", "In0: an integron integrase without attC sites"),
+            ("integrons_calin", "CALIN: clusters of attC sites without an integrase"),
+            ("contigs_with_integron", "contigs with at least one of them"),
         ],
     },
     "function_read_long": {

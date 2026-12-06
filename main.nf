@@ -79,6 +79,7 @@ def printHelp() {
       --genomad_prediction          Classify contigs as chromosome / plasmid / virus with geNomad (default: ${params.genomad_prediction})
       --checkv_prediction           CheckV quality of geNomad's viruses and proviruses; needs --genomad_prediction (default: ${params.checkv_prediction})
       --amrfinderplus_prediction    AMRFinderPlus (combined mode, --plus) on the contigs and their genes (default: ${params.amrfinderplus_prediction})
+      --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
       --microbecensus               Estimate average genome size for CPGE normalization (contig/read functional branches; default: ${params.microbecensus})
       --functional_cazy             Run run_dbcan CAZy annotation on predicted proteins (functional branch; default: ${params.functional_cazy})
@@ -169,6 +170,7 @@ include { ARGNORM as ARGNORM_SARG    } from './modules/local/argnorm/main'
 include { ARGNORM as ARGNORM_DEEPARG } from './modules/local/argnorm/main'
 include { ARGNORM as ARGNORM_AMRFINDERPLUS } from './modules/local/argnorm/main'
 include { AMRFINDERPLUS_RUN as NFCORE_AMRFINDERPLUS_RUN } from './modules/nf-core/amrfinderplus/run/main'
+include { INTEGRONFINDER as NFCORE_INTEGRONFINDER } from './modules/nf-core/integronfinder/main'
 
 	// RGI AMR PREDICTION
 include { RGI_BWT          } from './modules/local/rgi_bwt/main'
@@ -312,6 +314,9 @@ workflow {
     }
     if (flagOn(params.amrfinderplus_prediction) && params.assembly_mode == 'none') {
         error("--amrfinderplus_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
+    }
+    if (flagOn(params.integronfinder_prediction) && params.assembly_mode == 'none') {
+        error("--integronfinder_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
     }
     if (flagOn(params.contig_level_functional) && params.assembly_mode == 'none') {
         error("--contig_level_functional requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
@@ -526,6 +531,7 @@ workflow {
     log.info "  Contig tax and ARG   : ${params.contig_tax_and_arg}"
     log.info "  geNomad (mobile)     : ${params.genomad_prediction}"
     log.info "  CheckV (viruses)     : ${params.checkv_prediction}"
+    log.info "  IntegronFinder       : ${params.integronfinder_prediction}"
     log.info "  AMRFinderPlus contigs: ${params.amrfinderplus_prediction}${flagOn(params.amrfinderplus_prediction) ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})" : ''}"
     log.info "  Contig functional    : ${params.contig_level_functional}"
     log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
@@ -1052,6 +1058,30 @@ workflow {
     }
 
     //
+    // MODULE: IntegronFinder on the contigs (roadmap Phase 32b, CT2): nf-core
+    // integronfinder, default mode (--local-max found only weak CALINs in
+    // Phase 32a). Its results are published and its .summary files go to the
+    // summary (contig_integrons); with --contig_tax_and_arg its integron spans
+    // add the integron columns to the contig table's ARG genes. Versions come on
+    // the topic channel
+    //
+    ch_contig_integrons = channel.empty()   // .integrons tables, for the contig report
+    def run_contig_integronfinder = flagOn(params.integronfinder_prediction) && params.assembly_mode != "none"
+    if ( run_contig_integronfinder ) {
+        NFCORE_INTEGRONFINDER(
+            ch_contigs_meta.filter { meta, contigs ->
+                def has_contigs = hasFastaRecord(contigs)
+                if ( !has_contigs ) {
+                    log.warn "No contigs for ${meta.id}: skipping IntegronFinder"
+                }
+                has_contigs
+            }
+        )
+        ch_contig_integrons = NFCORE_INTEGRONFINDER.out.integrons.map { _meta, table -> table }
+        ch_summary_reports = ch_summary_reports.mix(NFCORE_INTEGRONFINDER.out.summary.map { _meta, table -> table })
+    }
+
+    //
     // MODULE: geNomad plasmid / virus / provirus classification of the
     // contigs (Phase 9b, L6 d; nf-core genomad/endtoend, 1.13.0 image set in
     // config/modules.config). Its summaries are published; with
@@ -1142,12 +1172,14 @@ workflow {
                     METABULI_CLASSIFY.out.classifications.map { _meta, calls -> calls },
                     ch_contig_bins.map { _meta, labels -> labels },
                     ch_gtdbtk_reports,
-                    // geNomad's tables and AMRFinderPlus' AMR rows, and the
-                    // Pyrodigal GFF for the ARG genes' coordinates (proviruses;
+                    // geNomad's tables, AMRFinderPlus' AMR rows and
+                    // IntegronFinder's integrons, and the Pyrodigal GFF for the
+                    // ARG genes' coordinates (proviruses, integrons;
                     // AMRFinderPlus rows called from the contig sequence)
                     ch_genomad_tables,
                     ch_contig_amrfinderplus.map { _meta, table -> table },
-                    flagOn(params.genomad_prediction) || run_contig_amrfinderplus
+                    ch_contig_integrons,
+                    flagOn(params.genomad_prediction) || run_contig_amrfinderplus || run_contig_integronfinder
                         ? ch_contig_genes_gff.map { _meta, gff -> gff }
                         : channel.empty()
                 )

@@ -117,6 +117,87 @@ nextflow_pipeline {
         }
     }
 
+    test("IntegronFinder on: dev's paths plus its folders, its tables reach the report and the summary") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control           = true
+                nonpareil                 = false  // dev's path lists predate Nonpareil (on by default)
+                custom_phiX_fasta         = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta         = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode             = "assembly"
+                taxonomic_profiler        = "none"
+                include_binning           = true
+                binners                   = "semibin,metabat2"
+                contig_tax_and_arg        = true
+                genomad_prediction        = true
+                integronfinder_prediction = true
+                arg_bin_clustering        = true
+                contig_level_functional   = true
+                mag_level_functional      = true
+                microbecensus             = true
+                results_summary           = true
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
+            assert count("NFCORE_INTEGRONFINDER (") == 2
+
+            def added = []
+            for (s in ["test_sample1", "test_sample2"]) {
+                def d = "06_contig_taxonomy/integronfinder/${s}/Results_Integron_Finder_${s}_filtered_contigs"
+                for (f in ["${s}_filtered_contigs.integrons", "${s}_filtered_contigs.summary", "integron_finder.out"]) {
+                    added << "${d}/${f}".toString()
+                }
+            }
+            assert TestData.databaseFolders(outputDir) == []
+            assert TestData.publishedPathsDiff(outputDir, projectDir, 'assembly_dev', added) == [missing: [], unexpected: []]
+
+            def tasks = new File("${outputDir}/../work").listFiles().collectMany { a -> (a.listFiles() ?: []) as List }
+            def report = tasks.findAll { d ->
+                def names = d.list() ?: []
+                'Contig_tax_and_arg_prediction.tsv' in names && names.any { n -> n.contains('_Blob_table') }
+            }
+            assert report.size() == 1
+            assert (report[0].list() as List).findAll { n -> n.endsWith('_filtered_contigs.integrons') }.sort() ==
+                ['test_sample1_filtered_contigs.integrons', 'test_sample2_filtered_contigs.integrons']
+            // the .summary files are staged for the summary's contig_integrons
+            def summary = tasks.findAll { d -> new File(d, 'in_reports').isDirectory() }
+            assert summary.size() == 1
+            assert (new File(summary[0], 'in_reports').list() as List).findAll { n -> n.endsWith('_filtered_contigs.summary') }.sort() ==
+                ['test_sample1_filtered_contigs.summary', 'test_sample2_filtered_contigs.summary']
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("integronfinder: 2.0.5")
+            assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map
+        }
+    }
+
+    test("Rejects integronfinder_prediction with assembly_mode none") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode             = "none"
+                integronfinder_prediction = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("--integronfinder_prediction requires an assembly")
+        }
+    }
+
     test("Rejects amrfinderplus_prediction with assembly_mode none") {
         options "-stub"
 

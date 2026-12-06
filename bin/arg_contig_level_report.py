@@ -18,13 +18,16 @@ completeness, contamination and its own provirus call. With AMRFinderPlus
 (--amrfinderplus_prediction, combined mode), its AMR rows are placed on the
 Pyrodigal genes and add the amrfinderplus_* columns: a gene both tools call is
 one row, a gene only AMRFinderPlus calls adds a row with the DeepARG columns
-empty.
+empty. With IntegronFinder (--integronfinder_prediction), each ARG gene with at
+least half its length inside an integron (the span of the integron's elements)
+gets the integron's id and type (complete, In0 or CALIN).
 Python migration of Contig_arg_unify.R
 """
 
 import pandas as pd
 import glob
 import gzip
+import io
 import re
 import sys
 from pathlib import Path
@@ -147,6 +150,53 @@ def checkv_tables():
             for r in df.itertuples(index=False):
                 rows[r.contig_id] = [r.checkv_quality, r.completeness, r.contamination, r.provirus]
         out[path[:-len(CHECKV_SUFFIX)]] = rows
+    return out
+
+
+# IntegronFinder (NFCORE_INTEGRONFINDER): <sample>_filtered_contigs.integrons
+# (the stub's <prefix>.integrons has the same name: ext.prefix is <sample>_filtered_contigs)
+INTEGRON_SUFFIX = '_filtered_contigs.integrons'
+INTEGRON_COLS = ['integron_id', 'integron_type']
+
+
+def integron_tables():
+    """{sample: {contig: [(integron id, type, start, end)]}}: each integron's span is the min-max of its elements
+    (integrase, attC sites, cassette proteins) in IntegronFinder's .integrons table. A file without rows (no
+    integron, or a stub) gives an empty dict."""
+    out = {}
+    for path in sorted(glob.glob(f'*{INTEGRON_SUFFIX}')):
+        sample = path[:-len(INTEGRON_SUFFIX)]
+        with open(path) as fh:
+            lines = [l for l in fh if not l.startswith('#') and l.strip()]
+        spans = {}
+        if lines:
+            df = pd.read_csv(io.StringIO(''.join(lines)), sep='\t', dtype=str, keep_default_na=False)
+            missing = {'ID_integron', 'ID_replicon', 'pos_beg', 'pos_end', 'type'} - set(df.columns)
+            if missing:
+                sys.exit(f"ERROR: {path} is not an IntegronFinder .integrons table (no {', '.join(sorted(missing))})")
+            for r in df.itertuples(index=False):
+                key = (r.ID_replicon, r.ID_integron)
+                a, b = sorted((int(r.pos_beg), int(r.pos_end)))
+                old = spans.get(key)
+                spans[key] = (r.type, min(a, old[1]) if old else a, max(b, old[2]) if old else b)
+        by_contig = {}
+        for (contig, integron), (kind, a, b) in sorted(spans.items()):
+            by_contig.setdefault(contig, []).append((integron, kind, a, b))
+        out[sample] = by_contig
+    return out
+
+
+def gene_spans(all_data, rows, coords, amrfinderplus_cols):
+    """{row: (start, end)} of the ARG gene of each row: its Pyrodigal gene's coordinates, else (an AMRFinderPlus
+    call on no predicted gene) the call's own."""
+    out = {}
+    for i in rows:
+        gene = coords.get(all_data.at[i, 'gene_id'])
+        if gene is None and amrfinderplus_cols and pd.notna(all_data.at[i, 'amrfinderplus_start']):
+            gene = tuple(sorted((int(all_data.at[i, 'amrfinderplus_start']),
+                                 int(all_data.at[i, 'amrfinderplus_stop']))))
+        if gene is not None:
+            out[i] = gene
     return out
 
 
@@ -425,6 +475,29 @@ def main():
                     all_data.loc[i, CHECKV_COLS] = [';'.join(v[k] for v in found) for k in range(len(CHECKV_COLS))]
         checkv_cols = CHECKV_COLS
 
+    # IntegronFinder: the integrons each ARG gene lies in (at least half the
+    # gene inside the integron's span)
+    integrons = integron_tables()
+    integron_cols = []
+    if integrons:
+        for c in INTEGRON_COLS:
+            all_data[c] = ''
+        is_arg = all_data['ARG_gene'].notna()
+        if amrfinderplus_cols:
+            is_arg |= all_data['amrfinderplus_symbol'].notna()
+        for sample, by_contig in integrons.items():
+            rows = all_data.index[(all_data['Sample'] == sample) & is_arg & all_data['contig_name'].isin(list(by_contig))]
+            if not len(rows):
+                continue
+            spans = gene_spans(all_data, rows, gene_coordinates(sample, 'IntegronFinder tables'), amrfinderplus_cols)
+            for i, (gs, ge) in spans.items():
+                hits = [(iid, kind) for iid, kind, a, b in by_contig[all_data.at[i, 'contig_name']]
+                        if min(ge, b) - max(gs, a) + 1 >= 0.5 * (ge - gs + 1)]
+                if hits:
+                    all_data.at[i, 'integron_id'] = ';'.join(h[0] for h in hits)
+                    all_data.at[i, 'integron_type'] = ';'.join(h[1] for h in hits)
+        integron_cols = INTEGRON_COLS
+
     # Reorder columns
     all_data = all_data[[
         'Sample', 'contig_name', 'gene_id', 'contig_length', 'GC', 'coverage'
@@ -433,7 +506,7 @@ def main():
     ] + bin_cols + genomad_cols + checkv_cols + [
         'ARG_gene', 'predicted_ARG_class', 'best_hit', 'probability',
         'identity', 'alignment_evalue', 'counts'
-    ] + amrfinderplus_cols]
+    ] + amrfinderplus_cols + integron_cols]
 
     # Write output (tab-separated, as the file name says)
     all_data.to_csv('Contig_tax_and_arg_prediction.tsv', sep='\t', index=False)

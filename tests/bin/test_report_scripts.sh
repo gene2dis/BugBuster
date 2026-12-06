@@ -906,6 +906,60 @@ else
     echo "✗ arg_contig_level_report: header-only AMRFinderPlus table keeps the DeepARG rows"; FAIL=$((FAIL + 1))
 fi
 
+# arg_contig_level_report.py with IntegronFinder (roadmap Phase 32b, CT2): the
+# positive control tests/data/integronfinder/ - the real IntegronFinder 2.0.5
+# output and Pyrodigal GFF of NCBI OQ116833.1, a class 1 integron (intI1 and
+# three cassettes, 4-4126) followed by sul1 (4120-4959) - as assembly sampleI,
+# with synthetic BlobTools, Metabuli and DeepARG tables for its one contig:
+# DeepARG hits on the VIM-4 (OQ116833.1_2) and aadA1 (OQ116833.1_4) cassettes
+# and on sul1 (OQ116833.1_6), which lies outside the integron's span (7 bp
+# overlap).
+#
+echo "--- arg_contig_level_report.py (IntegronFinder) ---"
+ACI_WORK="${WORK}/arg_contig_level_report_integronfinder"
+mkdir -p "${ACI_WORK}"
+cp "${REPO_DIR}/tests/data/integronfinder/sampleI_filtered_contigs.integrons" \
+   "${REPO_DIR}/tests/data/integronfinder/sampleI.gff.gz" "${ACI_WORK}/"
+{
+    head -n 11 "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" | sed 's/test_sample2/sampleI/g'
+    printf "OQ116833.1\t4966\t0.5600\t0\t12.5000\n"
+} > "${ACI_WORK}/sampleI_Blob_table.sampleI.blobDB.table.txt"
+printf "#is_classified\tname\ttaxID\tquery_length\tscore\te_value\trank\tlineage\ttaxID:match_count\n1\tOQ116833.1\t67825\t4966\t0.91\t1e-07\tspecies\t-_cellular organisms;d_Bacteria;p_Pseudomonadota;c_Gammaproteobacteria;o_Enterobacterales;f_Enterobacteriaceae;g_Citrobacter;s_Citrobacter portucalensis\t\n" \
+    > "${ACI_WORK}/sampleI_classifications.tsv"
+{
+    head -n 1 "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG"
+    printf "VIM-4\t1\t266\tOQ116833.1_2\tbeta-lactam\tX|FEATURES|VIM-4|beta-lactam|VIM-4\t1.0\t100.0\t266\t540.0\t1e-150\t1\n"
+    printf "AADA\t1\t259\tOQ116833.1_4\taminoglycoside\tX|FEATURES|aadA|aminoglycoside|aadA\t1.0\t99.6\t259\t520.0\t1e-140\t1\n"
+    printf "SUL1\t1\t279\tOQ116833.1_6\tsulfonamide\tX|FEATURES|sul1|sulfonamide|sul1\t1.0\t100.0\t279\t560.0\t1e-160\t1\n"
+} > "${ACI_WORK}/sampleI_contigs_deep_arg.out.mapping.ARG"
+NEXT_WORKDIR="${ACI_WORK}"
+expect_pass "arg_contig_level_report: with an IntegronFinder table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: integron columns after the ARG columns" "Contig_tax_and_arg_prediction.tsv" \
+    "	alignment_evalue	counts	integron_id	integron_type$"
+check_grep "arg_contig_level_report: a cassette gene lies in the complete integron (VIM-4)" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_2	.*	VIM-4	.*	integron_01	complete$"
+check_grep "arg_contig_level_report: a cassette gene lies in the complete integron (aadA)" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_4	.*	AADA	.*	integron_01	complete$"
+check_grep "arg_contig_level_report: a gene that only touches the integron is outside it (sul1)" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_6	.*	SUL1	.*		$"
+# an integron table without rows (no integron, or a stub) still gives the columns, empty
+ACIE_WORK="${WORK}/arg_contig_level_report_integronfinder_empty"
+mkdir -p "${ACIE_WORK}"
+cp "${ACI_WORK}"/sampleI_Blob_table* "${ACI_WORK}"/sampleI_classifications.tsv "${ACI_WORK}"/sampleI_contigs_deep_arg.out.mapping.ARG "${ACIE_WORK}/"
+: > "${ACIE_WORK}/sampleI_filtered_contigs.integrons"
+NEXT_WORKDIR="${ACIE_WORK}"
+expect_pass "arg_contig_level_report: empty IntegronFinder table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: empty IntegronFinder table gives empty integron columns" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_2	.*	VIM-4	.*		$"
+# integrons with ARG genes but no GFF to place them fail
+ACIN_WORK="${WORK}/arg_contig_level_report_integronfinder_nogff"
+mkdir -p "${ACIN_WORK}"
+cp "${ACI_WORK}"/sampleI_Blob_table* "${ACI_WORK}"/sampleI_classifications.tsv "${ACI_WORK}"/sampleI_contigs_deep_arg.out.mapping.ARG \
+   "${ACI_WORK}/sampleI_filtered_contigs.integrons" "${ACIN_WORK}/"
+NEXT_WORKDIR="${ACIN_WORK}"
+expect_err "arg_contig_level_report: integrons without a GFF fail" \
+    "ERROR: IntegronFinder tables for sampleI but no Pyrodigal GFF (sampleI.gff.gz)" arg_contig_level_report.py
+
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

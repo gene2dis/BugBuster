@@ -155,6 +155,13 @@
                     "help_text": "AMRFinderPlus 4.2.7 (nf-core amrfinderplus/run, patched) on each assembly's contigs together with their Pyrodigal proteins and GFF (-n -p -g, so allele calls from the nucleotide sequence are kept), --plus, no --organism, against --amrfinderplus_db; the table and its argNorm CARD mapping go to 05_arg_prediction/contig_level/amrfinderplus/<sample>/. With --contig_tax_and_arg, its AMR rows join Contig_tax_and_arg_prediction.tsv (the amrfinderplus_* columns, one row per ARG gene of either tool) and 00_summary gains arg_contig_amrfinderplus and arg_contig_method_overlap. Runs the shared Pyrodigal gene calling.",
                     "fa_icon": "fas fa-shield-virus"
                 },
+                "integronfinder_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find integrons on the contigs with IntegronFinder (needs an assembly).",
+                    "help_text": "IntegronFinder 2.0.5 (nf-core integronfinder) in default mode on each assembly's contigs, one CPU per assembly; results in 06_contig_taxonomy/integronfinder/<sample>/, and 00_summary gains contig_integrons (complete integrons, In0 and CALIN per assembly). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains integron_id and integron_type for the ARG genes inside an integron, and arg_contig_mobile counts them. IntegronFinder ships its models: no database.",
+                    "fa_icon": "fas fa-link"
+                },
                 "gunc_prediction": {
                     "type": "boolean",
                     "default": false,

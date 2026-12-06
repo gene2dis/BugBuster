@@ -617,3 +617,13 @@ feldgarden2021:
   number: "1"
   pages: "12728"
   doi: "10.1038/s41598-021-91456-0"
+neron2022:
+  type: "article"
+  author: "Néron, Bertrand and Littner, Eloi and Haudiquet, Matthieu and Perrin, Amandine and Cury, Jean and Rocha, Eduardo P C"
+  title: "IntegronFinder 2.0: identification and analysis of integrons across bacteria, with a focus on antibiotic resistance in Klebsiella"
+  journal: "Microorganisms"
+  year: 2022
+  volume: "10"
+  number: "4"
+  pages: "700"
+  doi: "10.3390/microorganisms10040700"
