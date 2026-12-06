@@ -556,6 +556,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `ASSEMBLY` | MEGAHIT per sample or co-assembly, BBMap filter, reads → contigs alignment |
 | `BINNING` | SemiBin2 / MetaBAT2 / COMEBin, Binette, CheckM2, GTDB-Tk, mode-specific reports |
 | `MULTISAMPLE_COVERAGE` | Multi-sample depth columns for MetaBAT2: each sample aligned to its group's concatenated assemblies (`multisample_binning`) |
+| `CONTIG_AMR_MOBILE` | AMRFinderPlus (+ argNorm), IntegronFinder and ISEScan on the contigs, each with its flag (`amrfinderplus_prediction`, `integronfinder_prediction`, `isescan_prediction`) |
 | `FUNCTIONAL_ANNOTATION` | Contig branch (eggNOG-mapper v3, run_dbcan, featureCounts, TPM/CPGE tables) and MAG branch (Bakta per refined bin) |
 | `READ_FUNCTIONAL` | Read-level functional profiling, one backend per run (Woltka, SUPER-FOCUS or HUMAnN) |
 | `SOFTWARE_VERSIONS` | `pipeline_info/software_versions.yml` from `versions.yml` files and topic tuples |

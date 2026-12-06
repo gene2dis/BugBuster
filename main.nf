@@ -169,11 +169,7 @@ include { ARGS_OAP         } from './modules/local/args_oap/main'
 include { ARGS_OAP_REPORT  } from './modules/local/args_oap_report/main'
 include { ARGNORM as ARGNORM_SARG    } from './modules/local/argnorm/main'
 include { ARGNORM as ARGNORM_DEEPARG } from './modules/local/argnorm/main'
-include { ARGNORM as ARGNORM_AMRFINDERPLUS } from './modules/local/argnorm/main'
-include { AMRFINDERPLUS_RUN as NFCORE_AMRFINDERPLUS_RUN } from './modules/nf-core/amrfinderplus/run/main'
-include { INTEGRONFINDER as NFCORE_INTEGRONFINDER } from './modules/nf-core/integronfinder/main'
-include { ISESCAN as NFCORE_ISESCAN } from './modules/nf-core/isescan/main'
-include { ARG_CONTIG_SUBSET        } from './modules/local/arg_contig_subset/main'
+include { CONTIG_AMR_MOBILE } from './subworkflows/local/contig_amr_mobile'
 
 	// RGI AMR PREDICTION
 include { RGI_BWT          } from './modules/local/rgi_bwt/main'
@@ -207,6 +203,47 @@ include { ARG_BLOBPLOT             } from './modules/local/arg_blobplot/main'
     RUN MAIN WORKFLOW
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
+
+// The run configuration printed at launch (a function, so the entry workflow
+// stays under the 65,535-character source string Nextflow 25.10 compiles it into)
+def printRunConfiguration(binners_list, coassembly_groups, multisample_groups, run_args_oap) {
+    log.info "  Run configuration:"
+    log.info "  -------------------"
+    log.info "  Input samplesheet    : ${params.input}"
+    log.info "  Output directory     : ${params.output}"
+    log.info "  Quality control      : ${params.quality_control}"
+    log.info "  Nonpareil (coverage) : ${params.nonpareil}"
+    log.info "  Read aligner         : ${params.read_aligner}"
+    log.info "  Assembly mode        : ${params.assembly_mode}${params.assembly_mode != 'none' && params.assembly_read_reduction != 'none' ? " (assembler input: ${params.assembly_read_reduction})" : ''}"
+    if (coassembly_groups) {
+        def members = coassembly_groups.groupBy { _sample, label -> label }
+        log.info "  Co-assembly groups   : ${members.size()} by ${params.coassembly_group_by} (${members.collect { label, samples -> "${label}: ${samples.size()}" }.sort().join(', ')})"
+    }
+    log.info "  Taxonomic profiler   : ${params.taxonomic_profiler}${params.taxonomic_profiler == 'sylph' ? " (${params.custom_sylph_db ? 'custom database: ' : ''}${sylphDbLabel()})" : ''}"
+    log.info "  Include binning      : ${params.include_binning}"
+    log.info "  Binners              : ${binners_list.join(', ')}${binners_list.size() >= 2 ? ' (+ Binette refinement)' : ''}"
+    if (multisample_groups) {
+        def members = multisample_groups.groupBy { _sample, label -> label }
+        log.info "  Multi-sample binning : ${params.multisample_group_by ? "${members.size()} groups by ${params.multisample_group_by} (${members.collect { label, samples -> "${label}: ${samples.size()}" }.sort().join(', ')})" : "one group of ${multisample_groups.size()} samples"}"
+    }
+    log.info "  GUNC (chimeras)      : ${params.gunc_prediction}"
+    log.info "  Dereplicate MAGs     : ${params.dereplicate_mags}${flagOn(params.dereplicate_mags) ? " (galah ${params.dereplicate_ani} % ANI + CoverM)" : ''}"
+    log.info "  ARGs-OAP prediction  : ${run_args_oap}"
+    log.info "  RGI AMR prediction   : ${params.rgi_prediction}"
+    log.info "  K-MARVEL prediction  : ${params.kmarvel_prediction}"
+    log.info "  Contig tax and ARG   : ${params.contig_tax_and_arg}"
+    log.info "  geNomad (mobile)     : ${params.genomad_prediction}"
+    log.info "  CheckV (viruses)     : ${params.checkv_prediction}"
+    log.info "  IntegronFinder       : ${params.integronfinder_prediction}"
+    log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
+    log.info "  AMRFinderPlus contigs: ${params.amrfinderplus_prediction}${flagOn(params.amrfinderplus_prediction) ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})" : ''}"
+    log.info "  Contig functional    : ${params.contig_level_functional}"
+    log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
+    log.info "  Read functional      : ${params.read_level_functional}${params.read_level_functional == 'superfocus' ? " (${params.superfocus_aligner})" : params.read_level_functional == 'humann' ? " (${params.custom_humann_db ? 'custom database' : params.humann_db})" : ''}"
+    log.info "  MicrobeCensus        : ${params.microbecensus}"
+    log.info "  dbCAN CAZy           : ${params.functional_cazy}"
+    log.info ""
+}
 
 workflow {
 
@@ -315,14 +352,10 @@ workflow {
     if (flagOn(params.genomad_prediction) && params.assembly_mode == 'none') {
         error("--genomad_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
     }
-    if (flagOn(params.amrfinderplus_prediction) && params.assembly_mode == 'none') {
-        error("--amrfinderplus_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
-    }
-    if (flagOn(params.integronfinder_prediction) && params.assembly_mode == 'none') {
-        error("--integronfinder_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
-    }
-    if (flagOn(params.isescan_prediction) && params.assembly_mode == 'none') {
-        error("--isescan_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
+    ['amrfinderplus', 'integronfinder', 'isescan'].each { tool ->
+        if (flagOn(params["${tool}_prediction"]) && params.assembly_mode == 'none') {
+            error("--${tool}_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
+        }
     }
     if (flagOn(params.isescan_prediction)
             && !(flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering) || flagOn(params.amrfinderplus_prediction))) {
@@ -513,43 +546,7 @@ workflow {
         }
     }
 
-    // Print run configuration
-    log.info "  Run configuration:"
-    log.info "  -------------------"
-    log.info "  Input samplesheet    : ${params.input}"
-    log.info "  Output directory     : ${params.output}"
-    log.info "  Quality control      : ${params.quality_control}"
-    log.info "  Nonpareil (coverage) : ${params.nonpareil}"
-    log.info "  Read aligner         : ${params.read_aligner}"
-    log.info "  Assembly mode        : ${params.assembly_mode}${params.assembly_mode != 'none' && params.assembly_read_reduction != 'none' ? " (assembler input: ${params.assembly_read_reduction})" : ''}"
-    if (coassembly_groups) {
-        def members = coassembly_groups.groupBy { _sample, label -> label }
-        log.info "  Co-assembly groups   : ${members.size()} by ${params.coassembly_group_by} (${members.collect { label, samples -> "${label}: ${samples.size()}" }.sort().join(', ')})"
-    }
-    log.info "  Taxonomic profiler   : ${params.taxonomic_profiler}${params.taxonomic_profiler == 'sylph' ? " (${params.custom_sylph_db ? 'custom database: ' : ''}${sylphDbLabel()})" : ''}"
-    log.info "  Include binning      : ${params.include_binning}"
-    log.info "  Binners              : ${binners_list.join(', ')}${binners_list.size() >= 2 ? ' (+ Binette refinement)' : ''}"
-    if (multisample_groups) {
-        def members = multisample_groups.groupBy { _sample, label -> label }
-        log.info "  Multi-sample binning : ${params.multisample_group_by ? "${members.size()} groups by ${params.multisample_group_by} (${members.collect { label, samples -> "${label}: ${samples.size()}" }.sort().join(', ')})" : "one group of ${multisample_groups.size()} samples"}"
-    }
-    log.info "  GUNC (chimeras)      : ${params.gunc_prediction}"
-    log.info "  Dereplicate MAGs     : ${params.dereplicate_mags}${flagOn(params.dereplicate_mags) ? " (galah ${params.dereplicate_ani} % ANI + CoverM)" : ''}"
-    log.info "  ARGs-OAP prediction  : ${run_args_oap}"
-    log.info "  RGI AMR prediction   : ${params.rgi_prediction}"
-    log.info "  K-MARVEL prediction  : ${params.kmarvel_prediction}"
-    log.info "  Contig tax and ARG   : ${params.contig_tax_and_arg}"
-    log.info "  geNomad (mobile)     : ${params.genomad_prediction}"
-    log.info "  CheckV (viruses)     : ${params.checkv_prediction}"
-    log.info "  IntegronFinder       : ${params.integronfinder_prediction}"
-    log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
-    log.info "  AMRFinderPlus contigs: ${params.amrfinderplus_prediction}${flagOn(params.amrfinderplus_prediction) ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})" : ''}"
-    log.info "  Contig functional    : ${params.contig_level_functional}"
-    log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
-    log.info "  Read functional      : ${params.read_level_functional}${params.read_level_functional == 'superfocus' ? " (${params.superfocus_aligner})" : params.read_level_functional == 'humann' ? " (${params.custom_humann_db ? 'custom database' : params.humann_db})" : ''}"
-    log.info "  MicrobeCensus        : ${params.microbecensus}"
-    log.info "  dbCAN CAZy           : ${params.functional_cazy}"
-    log.info ""
+    printRunConfiguration(binners_list, coassembly_groups, multisample_groups, run_args_oap)
 
     //
     // SUBWORKFLOW: Validate and parse input samplesheet
@@ -1037,92 +1034,22 @@ workflow {
     }
 
     //
-    // MODULE: AMRFinderPlus on the contigs (roadmap Phase 32b, CT1): nf-core
-    // amrfinderplus/run, patched for combined mode (-n contigs -p proteins -g
-    // GFF of the shared Pyrodigal calls), --plus. Its table is published;
-    // argNorm maps it to CARD for the summary, and with --contig_tax_and_arg
-    // its AMR rows join the contig table. Versions come on the topic channel
+    // SUBWORKFLOW: AMRFinderPlus, IntegronFinder and ISEScan on the contigs
+    // (roadmap Phase 32b, CT1-CT3), each with its flag
     //
     ch_contig_amrfinderplus = channel.empty()   // [meta, AMRFinderPlus table]
-    if ( run_contig_amrfinderplus ) {
-        NFCORE_AMRFINDERPLUS_RUN(
-            ch_contigs_meta
-                .filter { meta, contigs ->
-                    def has_contigs = hasFastaRecord(contigs)
-                    if ( !has_contigs ) {
-                        log.warn "No contigs for ${meta.id}: skipping AMRFinderPlus"
-                    }
-                    has_contigs
-                }
-                .join(ch_contig_proteins)
-                .join(ch_contig_genes_gff)
-                // no organism (a metagenome), nucleotide FASTA + proteins + GFF
-                .map { meta, contigs, faa, gff -> [meta, contigs, '', false, faa, gff] },
-            PREPARE_DATABASES.out.amrfinderplus_db
-                .ifEmpty { error "ERROR: no AMRFinderPlus database. --custom_amrfinderplus_db must be an indexed AMRFinderPlus database directory (AMRProt.fa and its BLAST files, AMR.LIB, version.txt, ...); without it the --amrfinderplus_db version is downloaded." }
-                .first()
-        )
-        ch_contig_amrfinderplus = NFCORE_AMRFINDERPLUS_RUN.out.report
-        ARGNORM_AMRFINDERPLUS(ch_contig_amrfinderplus, 'amrfinderplus')
-        ch_versions = ch_versions.mix(ARGNORM_AMRFINDERPLUS.out.versions.first())
-        ch_summary_reports = ch_summary_reports.mix(ARGNORM_AMRFINDERPLUS.out.tsv.map { _meta, tsv -> tsv })
-    }
-
-    //
-    // MODULE: IntegronFinder on the contigs (roadmap Phase 32b, CT2): nf-core
-    // integronfinder, default mode (--local-max found only weak CALINs in
-    // Phase 32a). Its results are published and its .summary files go to the
-    // summary (contig_integrons); with --contig_tax_and_arg its integron spans
-    // add the integron columns to the contig table's ARG genes. Versions come on
-    // the topic channel
-    //
-    ch_contig_integrons = channel.empty()   // .integrons tables, for the contig report
+    ch_contig_integrons     = channel.empty()   // .integrons tables, for the contig report
+    ch_contig_is            = channel.empty()   // ISEScan .tsv tables, for the contig report
     def run_contig_integronfinder = flagOn(params.integronfinder_prediction) && params.assembly_mode != "none"
-    if ( run_contig_integronfinder ) {
-        NFCORE_INTEGRONFINDER(
-            ch_contigs_meta.filter { meta, contigs ->
-                def has_contigs = hasFastaRecord(contigs)
-                if ( !has_contigs ) {
-                    log.warn "No contigs for ${meta.id}: skipping IntegronFinder"
-                }
-                has_contigs
-            }
-        )
-        ch_contig_integrons = NFCORE_INTEGRONFINDER.out.integrons.map { _meta, table -> table }
-        ch_summary_reports = ch_summary_reports.mix(NFCORE_INTEGRONFINDER.out.summary.map { _meta, table -> table })
-    }
-
-    //
-    // MODULE: ISEScan on the contigs that carry an ARG gene (roadmap Phase
-    // 32b, CT3): on whole assemblies it costs about 26 h per Gbp at 8 CPUs
-    // (Phase 32a), and the reports use only the distance from an ARG gene to
-    // an IS element on the same contig. ARG_CONTIG_SUBSET takes the contigs
-    // with a DeepARG hit or an AMRFinderPlus AMR row; an assembly without any
-    // is skipped. Versions come on the topic channel
-    //
-    ch_contig_is = channel.empty()   // ISEScan .tsv tables, for the contig report
-    def run_contig_isescan = flagOn(params.isescan_prediction) && params.assembly_mode != "none"
-    if ( run_contig_isescan ) {
-        // one table per contig ARG tool that ran: an assembly is emitted once it has them all (not when every
-        // ARG task of the run is done), in file-name order, so -resume finds ARG_CONTIG_SUBSET and ISEScan cached
-        def n_arg_tables = (run_contig_deeparg ? 1 : 0) + (run_contig_amrfinderplus ? 1 : 0)
-        ch_arg_tables = ch_contig_deeparg
-            .map { meta, files -> [meta, [files].flatten().find { f -> f.name.endsWith('.out.mapping.ARG') }] }
-            .mix(ch_contig_amrfinderplus)
-            .groupTuple(size: n_arg_tables, remainder: true, sort: { a, b -> a.name <=> b.name })
-        ARG_CONTIG_SUBSET(ch_contigs_meta.join(ch_arg_tables))
-        ch_versions = ch_versions.mix(ARG_CONTIG_SUBSET.out.versions.first())
-        NFCORE_ISESCAN(
-            ARG_CONTIG_SUBSET.out.contigs.filter { meta, contigs ->
-                def has_contigs = hasFastaRecord(contigs)
-                if ( !has_contigs ) {
-                    log.info "No ARG-bearing contig in ${meta.id}: ISEScan skipped"
-                }
-                has_contigs
-            }
-        )
-        ch_contig_is = NFCORE_ISESCAN.out.tsv.map { _meta, table -> table }
-        ch_summary_reports = ch_summary_reports.mix(ch_contig_is)
+    def run_contig_isescan        = flagOn(params.isescan_prediction) && params.assembly_mode != "none"
+    if ( run_contig_amrfinderplus || run_contig_integronfinder || run_contig_isescan ) {
+        CONTIG_AMR_MOBILE(ch_contigs_meta, ch_contig_proteins, ch_contig_genes_gff, ch_contig_deeparg,
+            PREPARE_DATABASES.out.amrfinderplus_db, run_contig_deeparg)
+        ch_contig_amrfinderplus = CONTIG_AMR_MOBILE.out.amrfinderplus
+        ch_contig_integrons     = CONTIG_AMR_MOBILE.out.integrons
+        ch_contig_is            = CONTIG_AMR_MOBILE.out.is_tables
+        ch_summary_reports = ch_summary_reports.mix(CONTIG_AMR_MOBILE.out.summary_reports)
+        ch_versions = ch_versions.mix(CONTIG_AMR_MOBILE.out.versions)
     }
 
     //

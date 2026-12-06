@@ -51,8 +51,8 @@ nextflow_pipeline {
         then {
             assert workflow.success
             def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
-            assert count("NFCORE_AMRFINDERPLUS_RUN (") == 2
-            assert count("ARGNORM_AMRFINDERPLUS (") == 2
+            assert count("CONTIG_AMR_MOBILE:NFCORE_AMRFINDERPLUS_RUN (") == 2
+            assert count("CONTIG_AMR_MOBILE:ARGNORM_AMRFINDERPLUS (") == 2
             assert count("PREPARE_DATABASES:FORMAT_AMRFINDERPLUS_DB") == 1
 
             def added = []
@@ -81,7 +81,7 @@ nextflow_pipeline {
             def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
             assert vtext.contains("amrfinderplus: 4.2.7")
             assert vtext.contains('FORMAT_AMRFINDERPLUS_DB":') && vtext.contains("amrfinder: 4.2.7")
-            assert vtext.contains('"ARGNORM_AMRFINDERPLUS":')
+            assert vtext.contains('"CONTIG_AMR_MOBILE:ARGNORM_AMRFINDERPLUS":')
             assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map
         }
     }
@@ -110,7 +110,7 @@ nextflow_pipeline {
             assert workflow.success
             def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
             assert count("NFCORE_PYRODIGAL (") == 2
-            assert count("NFCORE_AMRFINDERPLUS_RUN (") == 2
+            assert count("CONTIG_AMR_MOBILE:NFCORE_AMRFINDERPLUS_RUN (") == 2
             assert count("DEEPARG_CONTIGS") == 0
             assert count("ARG_CONTIG_LEVEL_REPORT") == 0
             assert path("${outputDir}/05_arg_prediction/contig_level/amrfinderplus/test_sample1/test_sample1.amrfinderplus.tsv").exists()
@@ -148,7 +148,7 @@ nextflow_pipeline {
         then {
             assert workflow.success
             def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
-            assert count("NFCORE_INTEGRONFINDER (") == 2
+            assert count("CONTIG_AMR_MOBILE:NFCORE_INTEGRONFINDER (") == 2
 
             def added = []
             for (s in ["test_sample1", "test_sample2"]) {
@@ -231,8 +231,8 @@ nextflow_pipeline {
         then {
             assert workflow.success
             def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
-            assert count("ARG_CONTIG_SUBSET (") == 2
-            assert count("NFCORE_ISESCAN (") == 2
+            assert count("CONTIG_AMR_MOBILE:ARG_CONTIG_SUBSET (") == 2
+            assert count("CONTIG_AMR_MOBILE:NFCORE_ISESCAN (") == 2
 
             def added = []
             for (s in ["test_sample1", "test_sample2"]) {
@@ -271,7 +271,7 @@ nextflow_pipeline {
             assert (new File(summary[0], 'in_reports').list() as List).findAll { n -> n.endsWith('.isescan.tsv') }.size() == 2
 
             def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
-            assert vtext.contains("isescan: 1.7.3") && vtext.contains('"ARG_CONTIG_SUBSET":')
+            assert vtext.contains("isescan: 1.7.3") && vtext.contains('"CONTIG_AMR_MOBILE:ARG_CONTIG_SUBSET":')
             assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map
         }
     }
@@ -365,7 +365,7 @@ nextflow_pipeline {
             assert workflow.success
             def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
             assert count("PREPARE_DATABASES:FORMAT_AMRFINDERPLUS_DB") == 0
-            assert count("NFCORE_AMRFINDERPLUS_RUN (") == 2
+            assert count("CONTIG_AMR_MOBILE:NFCORE_AMRFINDERPLUS_RUN (") == 2
         }
     }
 }
