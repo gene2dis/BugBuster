@@ -1103,10 +1103,13 @@ workflow {
     ch_contig_is = channel.empty()   // ISEScan .tsv tables, for the contig report
     def run_contig_isescan = flagOn(params.isescan_prediction) && params.assembly_mode != "none"
     if ( run_contig_isescan ) {
+        // one table per contig ARG tool that ran: an assembly is emitted once it has them all (not when every
+        // ARG task of the run is done), in file-name order, so -resume finds ARG_CONTIG_SUBSET and ISEScan cached
+        def n_arg_tables = (run_contig_deeparg ? 1 : 0) + (run_contig_amrfinderplus ? 1 : 0)
         ch_arg_tables = ch_contig_deeparg
             .map { meta, files -> [meta, [files].flatten().find { f -> f.name.endsWith('.out.mapping.ARG') }] }
             .mix(ch_contig_amrfinderplus)
-            .groupTuple()
+            .groupTuple(size: n_arg_tables, remainder: true, sort: { a, b -> a.name <=> b.name })
         ARG_CONTIG_SUBSET(ch_contigs_meta.join(ch_arg_tables))
         ch_versions = ch_versions.mix(ARG_CONTIG_SUBSET.out.versions.first())
         NFCORE_ISESCAN(
