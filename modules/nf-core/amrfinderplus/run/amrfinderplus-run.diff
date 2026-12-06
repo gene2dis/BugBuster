@@ -2,15 +2,17 @@ Changes in component 'nf-core/amrfinderplus/run'
 Changes in 'amrfinderplus/run/main.nf':
 --- modules/nf-core/amrfinderplus/run/main.nf
 +++ modules/nf-core/amrfinderplus/run/main.nf
-@@ -11,7 +11,7 @@
+@@ -11,8 +11,8 @@
          : 'community.wave.seqera.io/library/ncbi-amrfinderplus:4.2.7--01f7d2a8fad0d3aa'}"
  
      input:
 -    tuple val(meta), path(fasta), val(organism), val(is_proteins)
+-    path db
 +    tuple val(meta), path(fasta), val(organism), val(is_proteins), path(proteins), path(gff)
-     path db
++    path db, stageAs: 'db_in/*'   // BugBuster patch: a database folder named amrfinderdb is moved, not onto itself
  
      output:
+     tuple val(meta), path("${prefix}.tsv")          , emit: report
 @@ -34,9 +34,19 @@
      def organism_param = organism ? "--organism ${organism} --mutation_all ${prefix}-mutations.tsv" : ""
      def fasta_name = fasta.getName().replace(".gz", "")

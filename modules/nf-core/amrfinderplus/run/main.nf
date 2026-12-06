@@ -12,7 +12,7 @@ process AMRFINDERPLUS_RUN {
 
     input:
     tuple val(meta), path(fasta), val(organism), val(is_proteins), path(proteins), path(gff)
-    path db
+    path db, stageAs: 'db_in/*'   // BugBuster patch: a database folder named amrfinderdb is moved, not onto itself
 
     output:
     tuple val(meta), path("${prefix}.tsv")          , emit: report
