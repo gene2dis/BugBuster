@@ -590,15 +590,15 @@ cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.t
 NEXT_WORKDIR="${ACR_WORK}"
 expect_pass "arg_contig_level_report: BlobTools, Metabuli and DeepARG tables joined" arg_contig_level_report.py
 check_grep "arg_contig_level_report: tab-separated header with Metabuli's seven ranks" "Contig_tax_and_arg_prediction.tsv" \
-    "^Sample	contig_name	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	ARG_gene	.*	counts$"
+    "^Sample	contig_name	gene_id	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	ARG_gene	.*	counts$"
 check_grep "arg_contig_level_report: ARG joined to its contig, ranks from the lineage" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_0	1196	0.4005	3.7229	Bacteria	Pseudomonadota	Gammaproteobacteria	Moraxellales	Moraxellaceae	Acinetobacter	Acinetobacter baumannii	species	0.95811	ACRA	multidrug	"
+    "^test_sample2	k141_0	k141_0_1	1196	0.4005	3.7229	Bacteria	Pseudomonadota	Gammaproteobacteria	Moraxellales	Moraxellaceae	Acinetobacter	Acinetobacter baumannii	species	0.95811	ACRA	multidrug	"
 check_grep "arg_contig_level_report: genus-level call leaves species empty" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_820	1015	0.4138	1.9009	Bacteria	.*	Acinetobacter		genus	0.412783							$"
+    "^test_sample2	k141_820		1015	0.4138	1.9009	Bacteria	.*	Acinetobacter		genus	0.412783							$"
 check_grep "arg_contig_level_report: Viruses (acellular root) is the superkingdom" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_231	[^	]*	[^	]*	[^	]*	Viruses	Uroviricota	Caudoviricetes	Crassvirales	Suoliviridae	Cohcovirus		genus	"
+    "^test_sample2	k141_231	[^	]*	[^	]*	[^	]*	[^	]*	Viruses	Uroviricota	Caudoviricetes	Crassvirales	Suoliviridae	Cohcovirus		genus	"
 check_grep "arg_contig_level_report: unclassified contig kept with empty ranks" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_456	[^	]*	[^	]*	[^	]*								unclassified	0.0	"
+    "^test_sample2	k141_456		[^	]*	[^	]*	[^	]*								unclassified	0.0	"
 ACR_NOTAX="${WORK}/arg_contig_level_report_notax"
 mkdir -p "${ACR_NOTAX}"
 cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \
@@ -617,9 +617,9 @@ head -1 "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mappin
 NEXT_WORKDIR="${ACR_NOARG}"
 expect_pass "arg_contig_level_report: header-only DeepARG table (no gene called)" arg_contig_level_report.py
 check_grep "arg_contig_level_report: header-only DeepARG table keeps the header" "Contig_tax_and_arg_prediction.tsv" \
-    "^Sample	contig_name	contig_length	GC	coverage	superkingdom	.*	ARG_gene	.*	counts$"
+    "^Sample	contig_name	gene_id	contig_length	GC	coverage	superkingdom	.*	ARG_gene	.*	counts$"
 check_grep "arg_contig_level_report: header-only DeepARG table keeps the contigs, ARG columns empty" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_0	1196	0.4005	3.7229	Bacteria	.*	species	0.95811							$"
+    "^test_sample2	k141_0		1196	0.4005	3.7229	Bacteria	.*	species	0.95811							$"
 
 #
 # bin_contig_labels.py + the report's bin columns (Phase 9b, L5 a): contig ->
@@ -664,7 +664,7 @@ rm -f "${ACB_WORK}/Contig_tax_and_arg_prediction.tsv"
 NEXT_WORKDIR="${ACB_WORK}"
 expect_pass "arg_contig_level_report: with bin tables" arg_contig_level_report.py
 check_grep "arg_contig_level_report: bin columns after the NCBI ranks" "Contig_tax_and_arg_prediction.tsv" \
-    "^Sample	contig_name	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	bin	bin_gtdb_classification	ARG_gene	"
+    "^Sample	contig_name	gene_id	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	bin	bin_gtdb_classification	ARG_gene	"
 check_grep "arg_contig_level_report: binned contig keeps its Metabuli ranks and gets the GTDB string" "Contig_tax_and_arg_prediction.tsv" \
     "^test_sample2	k141_0	.*	Acinetobacter baumannii	species	0.95811	binette_bin1	d__Bacteria;.*;s__Acinetobacter baumannii	ACRA	"
 check_grep "arg_contig_level_report: unbinned contig has empty bin columns" "Contig_tax_and_arg_prediction.tsv" \

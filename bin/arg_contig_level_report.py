@@ -3,7 +3,9 @@
 ARG Contig Level Report Generator
 Joins, per contig, the BlobTools table (length, GC, coverage), Metabuli's
 classification (seven ranks from its lineage, the rank it called at and its
-score) and the DeepARG predictions. With binning, the contig's refined bin
+score) and the DeepARG predictions: one row per contig and ARG gene, keyed by
+gene_id (the Pyrodigal gene <contig>_<n>, DeepARG's read_id); a contig without
+an ARG gene keeps one row with gene_id and the ARG columns empty. With binning, the contig's refined bin
 (<sample>_contig_bins.tsv) and that bin's GTDB-Tk classification
 (<sample>_gtdbtk_{bac120,ar53}.tsv) come as two more columns, next to the NCBI ranks and never filling them. With geNomad
 (--genomad_prediction), each contig gets its mobile class (plasmid or virus
@@ -324,9 +326,11 @@ def main():
                     all_data.loc[i, CHECKV_COLS] = [';'.join(v[k] for v in found) for k in range(len(CHECKV_COLS))]
         checkv_cols = CHECKV_COLS
 
-    # Reorder columns
+    # Reorder columns; the gene id is DeepARG's read_id, the Pyrodigal gene
+    # <contig>_<n> (empty for a contig without an ARG gene)
+    all_data = all_data.rename(columns={'read_id': 'gene_id'})
     all_data = all_data[[
-        'Sample', 'contig_name', 'contig_length', 'GC', 'coverage'
+        'Sample', 'contig_name', 'gene_id', 'contig_length', 'GC', 'coverage'
     ] + RANKS + [
         'taxonomy_rank', 'taxonomy_score'
     ] + bin_cols + genomad_cols + checkv_cols + [

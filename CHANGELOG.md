@@ -632,6 +632,11 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **The contig ARG table names each ARG gene** (roadmap Phase 32b, owner decision): `Contig_tax_and_arg_prediction.tsv`
+  gains a `gene_id` column after `contig_name`, the Pyrodigal gene id `<contig>_<n>` of the ARG gene (DeepARG's
+  `read_id`, which the table dropped until now; empty on the row of a contig without an ARG gene). Rows and every
+  other column are unchanged; readers that select columns by name are unaffected, readers that count positions
+  must shift by one.
 - **HUMAnN counts every mate of a pair** (roadmap Phase 31, RF4): the module now gives
   R1 and R2 reads the IDs `<id>/1` and `<id>/2` before HUMAnN runs. HUMAnN keys reads by
   ID, and with the shared Illumina IDs it merged each pair into one read after the search,

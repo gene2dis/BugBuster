@@ -1601,6 +1601,9 @@ failed in either set.
 `Contig_tax_and_arg_prediction.tsv` (`05_arg_prediction/contig_level/summary/`)
 has one row per contig, or per ARG gene on a contig with several:
 
+- `gene_id`: the ARG gene, as the Pyrodigal gene id `<contig>_<n>` (the gene
+  names of `07_functional_annotation/gene_calling/` and DeepARG's `read_id`);
+  empty on the row of a contig without an ARG gene.
 - `contig_length`, `GC`, `coverage`: from BlobTools.
 - `superkingdom` ... `species` (with `class`), `taxonomy_rank`, `taxonomy_score`:
   Metabuli's lineage, the rank it called at and its score (`unclassified`, 0
