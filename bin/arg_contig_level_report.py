@@ -28,6 +28,7 @@ Python migration of Contig_arg_unify.R
 """
 
 import pandas as pd
+import functools
 import glob
 import gzip
 import io
@@ -234,12 +235,13 @@ def gene_spans(all_data, rows, coords, amrfinderplus_cols):
     return out
 
 
-def gene_coordinates(sample, why='geNomad tables'):
-    """{gene id: (start, end)} from the sample's Pyrodigal GFF (<sample>.gff.gz)."""
+@functools.lru_cache(maxsize=None)
+def _gff_coordinates(sample):
+    """{gene id: (start, end)} from the sample's Pyrodigal GFF, or None without one; parsed once per sample,
+    however many of the geNomad, AMRFinderPlus, IntegronFinder and ISEScan groups need it (read-only)."""
     coords = {}
-    path = f'{sample}.gff.gz'
     try:
-        with gzip.open(path, 'rt') as fh:
+        with gzip.open(f'{sample}.gff.gz', 'rt') as fh:
             for line in fh:
                 f = line.rstrip('\n').split('\t')
                 if line.startswith('#') or len(f) < 9 or f[2] != 'CDS':
@@ -251,7 +253,15 @@ def gene_coordinates(sample, why='geNomad tables'):
                     # already that, Prodigal's is <seqnum>_<n>
                     coords[f"{f[0]}_{gene.group(1).rsplit('_', 1)[-1]}"] = (int(f[3]), int(f[4]))
     except FileNotFoundError:
-        sys.exit(f"ERROR: {why} for {sample} but no Pyrodigal GFF ({path}) for the ARG gene coordinates")
+        return None
+    return coords
+
+
+def gene_coordinates(sample, why='geNomad tables'):
+    """{gene id: (start, end)} from the sample's Pyrodigal GFF (<sample>.gff.gz)."""
+    coords = _gff_coordinates(sample)
+    if coords is None:
+        sys.exit(f"ERROR: {why} for {sample} but no Pyrodigal GFF ({sample}.gff.gz) for the ARG gene coordinates")
     return coords
 
 
