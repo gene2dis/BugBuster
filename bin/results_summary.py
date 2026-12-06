@@ -688,7 +688,10 @@ def main(argv=None):
                         "kmarvel": kmarvel, "kmarvel_ran": kran, "rgi": rgi, "rgi_kmer": rgi_kmer, "rgi_ran": rgi_ran,
                         "rgi_kmer_ran": rgi_kmer_ran, "sarg": sarg, "sarg_cells": sarg_cells,
                         "sarg_ran": sarg_ran, "an_sarg": an_sarg, "an_sran": an_sran, "an_deep": an_deep,
-                        "an_dran": an_dran, "an_amr": an_amr, "integrons": integrons, "is_elements": is_elements,
+                        # AMRFinderPlus' argNorm rows serve only arg_contig_amrfinderplus, built from the contig
+                        # table's amrfinderplus columns (--contig_tax_and_arg): without them they are not read
+                        "an_dran": an_dran, "an_amr": an_amr if has_amrfinderplus(contig_table) else None,
+                        "integrons": integrons, "is_elements": is_elements,
                         "func": func, "mc": mc, "contig_args": contig_args,
                         "contig_table": contig_table, "assembly": assembly, "mags": mags, "derep": derep,
                         "clusters": clusters,
@@ -843,7 +846,7 @@ def main(argv=None):
         methods_ran["rgi"] = rgi_ran
     comparison, comparison_all, rgi_all, calls_by = None, None, None, {}
     if not methods_ran:
-        align_tiers([an_sarg, *an_deep.values(), *an_amr.values()], [])  # one tier per gene among argNorm's hits
+        align_tiers([an_sarg, *an_deep.values()], [], list(an_amr.values()))  # one tier per gene among argNorm's hits
     if methods_ran:
         primary = args.arg_primary
         if primary == "auto":
@@ -880,7 +883,7 @@ def main(argv=None):
             warn(f"{len(conflicts)} genes had different tiers in different ARG methods; each takes the "
                  f"{METHOD_LABELS[primary]} tier: {', '.join(conflicts[:10])}")
         # argNorm's hits of the same genes take those tiers too (arg_sarg_card, arg_deeparg_card, the comparison)
-        align_tiers([an_sarg, *an_deep.values(), *an_amr.values()], list(frames.values()))
+        align_tiers([an_sarg, *an_deep.values()], list(frames.values()), list(an_amr.values()))
         if rgi_all is not None:
             calls_by["rgi"] = rgi_all[rgi_all["rgi_detected"]].copy() if not rgi_all.empty else rgi_all
         summary["arg_primary"] = METHOD_LABELS[primary]

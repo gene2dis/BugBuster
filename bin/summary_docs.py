@@ -670,7 +670,9 @@ TABLE_DOCS = {
             ("aro_id, aro_name", "the CARD ARO and its name, as in arg_sarg_card"),
             ("gene, gene_family", "the CARD gene (allele numbers collapsed) and AMR gene family"),
             ("cut_off", "RGI cut-off of argNorm's mapping, as in arg_sarg_card"),
-            ("tier, category", "reporting tier and category, as in arg_sarg_card"),
+            ("tier, category", "reporting tier and category, as in arg_sarg_card: the gene's tier in K-MARVEL / RGI "
+                               "or in ARGs-OAP / DeepARG when they have the gene (AMRFinderPlus never changes theirs), "
+                               "else its lowest tier among AMRFinderPlus' hits"),
             ("drug_classes", "CARD drug classes the ARO confers resistance to (argNorm), ';'-separated"),
             ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
             ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),

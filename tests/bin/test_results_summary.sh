@@ -600,6 +600,27 @@ assert "| ran |" in row, row
 assert "Contig ARGs, second tool: AMRFinderPlus in combined mode" in open("amr_out/report/methods.html").read()
 assert "called 2 ARG genes on the contigs of 1 assembly, 1 of them named to the allele" in open("amr_out/report/contig_args.html").read()
 PYEOF
+# AMRFinderPlus without --contig_tax_and_arg: its argNorm table is there but the contig table has no amrfinderplus
+# columns, so the argNorm rows are not read (no CARD warning naming ARGs-OAP / DeepARG, which did not run)
+cp -r run1 run1_amr_only
+mkdir -p run1_amr_only/results/05_arg_prediction/contig_level/amrfinderplus/sampleA
+cp run1_amr/results/05_arg_prediction/contig_level/amrfinderplus/sampleA/sampleA.amrfinderplus.argnorm.tsv \
+    run1_amr_only/results/05_arg_prediction/contig_level/amrfinderplus/sampleA/
+check "AMRFinderPlus without the contig table: summary" \
+    py "${SUMMARY}" --results run1_amr_only/results --outdir amr_only_out --min-clean-pairs 10000 --no-excel \
+    2> amr_only.err
+check "AMRFinderPlus without the contig table: its argNorm rows are not read" bash -c \
+    "! grep -qF 'no --kmarvel-db (CARD metadata)' amr_only.err && [ ! -e amr_only_out/tables/arg_contig_amrfinderplus.tsv ]"
+# the contig table's AMRFinderPlus columns without the argNorm table (a copied results tree): every tier is an NA code
+cp -r run1_amr run1_amr_noan
+rm run1_amr_noan/results/05_arg_prediction/contig_level/amrfinderplus/sampleA/sampleA.amrfinderplus.argnorm.tsv
+check "AMRFinderPlus without its argNorm table: summary" \
+    py "${SUMMARY}" --results run1_amr_noan/results --outdir amr_noan_out --min-clean-pairs 10000 --no-excel
+check "AMRFinderPlus without its argNorm table: tier NA_no_aro_mapping, no ARO" py - <<'PYEOF'
+import pandas as pd
+a = pd.read_csv("amr_noan_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert len(a) == 2 and set(a["tier"]) == {"NA_no_aro_mapping"} and set(a["aro_id"]) == {""}, a
+PYEOF
 # a co-assembly batch with AMRFinderPlus merged with one without: the tables hold the AMRFinderPlus batch only, and
 # the report says where it ran
 cp -r co1 co1_amr
@@ -1501,6 +1522,15 @@ hits["tier"] = hits["tier"].astype(object)
 align_tiers([hits], [card])
 assert list(hits["tier"]) == [1, "NA_loose_mapping", 2, 2, "NA_no_aro_mapping"], list(hits["tier"])
 assert list(hits["category"]) == ["carbapenemase", "", "c2", "c2", ""], list(hits["category"])
+# AMRFinderPlus' hits follow the tiers but never set one (Phase 32b): DeepARG's Z keeps tier 3 although
+# AMRFinderPlus maps Z to tier 1; AMRFinderPlus' Z takes tier 3, and its W (no other tool) its own lowest
+deep = pd.DataFrame({"gene": ["Z"], "tier": [3], "category": ["d"], "tier_note": [""]}).astype({"tier": object})
+amr = pd.DataFrame({"gene": ["Z", "W", "W", "KPC"], "tier": [1, 4, 2, 3], "category": ["a", "w4", "w2", "a"],
+                    "tier_note": ["", "", "", ""]}).astype({"tier": object})
+align_tiers([deep], [card], [amr])
+assert list(deep["tier"]) == [3] and list(deep["category"]) == ["d"], deep
+assert list(amr["tier"]) == [3, 2, 2, 1], list(amr["tier"])
+assert list(amr["category"]) == ["d", "w2", "w2", "carbapenemase"], list(amr["category"])
 PYEOF
 
 # no counted call has a drug class: the drug-class tables are empty but keep their header (R5-09)

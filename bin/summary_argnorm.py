@@ -266,9 +266,9 @@ def arg_contig_amrfinderplus_table(parts):
             d = d.merge(c[["assembly", "contig", "start", "stop", "symbol"] + cols].rename(
                 columns={"start": "_start", "stop": "_stop", "symbol": "element_symbol"}),
                 on=["assembly", "contig", "_start", "_stop", "element_symbol"], how="left")
-        else:
+        else:  # no argNorm table for the batch: no ARO, as for a row argNorm left unmapped
             for col in cols:
-                d[col] = ""
+                d[col] = pd.NA if col == "tier" else ""
         d["tier"] = d["tier"].astype(object).where(d["tier"].notna(), NA_NO_ARO)
         for col in cols:
             if col != "tier":
@@ -318,10 +318,12 @@ def _tiered(d):
     return d["tier"].map(lambda t: isinstance(t, (int, np.integer)) and not isinstance(t, bool))
 
 
-def align_tiers(hit_frames, card_frames):
+def align_tiers(hit_frames, card_frames, followers=()):
     """One tier per gene, in place: argNorm's tiered hits (ARGs-OAP, DeepARG) of a gene K-MARVEL or RGI also
     called take that gene's tier, category and note from them (card_frames, already one tier per gene by
-    unify_gene_tiers); a gene only argNorm's hits have takes its lowest tier among them."""
+    unify_gene_tiers); a gene only argNorm's hits have takes its lowest tier among them. followers (the
+    AMRFinderPlus hits, Phase 32b) take those tiers too but never set one, so turning AMRFinderPlus on does not
+    change the ARGs-OAP and DeepARG tables; a gene only the followers have takes its lowest tier among them."""
     ref = {}
     for d in card_frames:
         if d is None or d.empty:
@@ -329,22 +331,32 @@ def align_tiers(hit_frames, card_frames):
         best = d.sort_values("tier", kind="stable").drop_duplicates("gene")
         for g, t, c, n in zip(best["gene"], best["tier"], best["category"], best["tier_note"]):
             ref.setdefault(g, (int(t), c, n))
-    own = [d[_tiered(d)] for d in hit_frames if d is not None and not d.empty]
-    own = [d for d in own if not d.empty]
-    if own:
-        best = (pd.concat(own, ignore_index=True).assign(_t=lambda x: x["tier"].astype(int))
-                  .sort_values("_t", kind="stable").drop_duplicates("gene"))
-        for g, t, c, n in zip(best["gene"], best["_t"], best["category"], best["tier_note"]):
-            ref.setdefault(g, (int(t), c, n))
-    for d in hit_frames:
-        if d is None or d.empty:
-            continue
-        rows = _tiered(d) & d["gene"].isin(ref)
-        if rows.any():
-            want = d.loc[rows, "gene"].map(ref)
-            d.loc[rows, "tier"] = [w[0] for w in want]
-            d.loc[rows, "category"] = [w[1] for w in want]
-            d.loc[rows, "tier_note"] = [w[2] for w in want]
+
+    def lowest(frames, into):
+        own = [d[_tiered(d)] for d in frames if d is not None and not d.empty]
+        own = [d for d in own if not d.empty]
+        if own:
+            best = (pd.concat(own, ignore_index=True).assign(_t=lambda x: x["tier"].astype(int))
+                      .sort_values("_t", kind="stable").drop_duplicates("gene"))
+            for g, t, c, n in zip(best["gene"], best["_t"], best["category"], best["tier_note"]):
+                into.setdefault(g, (int(t), c, n))
+
+    def apply(frames, table):
+        for d in frames:
+            if d is None or d.empty:
+                continue
+            rows = _tiered(d) & d["gene"].isin(table)
+            if rows.any():
+                want = d.loc[rows, "gene"].map(table)
+                d.loc[rows, "tier"] = [w[0] for w in want]
+                d.loc[rows, "category"] = [w[1] for w in want]
+                d.loc[rows, "tier_note"] = [w[2] for w in want]
+
+    lowest(hit_frames, ref)
+    follow = dict(ref)
+    lowest(followers, follow)
+    apply(hit_frames, ref)
+    apply(followers, follow)
 
 
 def unmapped_warning(sarg, deep):
