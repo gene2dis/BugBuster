@@ -240,12 +240,12 @@
   </g>
   <path class="step" d="M592,588 H606" marker-end="url(#arrow)"/>
   <g class="box" transform="translate(608,570)">
-    <rect width="130" height="36" rx="6"/>
-    <text class="n" x="65" y="15">DeepARG</text>
-    <text class="d" x="65" y="28">ARGs on contigs</text>
+    <rect width="180" height="36" rx="6"/>
+    <text class="n" x="90" y="15">DeepARG, AMRFinderPlus</text>
+    <text class="d" x="90" y="28">ARGs on contigs</text>
   </g>
-  <path class="step" d="M738,588 H752" marker-end="url(#arrow)"/>
-  <g class="box" transform="translate(754,570)">
+  <path class="step" d="M788,588 H802" marker-end="url(#arrow)"/>
+  <g class="box" transform="translate(804,570)">
     <rect width="184" height="36" rx="6"/>
     <text class="n" x="92" y="15">Bin-level ARG clusters</text>
     <text class="d" x="92" y="28">hits by bin, MMseqs2</text>
@@ -266,15 +266,25 @@
 
   <text class="rl" x="364" y="683">Mobile</text>
   <g class="box" transform="translate(452,662)">
-    <rect width="286" height="36" rx="6"/>
-    <text class="n" x="143" y="15">geNomad</text>
-    <text class="d" x="143" y="28">plasmid, virus, provirus</text>
+    <rect width="150" height="36" rx="6"/>
+    <text class="n" x="75" y="15">geNomad</text>
+    <text class="d" x="75" y="28">plasmid, virus, provirus</text>
   </g>
-  <path class="step" d="M738,680 H752" marker-end="url(#arrow)"/>
-  <g class="box" transform="translate(754,662)">
-    <rect width="184" height="36" rx="6"/>
-    <text class="n" x="92" y="15">CheckV</text>
-    <text class="d" x="92" y="28">virus and provirus quality</text>
+  <path class="step" d="M602,680 H616" marker-end="url(#arrow)"/>
+  <g class="box" transform="translate(618,662)">
+    <rect width="160" height="36" rx="6"/>
+    <text class="n" x="80" y="15">CheckV</text>
+    <text class="d" x="80" y="28">virus and provirus quality</text>
+  </g>
+  <g class="box" transform="translate(788,662)">
+    <rect width="120" height="36" rx="6"/>
+    <text class="n" x="60" y="15">IntegronFinder</text>
+    <text class="d" x="60" y="28">integrons</text>
+  </g>
+  <g class="box" transform="translate(918,662)">
+    <rect width="114" height="36" rx="6"/>
+    <text class="n" x="57" y="15">ISEScan</text>
+    <text class="d" x="57" y="28">IS on ARG contigs</text>
   </g>
 
   <text class="rl" x="364" y="729">Function</text>
