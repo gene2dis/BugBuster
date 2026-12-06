@@ -49,6 +49,13 @@
                             "modules"
                         ]
                     },
+                    "isescan": {
+                        "branch": "master",
+                        "git_sha": "2feea2e2664753945a8c8dd40248d2c5f603db5a",
+                        "installed_by": [
+                            "modules"
+                        ]
+                    },
                     "kraken2/kraken2": {
                         "branch": "master",
                         "git_sha": "d67d33d5925fcec4691b499670fa2bd926fd2be5",

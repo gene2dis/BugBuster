@@ -53,6 +53,8 @@ flowchart TD
     NFCORE_AMRFINDERPLUS_RUN -->|with contig_tax_and_arg| ContigTax
     ASSEMBLY -->|integronfinder_prediction| NFCORE_INTEGRONFINDER["NFCORE_INTEGRONFINDER<br/>integrons"]
     NFCORE_INTEGRONFINDER -->|with contig_tax_and_arg| ContigTax
+    DEEPARG_CONTIGS & NFCORE_AMRFINDERPLUS_RUN -->|isescan_prediction| ISEScanSteps["ARG_CONTIG_SUBSET → NFCORE_ISESCAN<br/>IS elements on the ARG-bearing contigs"]
+    ISEScanSteps -->|with contig_tax_and_arg| ContigTax
     ASSEMBLY -->|genomad_prediction| NFCORE_GENOMAD_ENDTOEND["NFCORE_GENOMAD_ENDTOEND<br/>plasmid / virus / provirus"]
     ASSEMBLY -->|contig_tax_and_arg| ContigTax["Contig taxonomy + ARG<br/>METABULI_CLASSIFY, BLOBTOOLS,<br/>ARG_CONTIG_LEVEL_REPORT"]
     DEEPARG_CONTIGS --> ContigTax
@@ -92,7 +94,7 @@ flowchart TD
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     classDef data fill:#FFF8E6,stroke:#E69F00,stroke-width:1.5px,color:#111
     class INPUT_CHECK,PREPARE_DATABASES,QC,NONPAREIL,TAXONOMY,ASSEMBLY,SOFTWARE_VERSIONS,RESULTS_SUMMARY on
-    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,NFCORE_INTEGRONFINDER,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
+    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,NFCORE_INTEGRONFINDER,ISEScanSteps,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
     class Input,Clean,Versions data
 ```
 
@@ -132,6 +134,7 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `NFCORE_PYRODIGAL` | (`contig_tax_and_arg` or `arg_bin_clustering` or `contig_level_functional` or `amrfinderplus_prediction`) and an assembly | — |
 | `DEEPARG_CONTIGS` | (`contig_tax_and_arg` or `arg_bin_clustering`) and an assembly | — |
 | `ARGNORM_DEEPARG` | `DEEPARG_CONTIGS` runs | — |
+| `ARG_CONTIG_SUBSET`, `NFCORE_ISESCAN` | `isescan_prediction` and an assembly; on the contigs with a DeepARG hit or an AMRFinderPlus AMR row (assemblies without one skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly and `contig_tax_and_arg`, `arg_bin_clustering` or `amrfinderplus_prediction` |
 | `NFCORE_INTEGRONFINDER` | `integronfinder_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
 | `NFCORE_AMRFINDERPLUS_RUN`, `ARGNORM_AMRFINDERPLUS` | `amrfinderplus_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
 | K-MARVEL CARD database for the summary (`FORMAT_KMARVEL_DB` or `custom_kmarvel_db`) | `kmarvel_prediction`, or `results_summary` with `ARGNORM_SARG` or `ARGNORM_DEEPARG` (the CARD families and tiers of their hits) | — |
@@ -412,6 +415,10 @@ flowchart TD
     Contigs -->|integronfinder_prediction| NFCORE_INTEGRONFINDER["NFCORE_INTEGRONFINDER<br/>IntegronFinder 2.0.5"]
     NFCORE_INTEGRONFINDER -->|"integron_* columns<br/>(+ Pyrodigal GFF)"| ARG_CONTIG_LEVEL_REPORT
     NFCORE_INTEGRONFINDER -.->|".summary (contig_integrons)"| RESULTS_SUMMARY
+    DEEPARG_CONTIGS & NFCORE_AMRFINDERPLUS_RUN -->|"isescan_prediction:<br/>ARG tables + contigs"| ARG_CONTIG_SUBSET["ARG_CONTIG_SUBSET<br/>contigs with an ARG gene"]
+    ARG_CONTIG_SUBSET --> NFCORE_ISESCAN["NFCORE_ISESCAN<br/>ISEScan 1.7.3"]
+    NFCORE_ISESCAN -->|"is_* columns<br/>(+ Pyrodigal GFF)"| ARG_CONTIG_LEVEL_REPORT
+    NFCORE_ISESCAN -.->|".tsv (arg_contig_is_elements)"| RESULTS_SUMMARY
     NFCORE_AMRFINDERPLUS_RUN --> ARGNORM_AMRFINDERPLUS["ARGNORM_AMRFINDERPLUS<br/>argNorm: AMRFinderPlus row → CARD ARO"]
     ARGNORM_AMRFINDERPLUS -.-> RESULTS_SUMMARY
 
@@ -439,7 +446,7 @@ flowchart TD
     ARGNORM_DEEPARG -.-> RESULTS_SUMMARY
 
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
-    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,NFCORE_AMRFINDERPLUS_RUN,ARGNORM_AMRFINDERPLUS,NFCORE_INTEGRONFINDER,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
+    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,NFCORE_AMRFINDERPLUS_RUN,ARGNORM_AMRFINDERPLUS,NFCORE_INTEGRONFINDER,ARG_CONTIG_SUBSET,NFCORE_ISESCAN,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
 ```
 
 `METABULI_CLASSIFY` through `ARG_BLOBPLOT` need `contig_tax_and_arg`; geNomad runs on its own
@@ -451,7 +458,10 @@ with `contig_tax_and_arg`. `bin/blobtools_nodes_fix.sh` renames NCBI's `domain` 
 contigs and their Pyrodigal proteins and GFF; with `contig_tax_and_arg` its AMR rows join the
 contig table by gene, next to DeepARG's. IntegronFinder (`integronfinder_prediction`) runs
 on its own on the contigs; its integron counts go to the summary, and with
-`contig_tax_and_arg` its integrons add columns to the ARG genes inside them.
+`contig_tax_and_arg` its integrons add columns to the ARG genes inside them. ISEScan
+(`isescan_prediction`) runs on the contigs with a DeepARG or AMRFinderPlus ARG gene only;
+its elements go to the summary, and with `contig_tax_and_arg` each ARG gene gets its
+nearest element and the distance.
 
 ### 9. Bin-level ARG clustering
 
@@ -637,6 +647,8 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `NFCORE_AMRFINDERPLUS_RUN` | AMRFinderPlus 4.2.7 on an assembly's contigs, proteins and GFF (nf-core, patched for combined mode; `--plus`) |
 | `ARGNORM_AMRFINDERPLUS` | argNorm: each AMRFinderPlus row mapped to a CARD ARO |
 | `NFCORE_INTEGRONFINDER` | IntegronFinder 2.0.5 on an assembly's contigs (nf-core; default mode, one CPU) |
+| `ARG_CONTIG_SUBSET` | The contigs of an assembly with a DeepARG hit or an AMRFinderPlus AMR row (ISEScan's input) |
+| `NFCORE_ISESCAN` | ISEScan 1.7.3 on an assembly's ARG-bearing contigs (nf-core) |
 | `METABULI_CLASSIFY` | Per-contig taxonomy with Metabuli |
 | `NFCORE_SAMTOOLS_INDEX` | BAM index for BlobTools |
 | `BLOBTOOLS_NODESDB` / `BLOBTOOLS` / `BLOBPLOT` | BlobTools nodesDB (once), tables from Metabuli's hits, phylum blob plot |

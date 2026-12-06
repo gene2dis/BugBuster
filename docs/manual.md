@@ -312,6 +312,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--checkv_prediction` | `false` | `true`, `false` | CheckV quality of geNomad's virus contigs and proviruses (needs `--genomad_prediction`); see 5.8 |
 | `--amrfinderplus_prediction` | `false` | `true`, `false` | AMRFinderPlus (combined mode, `--plus`) on the contigs and their genes, next to DeepARG (needs an assembly); see 5.8 |
 | `--integronfinder_prediction` | `false` | `true`, `false` | Integrons on the contigs with IntegronFinder (needs an assembly); see 5.8 |
+| `--isescan_prediction` | `false` | `true`, `false` | IS elements on the ARG-bearing contigs with ISEScan (needs an ARG tool on the contigs); see 5.8 |
 | `--contig_level_functional` | `false` | `true`, `false` | Contig functional annotation (Pyrodigal + eggNOG-mapper v3 + run_dbcan CAZy + featureCounts gene abundance + TPM/CPGE summary tables); see engine note below |
 | `--microbecensus` | `true` | `true`, `false` | MicrobeCensus average genome size for CPGE normalization (with the contig or read functional branch; failure is non-fatal — affected samples get no CPGE: TPM-only in the contig tables, native read counts only in the read tables) |
 | `--functional_cazy` | `true` | `true`, `false` | run_dbcan v5 CAZy annotation of the predicted proteins (only with the functional branch; reported separately from the eggNOG CAZy calls, never merged) |
@@ -849,7 +850,8 @@ like the sample's own alignment; the index's memory grows with the group
   virus and finds proviruses with geNomad (`--genomad_prediction`); rates geNomad's
   viruses with CheckV (`--checkv_prediction`); predicts ARGs a second way with
   AMRFinderPlus (`--amrfinderplus_prediction`); finds integrons with IntegronFinder
-  (`--integronfinder_prediction`). With binning, each contig also carries
+  (`--integronfinder_prediction`) and IS elements near the ARGs with ISEScan
+  (`--isescan_prediction`). With binning, each contig also carries
   its bin and the bin's GTDB-Tk classification.
 - **Needs:** an assembly for each of them (`--checkv_prediction` also needs
   `--genomad_prediction`); the Metabuli `refseq_standard` database (110 GB on disk, an
@@ -857,12 +859,13 @@ like the sample's own alignment; the index's memory grows with the group
   AMRFinderPlus 2026-10-29.1 (245 MB).
 - **Costs:** Metabuli 5-12 GB and 443-942 CPU-s per assembly, geNomad ~18 GB and
   1.1-5.5 CPU-hours per assembly, CheckV and AMRFinderPlus a few minutes, IntegronFinder
-  up to 1.5 h on one CPU (*Cost of ...* below).
+  up to 1.5 h on one CPU, ISEScan up to half an hour on the ARG-bearing contigs (*Cost
+  of ...* below).
 - **Outputs:** `05_arg_prediction/contig_level/` and `06_contig_taxonomy/`; the
   combined contig table is explained in section 7.6, and the summary's contig ARG
   tables (`arg_contig_long`, `arg_contig_hosts`, `arg_contig_mobile`,
-  `arg_contig_amrfinderplus`, `arg_contig_method_overlap`, `contig_integrons`) in
-  section 7.2.
+  `arg_contig_amrfinderplus`, `arg_contig_method_overlap`, `contig_integrons`,
+  `arg_contig_is_elements`) in section 7.2.
 - **Options:** [Contig Taxonomy Parameters](parameters.md#contig-taxonomy-parameters)
   (Metabuli scores) and [ARG Prediction Parameters](parameters.md#arg-prediction-parameters)
   (DeepARG).
@@ -925,6 +928,26 @@ reads to another. To add it: `process { withName: 'NFCORE_INTEGRONFINDER' { ext.
 '--local-max' } }` in a `-c` file. Outputs in
 `06_contig_taxonomy/integronfinder/<sample>/Results_Integron_Finder_<sample>_filtered_contigs/`.
 
+**IS elements near the ARGs (ISEScan).** `--isescan_prediction` runs ISEScan 1.7.3
+(nf-core `isescan`; it ships its models) on the contigs of each assembly that carry an
+ARG gene, a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`), so it needs
+`--contig_tax_and_arg`, `--arg_bin_clustering` or `--amrfinderplus_prediction`. On whole
+assemblies ISEScan took longer than any other contig-branch task (about 26 h per Gbp at
+8 CPUs); the contig table and the summary only use the distance from an ARG gene to the
+nearest IS element on the same contig, which the subset keeps (on six test assemblies:
+7-8 % of the bases, the same elements found there). Each ARG gene on a contig with an
+element gets `is_nearest_family`, `is_nearest_type` and `is_distance_bp` (0 =
+overlapping), `arg_contig_mobile.tsv` counts the genes within 5 kb of one
+(`arg_genes_near_is`), and `arg_contig_is_elements.tsv` lists the elements on the
+ARG-bearing contigs per family. 5 kb is where the excess of ARG genes near IS elements
+over other genes was largest on contigs of 50 kb or more (2-3x); on short contigs every
+gene is near everything. Two caveats: ISEScan's E-value cutoffs depend on how much
+sequence it searches, so its near-cutoff elements and its complete / partial call move
+with the set of contigs (which depends on the ARG tools that ran); and some DeepARG
+"vanS" calls (best hit `AY082011.1.gene2.p1`) lie inside IS200/IS605 elements and look
+like their transposases, so they make up many of the genes at distance 0. Outputs in
+`06_contig_taxonomy/isescan/<sample>/` (empty files when no element is found).
+
 BlobTools' tables and phylum plot use Metabuli's calls and the database's own
 taxdump; its 2025 `domain` rank is renamed `superkingdom` for BlobTools 1.1.1,
 which otherwise wrote `undef` as every contig's superkingdom.
@@ -956,6 +979,12 @@ co-assembly. That is 1-2 % of the CPU time of the rest of the contig branch.
 about 9.5 h for a 1 Gbp co-assembly (the task's time limit is 24 h × attempt). On the
 largest assembly that was about half the time of the longest contig-branch task
 (run_dbcan) but a small part of the branch's CPU time.
+
+#### Cost of ISEScan
+
+`--isescan_prediction` (8 CPUs, 8 GB requested) took 15-32 min and under 0.5 GB on the
+ARG-bearing contigs of three test assemblies (7-14 Mbp of 94-166 Mbp), 1.3-3.0 CPU-h:
+about 2-3 h per Gbp of assembly, against about 26 h per Gbp on whole assemblies.
 
 ### 5.9 Contig and MAG Functional Annotation
 
@@ -1388,6 +1417,8 @@ results/
 │   │   └── {sample}/{sample}_checkv/           # quality_summary.tsv, completeness.tsv, contamination.tsv, complete_genomes.tsv, viruses.fna, proviruses.fna
 │   ├── integronfinder/                         # IntegronFinder (if integronfinder_prediction=true)
 │   │   └── {sample}/Results_Integron_Finder_{sample}_filtered_contigs/  # .integrons (each integron's elements), .summary (counts per contig), integron_finder.out
+│   ├── isescan/                                # ISEScan on the ARG-bearing contigs (if isescan_prediction=true)
+│   │   └── {sample}/                           # {sample}.isescan.tsv (elements), .sum (per family), .gff, .is.fna, .orf.fna, .orf.faa
 │   └── figures/                                # Phylum blob plot per assembly
 │       └── {sample}_Phylum_blob_plot.*         # (.pdf/.svg/.png, values in .csv; coassembly_* under co-assembly)
 └── 07_functional_annotation/                   # Functional annotation
@@ -1490,7 +1521,7 @@ How the summary reports the results:
 - **Read functional profile and MicrobeCensus.** With `--read_level_functional`, `function_read_long` holds AGGREGATE_READ_FUNCTIONS' table of every batch and `function_read_<ontology>` one wide table per ontology, in CPGE (reads per kb per genome equivalent) when the backend computes it (Woltka, HUMAnN), else in its native unit; a sample without a MicrobeCensus estimate is `NA_no_ags` there. `samples_qc` adds the reads assigned, the annotated fraction, the MicrobeCensus average genome size and genome equivalents. A COG-category heatmap gives an overview. An ORF can carry several terms, so the tables are not compositional.
 - **Assembly.** With an assembly, `assembly_stats` gives each assembly's contigs, length, N50 / L50, GC and the contigs the length filter kept, and `assembly_read_use` the share of each sample's reads on the contigs and on their predicted genes (with `--contig_level_functional`; `NA_not_run` otherwise). Reads not on contigs are outside every contig-based table.
 - **MAGs.** With binning, `mags` has one row per refined MAG: CheckM2 completeness and contamination, a MIMAG tier (`quality_tier`: high needs completeness > 90 %, contamination < 5 %, 23S + 16S + 5S rRNA and at least 18 tRNA amino acids; medium completeness >= 50 %, contamination < 10 %), the GTDB-Tk lineage and, with `--mag_level_functional`, Bakta's rRNA, tRNA, CDS and CRISPR counts. Without Bakta the rRNA/tRNA part is unchecked and a MAG is at most medium (`tier_basis checkm2_only`). The High/Mid/Low classes of `04_binning/` are an older, different scheme. `mag_abundance` gives each MAG's depth per sample and `pct_sample_bases` (depth x MAG size / bases sequenced): the length-weighted mean of its contigs' MetaBAT2 depths (alignments at >= 97 % identity), for every sample under co-assembly and for the MAG's own sample under per-sample assembly. With `--dereplicate_mags`, `mag_clusters` gives each MAG's run-level cluster and representative (galah) and `mag_cluster_abundance` each representative's share of every sample's reads (CoverM); both cover this run's samples only.
-- **Contig ARGs (linkage).** With `--contig_tax_and_arg`, `arg_contig_long` lists every DeepARG hit with its contig's Metabuli taxon (lowest rank reached), bin, MIMAG tier and geNomad class, and `arg_contig_hosts` the ARG genes per host genus. The ARG and the taxon are on one assembled contig, unlike the read-level candidate hosts; the counts are genes on contigs, not read abundance. With `--contig_level_functional`, `arg_contig_abundance` adds each gene's reads per sample (count, TPM, CPGE). `arg_deeparg_card` gives every DeepARG hit (contig and bin) the CARD ARO argNorm maps its best hit to (`ARGNORM_DEEPARG`), with the CARD gene, tier, drug classes and the contig's bin; Loose mappings get no tier. With `--amrfinderplus_prediction`, `arg_contig_amrfinderplus` lists every AMRFinderPlus ARG gene the same way (with whether DeepARG calls it too), and `arg_contig_method_overlap` counts the genes each tool calls, by each tool's class. With `--integronfinder_prediction`, `contig_integrons` counts the complete integrons, In0 and CALIN per assembly, and `arg_contig_mobile` gains `arg_genes_in_integron`.
+- **Contig ARGs (linkage).** With `--contig_tax_and_arg`, `arg_contig_long` lists every DeepARG hit with its contig's Metabuli taxon (lowest rank reached), bin, MIMAG tier and geNomad class, and `arg_contig_hosts` the ARG genes per host genus. The ARG and the taxon are on one assembled contig, unlike the read-level candidate hosts; the counts are genes on contigs, not read abundance. With `--contig_level_functional`, `arg_contig_abundance` adds each gene's reads per sample (count, TPM, CPGE). `arg_deeparg_card` gives every DeepARG hit (contig and bin) the CARD ARO argNorm maps its best hit to (`ARGNORM_DEEPARG`), with the CARD gene, tier, drug classes and the contig's bin; Loose mappings get no tier. With `--amrfinderplus_prediction`, `arg_contig_amrfinderplus` lists every AMRFinderPlus ARG gene the same way (with whether DeepARG calls it too), and `arg_contig_method_overlap` counts the genes each tool calls, by each tool's class. With `--integronfinder_prediction`, `contig_integrons` counts the complete integrons, In0 and CALIN per assembly, and `arg_contig_mobile` gains `arg_genes_in_integron`. With `--isescan_prediction`, `arg_contig_is_elements` lists the IS elements on the ARG-bearing contigs per family, and `arg_contig_mobile` gains `arg_genes_near_is` (within 5 kb).
 - **Bin-level ARG clusters.** With `--arg_bin_clustering`, `arg_mag_long` lists the ARG genes of the MAGs and their MMseqs2 cluster at 90, 95, 99 and 100 % identity, and `arg_cluster_sharing` the 90 % clusters found in more than one MAG. A shared cluster is the same sequence in different genomes: consistent with transfer, not evidence of it alone.
 - **Contig functional profile.** With `--contig_level_functional`, `function_contig_long` and `function_contig_<ontology>` (ko, cog, ec, pfam, cazy from eggNOG, cazy_dbcan from dbCAN) hold AGGREGATE_FUNCTIONS' tables, in CPGE when MicrobeCensus ran, else in TPM. TPM_i = RPK_i / (sum of RPK_j) x 1e6 is a share of the reads on predicted genes (compositional); CPGE_i = RPK_i / genome equivalents is reads per kb per genome equivalent (not compositional; a single-copy gene is about 1000 / read length). A gene with two terms of one ontology counts for each. COG categories and eggNOG CAZy families are named; KO, EC and Pfam keep their identifiers only. These tables are never merged with the read-level `function_read_*`.
 - **ARGs per genome equivalent.** When MicrobeCensus ran, `arg_gene_rpkg`, `arg_family_rpkg` and `arg_drug_class_rpkg` repeat the RPKM matrices per genome equivalent (RPKM x clean read pairs / 1e6 / genome equivalents).
@@ -1700,6 +1731,10 @@ has one row per contig, or per ARG gene on a contig with several:
   integron(s) the ARG gene lies in, with at least half its length inside the
   integron's span (its id on the contig, e.g. `integron_01`, and `complete`, `In0`
   or `CALIN`; `;`-joined for several).
+- `is_nearest_family`, `is_nearest_type`, `is_distance_bp` (with
+  `--isescan_prediction`): the nearest IS element on the ARG gene's contig, its
+  type (`complete` or `partial`) and the distance in bp (0 when they overlap);
+  empty when the contig has no element.
 
 ### 7.7 Functional Annotation Tables
 

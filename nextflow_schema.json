@@ -162,6 +162,13 @@
                     "help_text": "IntegronFinder 2.0.5 (nf-core integronfinder) in default mode on each assembly's contigs, one CPU per assembly; results in 06_contig_taxonomy/integronfinder/<sample>/, and 00_summary gains contig_integrons (complete integrons, In0 and CALIN per assembly). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains integron_id and integron_type for the ARG genes inside an integron, and arg_contig_mobile counts them. IntegronFinder ships its models: no database.",
                     "fa_icon": "fas fa-link"
                 },
+                "isescan_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find IS elements on the contigs that carry an ARG gene with ISEScan (needs an ARG tool on the contigs).",
+                    "help_text": "ISEScan 1.7.3 (nf-core isescan) on each assembly's contigs with a DeepARG hit or an AMRFinderPlus AMR row (ARG_CONTIG_SUBSET), so it needs --contig_tax_and_arg, --arg_bin_clustering or --amrfinderplus_prediction (rejected at launch otherwise); whole assemblies would cost about 26 h per Gbp at 8 CPUs. Results in 06_contig_taxonomy/isescan/<sample>/, and 00_summary gains arg_contig_is_elements (IS elements on the ARG-bearing contigs per family). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains is_nearest_family, is_nearest_type and is_distance_bp for each ARG gene, and arg_contig_mobile counts the ARG genes within 5 kb of an IS element.",
+                    "fa_icon": "fas fa-arrows-alt-h"
+                },
                 "gunc_prediction": {
                     "type": "boolean",
                     "default": false,

@@ -48,6 +48,7 @@ amrfinderplus_database	AMRFinderPlus (database)	database	feldgarden2021	PMID 341
 diamond	DIAMOND	tool	buchfink2021	PMID 33828273 (README: v2 paper; 2015 paper only up to v0.9.25)	Gene calling and contig-level ARG prediction
 genomad	geNomad	tool	camargo2024	PMID 37735266	Contig taxonomy and viruses
 integronfinder	IntegronFinder	tool	neron2022	PMID 35456751 (IntegronFinder 2.0)	Contig taxonomy and viruses
+isescan	ISEScan	tool	xie2017	PMID 29077810	Contig taxonomy and viruses
 checkv	CheckV	tool	nayfach2021	PMID 33349699 (Nat Biotechnol 2021)	Contig taxonomy and viruses
 checkv_db	CheckV (database)	database	nayfach2021	PMID 33349699; cite the tool	Contig taxonomy and viruses
 hmmer	HMMER	tool	eddy2011	PMID 22039361 (HMMER3; used by CheckV)	Contig taxonomy and viruses

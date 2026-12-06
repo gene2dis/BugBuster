@@ -150,6 +150,14 @@ STAGES = [
                    "arg_genes_in_integron (ARG genes inside an integron; needs --contig_tax_and_arg)",
     },
     {
+        "key": "isescan", "title": "IS elements on the ARG-bearing contigs (ISEScan)",
+        "params": "--isescan_prediction (needs an assembly and an ARG tool on the contigs; ARG columns with "
+                  "--contig_tax_and_arg)",
+        "processes": ["ARG_CONTIG_SUBSET", "NFCORE_ISESCAN"],
+        "summary": "arg_contig_is_elements (IS elements on the ARG-bearing contigs per family); arg_contig_mobile "
+                   "column arg_genes_near_is (ARG genes within 5 kb of an IS element; needs --contig_tax_and_arg)",
+    },
+    {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",
         "params": "--arg_bin_clustering (needs binning)",
         "processes": ["BIN_ARG_SPLIT", "ARG_FASTA_FORMATTER", "CLUSTERING"],

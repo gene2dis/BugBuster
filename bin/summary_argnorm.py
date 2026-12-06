@@ -274,7 +274,8 @@ def arg_contig_amrfinderplus_table(parts):
             if col != "tier":
                 d[col] = d[col].fillna("")
         d["found_by_deeparg"] = d.pop("deeparg_gene") != ""
-        extra = [c for c in ("mobile_class", "bin") if c in a]
+        extra = [c for c in ("mobile_class", "integron_id", "integron_type", "is_nearest_family", "is_distance_bp",
+                             "bin") if c in a]
         for c in extra:
             d[c] = a[c].values
         frames.append(d.drop(columns=["_start", "_stop"]))

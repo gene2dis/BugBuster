@@ -22,6 +22,13 @@ AMRFINDERPLUS = {"amrfinderplus_symbol", "amrfinderplus_class"}
 INTEGRON = {"integron_id", "integron_type"}
 GENOMAD_COUNTS = ["arg_genes_on_plasmid", "arg_genes_on_virus", "arg_genes_in_provirus"]
 INTEGRON_COUNTS = ["arg_genes_in_integron"]
+IS = {"is_nearest_family", "is_distance_bp"}
+IS_COUNTS = ["arg_genes_near_is"]
+# an ARG gene within this distance of an IS element counts as near it (roadmap Phase 32a: the excess of ARG genes
+# near IS elements over other genes is largest at 5-10 kb on long contigs)
+IS_NEAR_BP = 5000
+ISESCAN_DIR = ("06_contig_taxonomy", "isescan")
+ISESCAN_SUFFIX = ".isescan.tsv"
 INTEGRONFINDER_DIR = ("06_contig_taxonomy", "integronfinder")
 INTEGRON_SUMMARY_SUFFIX = "_filtered_contigs.summary"
 # CheckV's quality tiers -> arg_contig_mobile's count columns, best first; a blank tier (no CheckV row) is
@@ -76,6 +83,11 @@ def has_integron(df):
     return df is not None and INTEGRON <= set(df.columns)
 
 
+def has_isescan(df):
+    """The contig table carries ISEScan's columns (--isescan_prediction)."""
+    return df is not None and IS <= set(df.columns)
+
+
 def has_amrfinderplus(df):
     """The contig table carries AMRFinderPlus' columns (--amrfinderplus_prediction)."""
     return df is not None and AMRFINDERPLUS <= set(df.columns)
@@ -91,7 +103,7 @@ def checkv_tier(value):
 def contig_mobile_table(parts):
     """arg_contig_mobile: per batch, assembly (sample, or coassembly) and DeepARG class, the ARG genes and how many
     sit on mobile elements: on geNomad's plasmid and virus contigs and inside its proviruses (with CheckV's tier
-    counts of the viral ones), and inside an IntegronFinder integron. parts: [(batch label, contig ARG rows)]. The
+    counts of the viral ones), inside an IntegronFinder integron, and within IS_NEAR_BP of an ISEScan IS element. parts: [(batch label, contig ARG rows)]. The
     batch is part of the key: every co-assembly is called 'coassembly'. Batches with none of these tools are left
     out (None when no batch has one). A tool's columns appear when a kept batch ran it and are blank in the rows of
     a batch that did not; with geNomad in every batch and no other tool the table is as before IntegronFinder."""
@@ -99,13 +111,14 @@ def contig_mobile_table(parts):
     for label, p in parts:
         if p is None or p.empty:
             continue
-        ran = {"genomad": has_genomad(p), "checkv": has_checkv(p), "integron": has_integron(p)}
-        if ran["genomad"] or ran["integron"]:
+        ran = {"genomad": has_genomad(p), "checkv": has_checkv(p), "integron": has_integron(p),
+               "isescan": has_isescan(p)}
+        if ran["genomad"] or ran["integron"] or ran["isescan"]:
             kept.append(p.assign(batch=label, **{f"_{k}": v for k, v in ran.items()}))
     if not kept:
         return None
     # from the batches kept: a batch without ARG rows adds no column to count on
-    tools = [t for t in ("genomad", "checkv", "integron") if any(p[f"_{t}"].iat[0] for p in kept)]
+    tools = [t for t in ("genomad", "checkv", "integron", "isescan") if any(p[f"_{t}"].iat[0] for p in kept)]
     df = pd.concat(kept, ignore_index=True)
     counts = {}
     if "genomad" in tools:
@@ -124,6 +137,10 @@ def contig_mobile_table(parts):
     if "integron" in tools:
         df["arg_genes_in_integron"] = df["integron_id"].fillna("") != ""
         counts["arg_genes_in_integron"] = ("arg_genes_in_integron", "sum")
+    if "isescan" in tools:
+        dist = pd.to_numeric(df["is_distance_bp"].fillna(""), errors="coerce")
+        df["arg_genes_near_is"] = dist <= IS_NEAR_BP
+        counts["arg_genes_near_is"] = ("arg_genes_near_is", "sum")
     flags = {f"_{t}": (f"_{t}", "first") for t in tools}
     out = (df.groupby(["batch", "Sample", "predicted_ARG_class"])
              .agg(arg_genes=("ARG_gene", "size"), **counts, **flags)
@@ -131,14 +148,15 @@ def contig_mobile_table(parts):
              .rename(columns={"Sample": "assembly", "predicted_ARG_class": "arg_class"}))
     if "genomad" in tools:
         out["pct_mobile"] = (out.pop("mobile") / out["arg_genes"] * 100).round(2)
-    groups = {"genomad": GENOMAD_COUNTS + ["pct_mobile"], "checkv": CHECKV_COUNTS, "integron": INTEGRON_COUNTS}
+    groups = {"genomad": GENOMAD_COUNTS + ["pct_mobile"], "checkv": CHECKV_COUNTS, "integron": INTEGRON_COUNTS,
+              "isescan": IS_COUNTS}
     for t in tools:
         missing = ~out.pop(f"_{t}").astype(bool)
         if missing.any():
             # a batch without the tool: its counts are blank, not 0
             for col in groups[t]:
                 out[col] = out[col].astype("Float64" if col == "pct_mobile" else "Int64").mask(missing)
-    order = ["assembly", "batch", "arg_class", "arg_genes"] + [c for t in ("genomad", "checkv", "integron")
+    order = ["assembly", "batch", "arg_class", "arg_genes"] + [c for t in ("genomad", "checkv", "integron", "isescan")
                                                                 if t in tools for c in groups[t]]
     # the geNomad-only layout as before: pct_mobile after the three geNomad counts, CheckV's after it
     out = out[order]
@@ -172,6 +190,44 @@ def load_integrons(root):
         rows.append({"assembly": assembly, "integrons_complete": counts["complete"], "integrons_in0": counts["In0"],
                      "integrons_calin": counts["CALIN"], "contigs_with_integron": contigs})
     return pd.DataFrame(rows).drop_duplicates("assembly")
+
+
+def load_is_elements(root):
+    """arg_contig_is_elements rows of one results directory: per assembly and IS family, ISEScan's elements on the
+    assembly's ARG-bearing contigs, complete and partial (06_contig_taxonomy/isescan/, <assembly>.isescan.tsv; an
+    empty table is ISEScan having found none). None when ISEScan did not run."""
+    base = root.joinpath(*ISESCAN_DIR)
+    paths = sorted(base.rglob(f"*{ISESCAN_SUFFIX}")) if base.is_dir() else []
+    if not paths:
+        return None
+    rows = []
+    for p in paths:
+        assembly = p.name[: -len(ISESCAN_SUFFIX)]
+        try:
+            df = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+        except pd.errors.EmptyDataError:
+            continue
+        if df.empty:
+            continue
+        missing = {"seqID", "family", "type"} - set(df.columns)
+        if missing:
+            die(f"{p}: not an ISEScan table (lacks {', '.join(sorted(missing))})")
+        for fam, g in df.groupby("family", sort=False):
+            rows.append({"assembly": assembly, "family": fam, "is_elements": len(g),
+                         "complete": int((g["type"] == "c").sum()), "partial": int((g["type"] == "p").sum()),
+                         "contigs": int(g["seqID"].nunique())})
+    return pd.DataFrame(rows, columns=["assembly", "family", "is_elements", "complete", "partial", "contigs"])
+
+
+def arg_contig_is_elements_table(parts):
+    """arg_contig_is_elements: ISEScan's IS elements on the ARG-bearing contigs per batch, assembly and family.
+    parts: [(batch label, load_is_elements result or None)]."""
+    frames = [d.assign(batch=label) for label, d in parts if d is not None and not d.empty]
+    if not frames:
+        return None
+    df = pd.concat(frames, ignore_index=True)
+    df = df[["assembly", "batch", "family", "is_elements", "complete", "partial", "contigs"]]
+    return sort_natural(df, ["batch", "assembly", "is_elements"], ascending=[True, True, False])
 
 
 def contig_integrons_table(parts):

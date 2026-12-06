@@ -1,0 +1,39 @@
+name: arg_contig_subset
+description: Writes the contigs of an assembly that carry an ARG gene - a DeepARG hit (its read_id is the Pyrodigal gene <contig>_<n>) or an AMRFinderPlus AMR row - as the input of ISEScan (bin/arg_contig_subset.py; roadmap Phase 32b, CT3)
+keywords:
+  - antimicrobial resistance
+  - insertion sequence
+  - contigs
+  - subset
+tools:
+  - python:
+      description: Python standard library; the script reads the ARG tables and the FASTA without pandas
+      homepage: https://www.python.org
+      documentation: https://docs.python.org/3/
+      licence: ["PSF-2.0"]
+
+input:
+  - meta:
+      type: map
+      description: Assembly metadata; id is the sample name, coassembly or the co-assembly group's label
+  - contigs:
+      type: file
+      description: The assembly's filtered contigs (plain or gzipped FASTA)
+      pattern: "*_filtered_contigs.fa"
+  - arg_tables:
+      type: file
+      description: The assembly's DeepARG outputs (the .out.mapping.ARG table is read, .potential.ARG is not) and / or its AMRFinderPlus table (<id>.amrfinderplus.tsv, AMR rows); at least one
+      pattern: "{*.mapping.ARG,*.amrfinderplus.tsv}"
+
+output:
+  - contigs:
+      type: file
+      description: The contigs that carry an ARG gene, in the input's order (empty when none does)
+      pattern: "*_arg_contigs.fa"
+  - versions:
+      type: file
+      description: Software versions (python)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

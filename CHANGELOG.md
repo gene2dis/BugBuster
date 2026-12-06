@@ -33,6 +33,16 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **IS elements near the contig ARGs** (`--isescan_prediction`, off by default; needs an assembly and an ARG tool on
+  the contigs, `--contig_tax_and_arg`, `--arg_bin_clustering` or `--amrfinderplus_prediction`; roadmap Phases 32a/32b,
+  issue #84). ISEScan 1.7.3 (nf-core `isescan`) runs on the contigs of each assembly that carry a DeepARG hit or an
+  AMRFinderPlus AMR row (new `ARG_CONTIG_SUBSET`), not on whole assemblies (about 26 h per Gbp at 8 CPUs in Phase
+  32a; the ARG-bearing contigs were 7-8 % of the bases, with the same elements). Results in
+  `06_contig_taxonomy/isescan/<sample>/`, and the summary gains `arg_contig_is_elements` (elements on those contigs
+  per family). With `--contig_tax_and_arg`, each ARG gene gets the nearest IS element on its contig
+  (`is_nearest_family`, `is_nearest_type`, `is_distance_bp`), and `arg_contig_mobile` counts the ARG genes within
+  5 kb of one (`arg_genes_near_is`); `arg_contig_amrfinderplus` also carries the integron and IS columns. Runs
+  without the option keep every output as before.
 - **Integrons on the contigs** (`--integronfinder_prediction`, off by default; needs an assembly; roadmap Phases
   32a/32b, issue #83). IntegronFinder 2.0.5 (nf-core `integronfinder`, default mode, one CPU, 24 h × attempt) runs
   on each assembly's contigs; results in `06_contig_taxonomy/integronfinder/<sample>/`, and the summary gains

@@ -117,6 +117,8 @@ process RESULTS_SUMMARY {
                 dest=${run_dir}/05_arg_prediction/read_level/args_oap/argnorm ;;
             *.deeparg.argnorm.tsv)
                 dest=${run_dir}/05_arg_prediction/contig_level/deeparg/\$(id_dir "\${name%.deeparg.argnorm.tsv}") ;;
+            *.isescan.tsv)
+                dest=${run_dir}/06_contig_taxonomy/isescan/\$(id_dir "\${name%.isescan.tsv}") ;;
             *_filtered_contigs.summary)
                 dest=${run_dir}/06_contig_taxonomy/integronfinder/\$(id_dir "\${name%_filtered_contigs.summary}") ;;
             *.amrfinderplus.argnorm.tsv)

@@ -436,7 +436,9 @@ allowed = {("arg_long", "card_plasmid_associated"), ("arg_long", "candidate_host
            ("arg_method_comparison", "detected_args_oap"), ("arg_method_comparison", "args_oap_read_hits"),
            ("samples_qc", "n_genes_args_oap"),
            # IntegronFinder's ARG count (tested on a copy of this fixture with integron columns below)
-           ("arg_contig_mobile", "arg_genes_in_integron")}
+           ("arg_contig_mobile", "arg_genes_in_integron"),
+           # ISEScan's ARG count (tested on a copy of this fixture with IS columns below)
+           ("arg_contig_mobile", "arg_genes_near_is")}
 assert unused <= allowed, sorted(unused - allowed)
 PYEOF
 
@@ -696,6 +698,75 @@ m = pd.read_csv("int_ng_out/tables/arg_contig_mobile.tsv", sep="\t")
 assert list(m.columns) == ["assembly", "batch", "arg_class", "arg_genes", "arg_genes_in_integron"], m.columns
 page = open("int_ng_out/report/contig_args.html").read()
 assert "geNomad places" not in page and "lie inside an integron" in page
+PYEOF
+
+# ISEScan (--isescan_prediction, roadmap Phase 32b, CT3): its tables give arg_contig_is_elements, and the contig
+# table's IS columns add arg_genes_near_is (within 5 kb) to arg_contig_mobile; nothing else changes. On sampleA, ACRA
+# is 120 bp from an IS3 element and TETM (k141_0) 8 kb from it; sampleB's ISEScan found nothing (an empty table)
+add_is() {
+    # add_is <results dir> <assemblies...>: IS columns in the contig table, and an ISEScan table per assembly (the
+    # first with two elements, the others empty)
+    py - "$@" <<'PYEOF'
+import os, sys
+import pandas as pd
+root, assemblies = sys.argv[1], sys.argv[2:]
+p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+for c in ("is_nearest_family", "is_nearest_type", "is_distance_bp"):
+    t[c] = ""
+t.loc[t["ARG_gene"] == "ACRA", ["is_nearest_family", "is_nearest_type", "is_distance_bp"]] = ["IS3", "complete", "120"]
+t.loc[(t["ARG_gene"] == "TETM") & (t["contig_name"] == "k141_0"),
+      ["is_nearest_family", "is_nearest_type", "is_distance_bp"]] = ["IS3", "complete", "8000"]
+t.to_csv(p, sep="\t", index=False)
+head = ("seqID\tfamily\tcluster\tisBegin\tisEnd\tisLen\tncopy4is\tstart1\tend1\tstart2\tend2\tscore\tirId\tirLen\t"
+        "nGaps\torfBegin\torfEnd\tstrand\torfLen\tE-value\tE-value4copy\ttype\tov\ttir\n")
+for k, a in enumerate(assemblies):
+    d = f"{root}/06_contig_taxonomy/isescan/{a}"
+    os.makedirs(d, exist_ok=True)
+    rows = ("k141_0\tIS3\tIS3_12\t520\t1200\t681\t2\t520\t540\t1180\t1200\t30\t18\t21\t0\t540\t1160\t-\t621\t2e-60\t2e-60\tc\t0\t-\n"
+            "k141_820\tIS256\tIS256_47\t2000\t2900\t901\t1\t0\t0\t0\t0\t0\t0\t0\t0\t2000\t2900\t+\t901\t8e-11\t8e-11\tp\t0\t-\n")
+    open(f"{d}/{a}.isescan.tsv", "w").write(head + rows if k == 0 else "")
+PYEOF
+}
+cp -r run1 run1_is
+add_is run1_is/results sampleA sampleB
+check "ISEScan: every column documented" \
+    documented is_out --results run1_is/results --batch-labels run1 --min-clean-pairs 10000
+check "ISEScan: arg_contig_is_elements and the near-IS column, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+ise = pd.read_csv("is_out/tables/arg_contig_is_elements.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {(r.assembly, r.family): (r.is_elements, r.complete, r.partial, r.contigs) for r in ise.itertuples()}
+assert got == {("sampleA", "IS3"): ("1", "1", "0", "1"), ("sampleA", "IS256"): ("1", "0", "1", "1")}, got
+old = pd.read_csv("docs_plain_out/tables/arg_contig_mobile.tsv", sep="\t")
+new = pd.read_csv("is_out/tables/arg_contig_mobile.tsv", sep="\t")
+assert list(new.columns) == list(old.columns) + ["arg_genes_near_is"], new.columns
+assert new[list(old.columns)].equals(old), "ISEScan changed another arg_contig_mobile column"
+near = dict(zip(new["arg_class"], new["arg_genes_near_is"]))
+assert near["multidrug"] == 1 and new["arg_genes_near_is"].sum() == 1, new  # 8 kb is not near
+differ = [t for t in sorted(os.listdir("docs_plain_out/tables"))
+          if not filecmp.cmp(f"docs_plain_out/tables/{t}", f"is_out/tables/{t}", shallow=False)]
+assert differ == ["arg_contig_mobile.tsv"], differ
+extra = sorted(set(os.listdir("is_out/tables")) - set(os.listdir("docs_plain_out/tables")))
+assert extra == ["arg_contig_is_elements.tsv"], extra
+row = next(l for l in open("is_out/README.md").read().splitlines() if l.startswith("| IS elements on the ARG-bearing contigs"))
+assert "| ran |" in row, row
+page = open("is_out/report/contig_args.html").read()
+assert "found 2 IS elements of 2 families on them, 1 complete" in page and " 1 lie within 5 kb of an IS element" in page
+assert "IS elements: ISEScan on the contigs that carry an ARG gene" in open("is_out/report/methods.html").read()
+PYEOF
+# a co-assembly batch with ISEScan merged with one without: the latter's near-IS counts are blank
+cp -r co1 co1_is
+add_is co1_is/results coassembly
+check "ISEScan: a batch without it merged with one with it" \
+    documented is_merge_out --results co1_is/results co2/results --batch-labels is plain --min-clean-pairs 10000
+check "ISEScan: the batch without it has blank near-IS counts" py - <<'PYEOF'
+import pandas as pd
+m = pd.read_csv("is_merge_out/tables/arg_contig_mobile.tsv", sep="\t", dtype=str, keep_default_na=False)
+plain, it = m[m["batch"] == "plain"], m[m["batch"] == "is"]
+assert not plain.empty and (plain["arg_genes_near_is"] == "").all(), plain
+assert set(it["arg_genes_near_is"]) == {"0", "1"}, it
+assert "ISEScan, in the results directories where it ran, searched" in open("is_merge_out/report/contig_args.html").read()
 PYEOF
 
 # Nonpareil (--nonpareil, roadmap Phase 17 N1), from tests/data/nonpareil (tests/bin/make_nonpareil_fixtures.sh):

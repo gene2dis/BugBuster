@@ -369,6 +369,23 @@ TABLE_DOCS = {
             ("arg_genes_in_integron", "IntegronFinder (--integronfinder_prediction): genes with at least half "
                                       "their length inside an integron (complete, In0 or CALIN); blank for a batch "
                                       "without IntegronFinder"),
+            ("arg_genes_near_is", "ISEScan (--isescan_prediction): genes within 5 kb of an IS element on the same "
+                                  "contig, overlapping ones included; blank for a batch without ISEScan"),
+        ],
+    },
+    "arg_contig_is_elements": {
+        "title": "IS elements on the ARG-bearing contigs (ISEScan)",
+        "description": "ISEScan (--isescan_prediction) on the contigs of each assembly that carry an ARG gene (a "
+                       "DeepARG hit or an AMRFinderPlus AMR row), not on the whole assembly: its IS elements per "
+                       "family. The elements with their coordinates are in 06_contig_taxonomy/isescan/; each ARG "
+                       "gene's nearest element is in the contig table (is_nearest_family, is_nearest_type, "
+                       "is_distance_bp).",
+        "columns": ASSEMBLY_KEY + [
+            ("family", "IS family (ISEScan's ISfinder families)"),
+            ("is_elements", "IS elements of the family on the ARG-bearing contigs"),
+            ("complete, partial", "of those, complete (both ends found, or a single copy with a strong hit) and "
+                                  "partial elements"),
+            ("contigs", "ARG-bearing contigs with an element of the family"),
         ],
     },
     "contig_integrons": {
@@ -657,6 +674,10 @@ TABLE_DOCS = {
             ("drug_classes", "CARD drug classes the ARO confers resistance to (argNorm), ';'-separated"),
             ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
             ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),
+            ("integron_id, integron_type", "the integron the gene lies in (--integronfinder_prediction), as in the "
+                                           "contig table; absent otherwise"),
+            ("is_nearest_family, is_distance_bp", "the nearest IS element on the contig and its distance in bp, 0 "
+                                                  "when they overlap (--isescan_prediction); absent otherwise"),
             ("bin", "the contig's MAG when the assembly was binned; absent otherwise"),
         ],
     },
@@ -996,6 +1017,16 @@ PITFALLS = [
 
 # Caveats of optional stages, listed only when the stage ran in some batch (stage key in summary_catalog.STAGES)
 STAGE_PITFALLS = {
+    "isescan": "ISEScan (arg_contig_is_elements, arg_contig_mobile arg_genes_near_is, the contig table's is_* columns) "
+               "runs on the contigs that carry an ARG gene only, so arg_contig_is_elements is no census of the "
+               "assembly's IS elements. Its E-value cutoffs depend on how much sequence it searches: elements near "
+               "the cutoff, and its complete / partial call (is_nearest_type), can change with the set of contigs, "
+               "which depends on the ARG tools that ran. Some DeepARG 'vanS' calls (best hit AY082011.1.gene2.p1) "
+               "lie inside IS200/IS605 elements and look like their transposases: they make up many of the genes "
+               "at distance 0.",
+    "integronfinder": "IntegronFinder's CALIN calls (contig_integrons integrons_calin) are attC clusters without an "
+                      "integrase; one of two weak attC sites is a candidate, not a confirmed integron remnant, and "
+                      "such calls can change from one assembly of the same reads to another.",
     "nonpareil": "Nonpareil coverage (samples_qc nonpareil_coverage, 0-1) is the share of the sample's community "
                  "its reads already cover: the chance that a new read would match sequence seen before, estimated "
                  "per sample from the redundancy of the k-mers of its R1 reads (R2 and singletons are not used). It "

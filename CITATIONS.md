@@ -123,6 +123,8 @@ run, by pipeline step. Tools and databases that rest on the same publication sha
   - Camargo, Antonio Pedro, Roux, Simon, Schulz, Frederik et al. Identification of mobile genetic elements with geNomad. *Nature Biotechnology* 42, 1303-1312 (2024). [doi:10.1038/s41587-023-01953-y](https://doi.org/10.1038/s41587-023-01953-y)
 - **IntegronFinder**
   - Néron, Bertrand, Littner, Eloi, Haudiquet, Matthieu et al. IntegronFinder 2.0: identification and analysis of integrons across bacteria, with a focus on antibiotic resistance in Klebsiella. *Microorganisms* 10, 700 (2022). [doi:10.3390/microorganisms10040700](https://doi.org/10.3390/microorganisms10040700)
+- **ISEScan**
+  - Xie, Zhiqun & Tang, Haixu. ISEScan: automated identification of insertion sequence elements in prokaryotic genomes. *Bioinformatics* 33, 3340-3347 (2017). [doi:10.1093/bioinformatics/btx433](https://doi.org/10.1093/bioinformatics/btx433)
 - **CheckV**, **CheckV (database)**
   - Nayfach, Stephen, Camargo, Antonio Pedro, Schulz, Frederik et al. CheckV assesses the quality and completeness of metagenome-assembled viral genomes. *Nature Biotechnology* 39, 578-585 (2021). [doi:10.1038/s41587-020-00774-7](https://doi.org/10.1038/s41587-020-00774-7)
 - **HMMER**

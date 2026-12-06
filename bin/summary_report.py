@@ -610,7 +610,8 @@ def build(ctx, assets):
                      "comparable with mag_abundance's depths.", html_rows=1000)
         secs.append(mg)
 
-    if any(k in t for k in ("arg_contig_long", "arg_contig_mobile", "arg_contig_amrfinderplus", "contig_integrons")):
+    if any(k in t for k in ("arg_contig_long", "arg_contig_mobile", "arg_contig_amrfinderplus", "contig_integrons",
+                            "arg_contig_is_elements")):
         ca = Section("contig_args", nums, records)
         cl = t["arg_contig_long"][0] if "arg_contig_long" in t else None
         ca.facts = {"n_genes": len(cl) if cl is not None else 0,
@@ -632,6 +633,11 @@ def build(ctx, assets):
                                  "mobile_partial": ctx.get("partial", {}).get("genomad", False),
                                  "on_plasmid": num("arg_genes_on_plasmid"), "on_virus": num("arg_genes_on_virus"),
                                  "in_provirus": num("arg_genes_in_provirus")})
+            if "arg_genes_near_is" in mob.columns:
+                nm = pd.to_numeric(mob["arg_genes_near_is"], errors="coerce").notna()
+                ca.facts.update({"is_arg_genes": int(mob.loc[nm, "arg_genes"].sum()),
+                                 "near_is": num("arg_genes_near_is"),
+                                 "is_partial": ctx.get("partial", {}).get("isescan", False)})
             if "arg_genes_in_integron" in mob.columns:
                 im = pd.to_numeric(mob["arg_genes_in_integron"], errors="coerce").notna()
                 ca.facts.update({"integron_arg_genes": int(mob.loc[im, "arg_genes"].sum()),
@@ -665,6 +671,14 @@ def build(ctx, assets):
                              "integron_assemblies": int(len(ig)),
                              "integron_partial": ctx.get("partial", {}).get("integronfinder", False)})
             ca.table("integrons", ig, "contig_integrons", "Integrons per assembly (IntegronFinder).")
+        if "arg_contig_is_elements" in t:
+            # ISEScan on the ARG-bearing contigs (roadmap Phase 32b, CT3)
+            ise = t["arg_contig_is_elements"][0]
+            ca.facts.update({"is_elements": int(ise["is_elements"].sum()), "is_families": int(ise["family"].nunique()),
+                             "is_complete": int(ise["complete"].sum()),
+                             "is_partial": ctx.get("partial", {}).get("isescan", False)})
+            ca.table("is_elements", ise, "arg_contig_is_elements", "IS elements on the ARG-bearing contigs per "
+                     "family (ISEScan).")
         if "arg_contig_amrfinderplus" in t:
             # AMRFinderPlus on the contigs (roadmap Phase 32b, CT1)
             am = t["arg_contig_amrfinderplus"][0]

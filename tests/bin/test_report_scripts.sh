@@ -960,6 +960,53 @@ NEXT_WORKDIR="${ACIN_WORK}"
 expect_err "arg_contig_level_report: integrons without a GFF fail" \
     "ERROR: IntegronFinder tables for sampleI but no Pyrodigal GFF (sampleI.gff.gz)" arg_contig_level_report.py
 
+# arg_contig_level_report.py with ISEScan (roadmap Phase 32b, CT3): a
+# synthetic ISEScan 1.7.3 table (real column layout) for the base fixtures:
+# on k141_0 a complete IS3 element at 500-1200 (103 bp from ACRA's gene
+# k141_0_1, 1-397) and a partial IS256 at 2000-2900; no element on the other
+# contigs. A zero-byte table (ISEScan found nothing) still gives the columns.
+#
+echo "--- arg_contig_level_report.py (ISEScan) ---"
+ACS_WORK="${WORK}/arg_contig_level_report_isescan"
+mkdir -p "${ACS_WORK}"
+cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_classifications.tsv" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG" "${ACS_WORK}/"
+printf "##gff-version  3\nk141_0\tpyrodigal_v3.7.1\tCDS\t1\t397\t50.0\t+\t0\tID=k141_0_1;partial=10;\n" | gzip > "${ACS_WORK}/test_sample2.gff.gz"
+{
+    printf "seqID\tfamily\tcluster\tisBegin\tisEnd\tisLen\tncopy4is\tstart1\tend1\tstart2\tend2\tscore\tirId\tirLen\tnGaps\torfBegin\torfEnd\tstrand\torfLen\tE-value\tE-value4copy\ttype\tov\ttir\n"
+    printf "k141_0\tIS256\tIS256_47\t2000\t2900\t901\t1\t0\t0\t0\t0\t0\t0\t0\t0\t2000\t2900\t+\t901\t8.4e-11\t8.4e-11\tp\t0\t-\n"
+    printf "k141_0\tIS3\tIS3_12\t500\t1200\t701\t2\t500\t520\t1180\t1200\t30\t18\t21\t0\t540\t1160\t-\t621\t2e-60\t2e-60\tc\t0\tTGTAAGGCTTAC:GTAAGCCTTACA\n"
+} > "${ACS_WORK}/test_sample2.isescan.tsv"
+NEXT_WORKDIR="${ACS_WORK}"
+expect_pass "arg_contig_level_report: with an ISEScan table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: IS columns after the ARG columns" "Contig_tax_and_arg_prediction.tsv" \
+    "	alignment_evalue	counts	is_nearest_family	is_nearest_type	is_distance_bp$"
+check_grep "arg_contig_level_report: the nearest IS element and its distance" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	.*	IS3	complete	103$"
+check_grep "arg_contig_level_report: a contig without IS elements has empty IS columns" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_456		.*			$"
+# an overlapping element is at distance 0
+ACSO_WORK="${WORK}/arg_contig_level_report_isescan_overlap"
+mkdir -p "${ACSO_WORK}"
+cp "${ACS_WORK}"/test_sample2_* "${ACS_WORK}/test_sample2.gff.gz" "${ACSO_WORK}/"
+rm -f "${ACSO_WORK}/Contig_tax_and_arg_prediction.tsv"
+sed 's/\t500\t1200\t701\t/\t300\t1200\t901\t/' "${ACS_WORK}/test_sample2.isescan.tsv" > "${ACSO_WORK}/test_sample2.isescan.tsv"
+NEXT_WORKDIR="${ACSO_WORK}"
+expect_pass "arg_contig_level_report: an IS element overlapping an ARG gene" arg_contig_level_report.py
+check_grep "arg_contig_level_report: an overlapping IS element is at distance 0" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	.*	IS3	complete	0$"
+# a zero-byte table (ISEScan found no element) gives the columns, empty
+ACSE_WORK="${WORK}/arg_contig_level_report_isescan_empty"
+mkdir -p "${ACSE_WORK}"
+cp "${ACS_WORK}"/test_sample2_* "${ACSE_WORK}/"
+rm -f "${ACSE_WORK}/Contig_tax_and_arg_prediction.tsv"
+: > "${ACSE_WORK}/test_sample2.isescan.tsv"
+NEXT_WORKDIR="${ACSE_WORK}"
+expect_pass "arg_contig_level_report: empty ISEScan table (none found)" arg_contig_level_report.py
+check_grep "arg_contig_level_report: empty ISEScan table gives empty IS columns" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	.*			$"
+
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

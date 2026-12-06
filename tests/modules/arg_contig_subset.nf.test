@@ -1,0 +1,72 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    ARG_CONTIG_SUBSET Module Test (roadmap Phase 32b, CT3)
+
+    The contigs carrying an ARG gene, the ISEScan input: on the three contigs
+    of tests/data/contigs/mixed_length_contigs.fa, a DeepARG hit on
+    contig_long1 (gene contig_long1_1), an AMRFinderPlus allele called from
+    the sequence of contig_short (Protein id NA: its Contig id names the
+    contig) and a STRESS row on contig_long2, which is not an ARG
+    (tests/data/arg_contig_subset/).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test ARG_CONTIG_SUBSET Process"
+    script "../../modules/local/arg_contig_subset/main.nf"
+    process "ARG_CONTIG_SUBSET"
+
+    test("DeepARG and AMRFinderPlus: the contigs with an ARG gene, STRESS rows left out") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
+                    [ file("${projectDir}/tests/data/arg_contig_subset/sampleA_contigs_deep_arg.out.mapping.ARG", checkIfExists: true),
+                      file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true) ] ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.contigs[0][1]).name == 'sampleA_arg_contigs.fa'
+            assert path(process.out.contigs[0][1]).readLines().findAll { l -> l.startsWith('>') } == ['>contig_long1', '>contig_short']
+            assert path(process.out.versions[0]).text.contains('python:')
+        }
+    }
+
+    test("DeepARG alone") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
+                    file("${projectDir}/tests/data/arg_contig_subset/sampleA_contigs_deep_arg.out.mapping.ARG", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.contigs[0][1]).readLines().findAll { l -> l.startsWith('>') } == ['>contig_long1']
+        }
+    }
+
+    test("stub writes the output name") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'coassembly' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
+                    file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.contigs[0][1]).name == 'coassembly_arg_contigs.fa'
+        }
+    }
+}

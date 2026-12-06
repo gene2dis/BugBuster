@@ -80,6 +80,7 @@ def printHelp() {
       --checkv_prediction           CheckV quality of geNomad's viruses and proviruses; needs --genomad_prediction (default: ${params.checkv_prediction})
       --amrfinderplus_prediction    AMRFinderPlus (combined mode, --plus) on the contigs and their genes (default: ${params.amrfinderplus_prediction})
       --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
+      --isescan_prediction          IS elements on the ARG-bearing contigs with ISEScan; needs an ARG tool on the contigs (default: ${params.isescan_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
       --microbecensus               Estimate average genome size for CPGE normalization (contig/read functional branches; default: ${params.microbecensus})
       --functional_cazy             Run run_dbcan CAZy annotation on predicted proteins (functional branch; default: ${params.functional_cazy})
@@ -171,6 +172,8 @@ include { ARGNORM as ARGNORM_DEEPARG } from './modules/local/argnorm/main'
 include { ARGNORM as ARGNORM_AMRFINDERPLUS } from './modules/local/argnorm/main'
 include { AMRFINDERPLUS_RUN as NFCORE_AMRFINDERPLUS_RUN } from './modules/nf-core/amrfinderplus/run/main'
 include { INTEGRONFINDER as NFCORE_INTEGRONFINDER } from './modules/nf-core/integronfinder/main'
+include { ISESCAN as NFCORE_ISESCAN } from './modules/nf-core/isescan/main'
+include { ARG_CONTIG_SUBSET        } from './modules/local/arg_contig_subset/main'
 
 	// RGI AMR PREDICTION
 include { RGI_BWT          } from './modules/local/rgi_bwt/main'
@@ -317,6 +320,13 @@ workflow {
     }
     if (flagOn(params.integronfinder_prediction) && params.assembly_mode == 'none') {
         error("--integronfinder_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
+    }
+    if (flagOn(params.isescan_prediction) && params.assembly_mode == 'none') {
+        error("--isescan_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
+    }
+    if (flagOn(params.isescan_prediction)
+            && !(flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering) || flagOn(params.amrfinderplus_prediction))) {
+        error("--isescan_prediction runs ISEScan on the contigs that carry an ARG gene, so it needs an ARG tool on the contigs: --contig_tax_and_arg or --arg_bin_clustering (DeepARG), or --amrfinderplus_prediction")
     }
     if (flagOn(params.contig_level_functional) && params.assembly_mode == 'none') {
         error("--contig_level_functional requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
@@ -532,6 +542,7 @@ workflow {
     log.info "  geNomad (mobile)     : ${params.genomad_prediction}"
     log.info "  CheckV (viruses)     : ${params.checkv_prediction}"
     log.info "  IntegronFinder       : ${params.integronfinder_prediction}"
+    log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
     log.info "  AMRFinderPlus contigs: ${params.amrfinderplus_prediction}${flagOn(params.amrfinderplus_prediction) ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})" : ''}"
     log.info "  Contig functional    : ${params.contig_level_functional}"
     log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
@@ -1082,6 +1093,36 @@ workflow {
     }
 
     //
+    // MODULE: ISEScan on the contigs that carry an ARG gene (roadmap Phase
+    // 32b, CT3): on whole assemblies it costs about 26 h per Gbp at 8 CPUs
+    // (Phase 32a), and the reports use only the distance from an ARG gene to
+    // an IS element on the same contig. ARG_CONTIG_SUBSET takes the contigs
+    // with a DeepARG hit or an AMRFinderPlus AMR row; an assembly without any
+    // is skipped. Versions come on the topic channel
+    //
+    ch_contig_is = channel.empty()   // ISEScan .tsv tables, for the contig report
+    def run_contig_isescan = flagOn(params.isescan_prediction) && params.assembly_mode != "none"
+    if ( run_contig_isescan ) {
+        ch_arg_tables = ch_contig_deeparg
+            .map { meta, files -> [meta, [files].flatten().find { f -> f.name.endsWith('.out.mapping.ARG') }] }
+            .mix(ch_contig_amrfinderplus)
+            .groupTuple()
+        ARG_CONTIG_SUBSET(ch_contigs_meta.join(ch_arg_tables))
+        ch_versions = ch_versions.mix(ARG_CONTIG_SUBSET.out.versions.first())
+        NFCORE_ISESCAN(
+            ARG_CONTIG_SUBSET.out.contigs.filter { meta, contigs ->
+                def has_contigs = hasFastaRecord(contigs)
+                if ( !has_contigs ) {
+                    log.info "No ARG-bearing contig in ${meta.id}: ISEScan skipped"
+                }
+                has_contigs
+            }
+        )
+        ch_contig_is = NFCORE_ISESCAN.out.tsv.map { _meta, table -> table }
+        ch_summary_reports = ch_summary_reports.mix(ch_contig_is)
+    }
+
+    //
     // MODULE: geNomad plasmid / virus / provirus classification of the
     // contigs (Phase 9b, L6 d; nf-core genomad/endtoend, 1.13.0 image set in
     // config/modules.config). Its summaries are published; with
@@ -1172,14 +1213,16 @@ workflow {
                     METABULI_CLASSIFY.out.classifications.map { _meta, calls -> calls },
                     ch_contig_bins.map { _meta, labels -> labels },
                     ch_gtdbtk_reports,
-                    // geNomad's tables, AMRFinderPlus' AMR rows and
-                    // IntegronFinder's integrons, and the Pyrodigal GFF for the
-                    // ARG genes' coordinates (proviruses, integrons;
+                    // geNomad's tables, AMRFinderPlus' AMR rows,
+                    // IntegronFinder's integrons and ISEScan's IS elements, and
+                    // the Pyrodigal GFF for the ARG genes' coordinates
+                    // (proviruses, integrons, IS distances;
                     // AMRFinderPlus rows called from the contig sequence)
                     ch_genomad_tables,
                     ch_contig_amrfinderplus.map { _meta, table -> table },
                     ch_contig_integrons,
-                    flagOn(params.genomad_prediction) || run_contig_amrfinderplus || run_contig_integronfinder
+                    ch_contig_is,
+                    flagOn(params.genomad_prediction) || run_contig_amrfinderplus || run_contig_integronfinder || run_contig_isescan
                         ? ch_contig_genes_gff.map { _meta, gff -> gff }
                         : channel.empty()
                 )

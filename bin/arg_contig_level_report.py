@@ -20,7 +20,10 @@ Pyrodigal genes and add the amrfinderplus_* columns: a gene both tools call is
 one row, a gene only AMRFinderPlus calls adds a row with the DeepARG columns
 empty. With IntegronFinder (--integronfinder_prediction), each ARG gene with at
 least half its length inside an integron (the span of the integron's elements)
-gets the integron's id and type (complete, In0 or CALIN).
+gets the integron's id and type (complete, In0 or CALIN). With ISEScan
+(--isescan_prediction, on the ARG-bearing contigs), each ARG gene on a contig
+with an IS element gets the nearest element's family and type (complete or
+partial) and its distance in bp (0 when they overlap).
 Python migration of Contig_arg_unify.R
 """
 
@@ -184,6 +187,37 @@ def integron_tables():
             by_contig.setdefault(contig, []).append((integron, kind, a, b))
         out[sample] = by_contig
     return out
+
+
+# ISEScan (NFCORE_ISESCAN, ext.prefix <sample>.isescan); a zero-byte table is
+# ISEScan having found no element on the sample's ARG-bearing contigs
+IS_SUFFIX = '.isescan.tsv'
+IS_COLS = ['is_nearest_family', 'is_nearest_type', 'is_distance_bp']
+IS_TYPES = {'c': 'complete', 'p': 'partial'}
+
+
+def is_tables():
+    """{sample: {contig: [(family, type, start, end)]}} from ISEScan's tables."""
+    out = {}
+    for path in sorted(glob.glob(f'*{IS_SUFFIX}')):
+        df = read_tsv(path)
+        by_contig = {}
+        if not df.empty:
+            missing = {'seqID', 'family', 'isBegin', 'isEnd', 'type'} - set(df.columns)
+            if missing:
+                sys.exit(f"ERROR: {path} is not an ISEScan table (no {', '.join(sorted(missing))})")
+            for r in df.itertuples(index=False):
+                a, b = sorted((int(r.isBegin), int(r.isEnd)))
+                by_contig.setdefault(r.seqID, []).append((r.family, IS_TYPES.get(r.type, r.type), a, b))
+        out[path[:-len(IS_SUFFIX)]] = by_contig
+    return out
+
+
+def gap(gs, ge, a, b):
+    """bp between a gene (gs-ge) and an element (a-b) on the same contig; 0 when they overlap."""
+    if min(ge, b) >= max(gs, a):
+        return 0
+    return a - ge if a > ge else gs - b
 
 
 def gene_spans(all_data, rows, coords, amrfinderplus_cols):
@@ -498,6 +532,30 @@ def main():
                     all_data.at[i, 'integron_type'] = ';'.join(h[1] for h in hits)
         integron_cols = INTEGRON_COLS
 
+    # ISEScan: the nearest IS element on the same contig of each ARG gene (0
+    # when they overlap; the first in contig order on a tie)
+    is_elements = is_tables()
+    is_cols = []
+    if is_elements:
+        for c in IS_COLS:
+            all_data[c] = ''
+        is_arg = all_data['ARG_gene'].notna()
+        if amrfinderplus_cols:
+            is_arg |= all_data['amrfinderplus_symbol'].notna()
+        for sample, by_contig in is_elements.items():
+            rows = all_data.index[(all_data['Sample'] == sample) & is_arg & all_data['contig_name'].isin(list(by_contig))]
+            if not len(rows):
+                continue
+            spans = gene_spans(all_data, rows, gene_coordinates(sample, 'ISEScan tables'), amrfinderplus_cols)
+            for i, (gs, ge) in spans.items():
+                elements = sorted(by_contig[all_data.at[i, 'contig_name']], key=lambda e: e[2])
+                dists = [gap(gs, ge, a, b) for _f, _k, a, b in elements]
+                best = min(range(len(elements)), key=lambda n: (dists[n], n))
+                all_data.at[i, 'is_nearest_family'] = elements[best][0]
+                all_data.at[i, 'is_nearest_type'] = elements[best][1]
+                all_data.at[i, 'is_distance_bp'] = str(dists[best])
+        is_cols = IS_COLS
+
     # Reorder columns
     all_data = all_data[[
         'Sample', 'contig_name', 'gene_id', 'contig_length', 'GC', 'coverage'
@@ -506,7 +564,7 @@ def main():
     ] + bin_cols + genomad_cols + checkv_cols + [
         'ARG_gene', 'predicted_ARG_class', 'best_hit', 'probability',
         'identity', 'alignment_evalue', 'counts'
-    ] + amrfinderplus_cols + integron_cols]
+    ] + amrfinderplus_cols + integron_cols + is_cols]
 
     # Write output (tab-separated, as the file name says)
     all_data.to_csv('Contig_tax_and_arg_prediction.tsv', sep='\t', index=False)
