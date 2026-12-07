@@ -30,7 +30,9 @@ nextflow_process {
                     [ id:'test' ],
                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
                     '',
-                    false
+                    false,
+                    [],
+                    []
                 ]
                 input[1] = AMRFINDERPLUS_UPDATE.out.db
                 """
@@ -58,7 +60,9 @@ nextflow_process {
                     [ id:'test' ],
                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
                     'Haemophilus_influenzae',
-                    false
+                    false,
+                    [],
+                    []
                 ]
                 input[1] = AMRFINDERPLUS_UPDATE.out.db
                 """
@@ -85,7 +89,9 @@ nextflow_process {
                     [ id:'test' ],
                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/bacteroides_fragilis/genome/region_2500000-3000000.faa.gz', checkIfExists: true),
                     '',
-                    true
+                    true,
+                    [],
+                    []
                 ]
                 input[1] = AMRFINDERPLUS_UPDATE.out.db
                 """
@@ -114,7 +120,9 @@ nextflow_process {
                     [ id:'test' ],
                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
                     '',
-                    false
+                    false,
+                    [],
+                    []
                 ]
                 input[1] = AMRFINDERPLUS_UPDATE.out.db
                 """
@@ -140,7 +148,9 @@ nextflow_process {
                     [ id:'test' ],
                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
                     'Haemophilus_influenzae',
-                    false
+                    false,
+                    [],
+                    []
                 ]
                 input[1] = AMRFINDERPLUS_UPDATE.out.db
                 """

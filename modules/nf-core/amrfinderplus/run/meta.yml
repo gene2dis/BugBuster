@@ -36,9 +36,28 @@ input:
         description: |
           Whether the FASTA contains protein sequences (true, passed with `-p`)
           or nucleotide sequences (false, passed with `-n`)
+    - proteins:
+        type: file
+        description: |
+          BugBuster patch: the proteins called from the nucleotide FASTA
+          (gzipped or not), for combined mode (-n FASTA -p proteins -g GFF);
+          [] for the upstream -n / -p behaviour
+        pattern: "*.{faa,faa.gz,fasta,fasta.gz}"
+        ontologies:
+          - edam: "http://edamontology.org/format_1929" # FASTA
+    - gff:
+        type: file
+        description: |
+          BugBuster patch: the GFF of those proteins (gzipped or not), for
+          combined mode; [] with proteins []
+        pattern: "*.{gff,gff.gz}"
+        ontologies:
+          - edam: "http://edamontology.org/format_2305" # GFF
   - db:
       type: file
-      description: A compressed tarball of the AMRFinderPlus database to query
+      description: |
+        A compressed tarball of the AMRFinderPlus database to query, or (BugBuster)
+        an indexed database folder; staged under db_in/
       pattern: "*.tar.gz"
       ontologies:
         - edam: "http://edamontology.org/format_3981" # TAR format

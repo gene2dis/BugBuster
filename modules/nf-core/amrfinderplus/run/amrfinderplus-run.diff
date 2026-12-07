@@ -44,8 +44,99 @@ Changes in 'amrfinderplus/run/main.nf':
          --database amrfinderdb \\
 
 'modules/nf-core/amrfinderplus/run/environment.yml' is unchanged
-'modules/nf-core/amrfinderplus/run/meta.yml' is unchanged
-'modules/nf-core/amrfinderplus/run/tests/main.nf.test' is unchanged
+Changes in 'amrfinderplus/run/meta.yml':
+--- modules/nf-core/amrfinderplus/run/meta.yml
++++ modules/nf-core/amrfinderplus/run/meta.yml
+@@ -36,9 +36,28 @@
+         description: |
+           Whether the FASTA contains protein sequences (true, passed with `-p`)
+           or nucleotide sequences (false, passed with `-n`)
++    - proteins:
++        type: file
++        description: |
++          BugBuster patch: the proteins called from the nucleotide FASTA
++          (gzipped or not), for combined mode (-n FASTA -p proteins -g GFF);
++          [] for the upstream -n / -p behaviour
++        pattern: "*.{faa,faa.gz,fasta,fasta.gz}"
++        ontologies:
++          - edam: "http://edamontology.org/format_1929" # FASTA
++    - gff:
++        type: file
++        description: |
++          BugBuster patch: the GFF of those proteins (gzipped or not), for
++          combined mode; [] with proteins []
++        pattern: "*.{gff,gff.gz}"
++        ontologies:
++          - edam: "http://edamontology.org/format_2305" # GFF
+   - db:
+       type: file
+-      description: A compressed tarball of the AMRFinderPlus database to query
++      description: |
++        A compressed tarball of the AMRFinderPlus database to query, or (BugBuster)
++        an indexed database folder; staged under db_in/
+       pattern: "*.tar.gz"
+       ontologies:
+         - edam: "http://edamontology.org/format_3981" # TAR format
+
+Changes in 'amrfinderplus/run/tests/main.nf.test':
+--- modules/nf-core/amrfinderplus/run/tests/main.nf.test
++++ modules/nf-core/amrfinderplus/run/tests/main.nf.test
+@@ -30,7 +30,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     '',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -58,7 +60,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     'Haemophilus_influenzae',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -85,7 +89,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/bacteroides_fragilis/genome/region_2500000-3000000.faa.gz', checkIfExists: true),
+                     '',
+-                    true
++                    true,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -114,7 +120,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     '',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -140,7 +148,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     'Haemophilus_influenzae',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+
 'modules/nf-core/amrfinderplus/run/tests/main.nf.test.snap' is unchanged
 'modules/nf-core/amrfinderplus/run/.conda-lock/linux_arm64-bd-60903f6584a51c19_1.txt' is unchanged
 'modules/nf-core/amrfinderplus/run/.conda-lock/linux_amd64-bd-01f7d2a8fad0d3aa_1.txt' is unchanged
