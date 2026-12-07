@@ -434,7 +434,11 @@ allowed = {("arg_long", "card_plasmid_associated"), ("arg_long", "candidate_host
            ("samples_qc", "nonpareil_depth_95pct"),
            # ARGs-OAP through argNorm's CARD mapping (tested on tests/data/summary/argnorm below)
            ("arg_method_comparison", "detected_args_oap"), ("arg_method_comparison", "args_oap_read_hits"),
-           ("samples_qc", "n_genes_args_oap")}
+           ("samples_qc", "n_genes_args_oap"),
+           # IntegronFinder's ARG count (tested on a copy of this fixture with integron columns below)
+           ("arg_contig_mobile", "arg_genes_in_integron"),
+           # ISEScan's ARG count (tested on a copy of this fixture with IS columns below)
+           ("arg_contig_mobile", "arg_genes_near_is")}
 assert unused <= allowed, sorted(unused - allowed)
 PYEOF
 
@@ -512,6 +516,279 @@ t[t["ARG_gene"] == ""].to_csv(sys.argv[1], sep="\t", index=False)
 PYEOF
 check "CheckV: a CheckV batch without ARGs merged with one without CheckV" \
     documented cv_noarg_out --results co1_cv_noarg/results co2/results --batch-labels cv plain --min-clean-pairs 10000
+
+# AMRFinderPlus on the contigs (--amrfinderplus_prediction, roadmap Phase 32b, CT1): the contig table's gene_id and
+# amrfinderplus_* columns and the argNorm table give arg_contig_amrfinderplus and arg_contig_method_overlap; every
+# other table is unchanged. ACRA's gene k141_0_1 is also an AMRFinderPlus allele (blaTEM-1, ALLELEX); k141_820_2 is
+# called by AMRFinderPlus only (tet(W)); the argNorm table also holds a STRESS row, which is left out
+add_amrfinderplus() {
+    # add_amrfinderplus <results dir> [assembly]: gene_id and AMRFinderPlus columns in the contig table, and the
+    # assembly's argNorm table (assembly sampleA by default)
+    py - "$1" "${2:-sampleA}" <<'PYEOF'
+import os, sys
+import pandas as pd
+root, assembly = sys.argv[1], sys.argv[2]
+p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+genes = {"ACRA": "k141_0_1", "TETM": "k141_0_2", "MEFA": "k141_820_1", "BCRA": "k141_231_1"}
+t.insert(2, "gene_id", t["ARG_gene"].map(genes).fillna(""))
+cols = ["amrfinderplus_symbol", "amrfinderplus_name", "amrfinderplus_class", "amrfinderplus_subclass",
+        "amrfinderplus_method", "amrfinderplus_identity", "amrfinderplus_coverage", "amrfinderplus_accession",
+        "amrfinderplus_start", "amrfinderplus_stop"]
+for c in cols:
+    t[c] = ""
+tem = ["blaTEM-1", "class A beta-lactamase TEM-1", "BETA-LACTAM", "BETA-LACTAM", "ALLELEX", "100.00", "100.00",
+       "WP_000027057.1", "1", "397"]
+t.loc[t["ARG_gene"] == "ACRA", cols] = tem
+new = t[t["contig_name"] == "k141_820"].iloc[[0]].copy()
+for c in t.columns[t.columns.get_loc("ARG_gene"):t.columns.get_loc("counts") + 1]:
+    new[c] = ""
+new["gene_id"] = "k141_820_2"
+new[cols] = ["tet(W)", "tetracycline resistance ribosomal protection protein Tet(W)", "TETRACYCLINE", "TETRACYCLINE",
+             "BLASTP", "98.50", "100.00", "WP_000691735.1", "400", "900"]
+pd.concat([t, new], ignore_index=True).to_csv(p, sep="\t", index=False)
+d = f"{root}/05_arg_prediction/contig_level/amrfinderplus/{assembly}"
+os.makedirs(d, exist_ok=True)
+head = ["Protein id", "Contig id", "Start", "Stop", "Strand", "Element symbol", "Element name", "Scope", "Type",
+        "Subtype", "Class", "Subclass", "Method", "Target length", "Reference sequence length",
+        "% Coverage of reference", "% Identity to reference", "Alignment length", "Closest reference accession",
+        "Closest reference name", "HMM accession", "HMM description", "ARO", "ARO_name", "Cut_Off",
+        "confers_resistance_to", "confers_resistance_to_names", "resistance_to_drug_classes",
+        "resistance_to_drug_classes_names"]
+rows = [["NA", "k141_0", "1", "397", "+", "blaTEM-1", "class A beta-lactamase TEM-1", "core", "AMR", "AMR",
+         "BETA-LACTAM", "BETA-LACTAM", "ALLELEX", "286", "286", "100.00", "100.00", "286", "WP_000027057.1", "TEM-1",
+         "NA", "NA", "ARO:3000873", "TEM-1", "Strict", "ARO:0000054", "ampicillin", "ARO:0000044", "penam"],
+        ["k141_820_2", "k141_820", "400", "900", "+", "tet(W)", "tetracycline resistance ribosomal protection protein Tet(W)",
+         "core", "AMR", "AMR", "TETRACYCLINE", "TETRACYCLINE", "BLASTP", "639", "639", "100.00", "98.50", "639",
+         "WP_000691735.1", "Tet(W)", "NA", "NA", "ARO:3000194", "tet(W)", "Strict", "ARO:0000051", "tetracycline",
+         "ARO:3000050", "tetracycline antibiotic"],
+        ["k141_231_1", "k141_231", "10", "300", "+", "merR", "mercury resistance regulator MerR", "plus", "STRESS",
+         "METAL", "MERCURY", "MERCURY", "BLASTP", "96", "144", "66.00", "80.00", "96", "WP_000000004.1", "MerR",
+         "NA", "NA", "", "", "", "", "", "", ""]]
+with open(f"{d}/{assembly}.amrfinderplus.argnorm.tsv", "w") as fh:
+    fh.write("# argNorm version: 1.1.0\n" + "\t".join(head) + "\n" + "".join("\t".join(r) + "\n" for r in rows))
+PYEOF
+}
+cp -r run1 run1_amr
+add_amrfinderplus run1_amr/results
+check "AMRFinderPlus: the same tree without it, with the CARD metadata" \
+    documented amr_plain_out --results run1/results --batch-labels run1 --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "AMRFinderPlus: every column documented" \
+    documented amr_out --results run1_amr/results --batch-labels run1 --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "AMRFinderPlus: its two tables, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+a = pd.read_csv("amr_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(a["element_symbol"]) == ["blaTEM-1", "tet(W)"], a
+tem, tet = a.iloc[0], a.iloc[1]
+assert (tem["gene_id"], tem["method"], tem["aro_id"], tem["found_by_deeparg"]) == ("k141_0_1", "ALLELEX", "ARO:3000873", "True"), tem
+assert tem["gene"] != "" and tem["tier"] not in ("", "NA_no_aro_mapping"), tem
+assert (tet["gene_id"], tet["aro_id"], tet["found_by_deeparg"]) == ("k141_820_2", "ARO:3000194", "False"), tet
+assert "merR" not in set(a["element_symbol"])
+o = pd.read_csv("amr_out/tables/arg_contig_method_overlap.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {(r.found_by, r.deeparg_class, r.amrfinderplus_class): int(r.arg_genes) for r in o.itertuples()}
+assert got == {("both", "multidrug", "BETA-LACTAM"): 1, ("amrfinderplus_only", "", "TETRACYCLINE"): 1,
+               ("deeparg_only", "tetracycline", ""): 2, ("deeparg_only", "bacitracin", ""): 1}, got
+differ = [t for t in sorted(os.listdir("amr_plain_out/tables"))
+          if not filecmp.cmp(f"amr_plain_out/tables/{t}", f"amr_out/tables/{t}", shallow=False)]
+assert differ == [], differ
+extra = sorted(set(os.listdir("amr_out/tables")) - set(os.listdir("amr_plain_out/tables")))
+assert extra == ["arg_contig_amrfinderplus.tsv", "arg_contig_method_overlap.tsv"], extra
+md = open("amr_out/README.md").read()
+row = next(l for l in md.splitlines() if l.startswith("| Contig ARGs with AMRFinderPlus"))
+assert "| ran |" in row, row
+assert "Contig ARGs, second tool: AMRFinderPlus in combined mode" in open("amr_out/report/methods.html").read()
+assert "called 2 ARG genes on the contigs of 1 assembly, 1 of them named to the allele" in open("amr_out/report/contig_args.html").read()
+PYEOF
+# AMRFinderPlus without --contig_tax_and_arg: its argNorm table is there but the contig table has no amrfinderplus
+# columns, so the argNorm rows are not read (no CARD warning naming ARGs-OAP / DeepARG, which did not run)
+cp -r run1 run1_amr_only
+mkdir -p run1_amr_only/results/05_arg_prediction/contig_level/amrfinderplus/sampleA
+cp run1_amr/results/05_arg_prediction/contig_level/amrfinderplus/sampleA/sampleA.amrfinderplus.argnorm.tsv \
+    run1_amr_only/results/05_arg_prediction/contig_level/amrfinderplus/sampleA/
+check "AMRFinderPlus without the contig table: summary" \
+    py "${SUMMARY}" --results run1_amr_only/results --outdir amr_only_out --min-clean-pairs 10000 --no-excel \
+    2> amr_only.err
+check "AMRFinderPlus without the contig table: its argNorm rows are not read" bash -c \
+    "! grep -qF 'no --kmarvel-db (CARD metadata)' amr_only.err && [ ! -e amr_only_out/tables/arg_contig_amrfinderplus.tsv ]"
+# the contig table's AMRFinderPlus columns without the argNorm table (a copied results tree): every tier is an NA code
+cp -r run1_amr run1_amr_noan
+rm run1_amr_noan/results/05_arg_prediction/contig_level/amrfinderplus/sampleA/sampleA.amrfinderplus.argnorm.tsv
+check "AMRFinderPlus without its argNorm table: summary" \
+    py "${SUMMARY}" --results run1_amr_noan/results --outdir amr_noan_out --min-clean-pairs 10000 --no-excel
+check "AMRFinderPlus without its argNorm table: tier NA_no_aro_mapping, no ARO" py - <<'PYEOF'
+import pandas as pd
+a = pd.read_csv("amr_noan_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert len(a) == 2 and set(a["tier"]) == {"NA_no_aro_mapping"} and set(a["aro_id"]) == {""}, a
+PYEOF
+# a co-assembly batch with AMRFinderPlus merged with one without: the tables hold the AMRFinderPlus batch only, and
+# the report says where it ran
+cp -r co1 co1_amr
+add_amrfinderplus co1_amr/results coassembly
+check "AMRFinderPlus: a batch without it merged with one with it" \
+    documented amr_merge_out --results co1_amr/results co2/results --batch-labels amr plain --min-clean-pairs 10000 \
+    --kmarvel-db "${FIX}/argnorm/card"
+check "AMRFinderPlus: only the batch where it ran, and the report says so" py - <<'PYEOF'
+import pandas as pd
+for t in ("arg_contig_amrfinderplus", "arg_contig_method_overlap"):
+    d = pd.read_csv(f"amr_merge_out/tables/{t}.tsv", sep="\t", dtype=str, keep_default_na=False)
+    assert set(d["batch"]) == {"amr"}, (t, set(d["batch"]))
+assert "AMRFinderPlus (in the results directories where it ran) in combined mode" in open("amr_merge_out/report/methods.html").read()
+assert "AMRFinderPlus, in the results directories where it ran, called" in open("amr_merge_out/report/contig_args.html").read()
+PYEOF
+
+# IntegronFinder (--integronfinder_prediction, roadmap Phase 32b, CT2): its .summary files give contig_integrons, and
+# the contig table's integron columns add arg_genes_in_integron to arg_contig_mobile; nothing else changes. sampleA
+# has one complete integron holding ACRA, sampleB none
+add_integrons() {
+    # add_integrons <results dir> <assemblies...>: integron columns in the contig table (ACRA's gene in a complete
+    # integron), and an IntegronFinder .summary per assembly (the first with one complete integron)
+    py - "$@" <<'PYEOF'
+import os, sys
+import pandas as pd
+root, assemblies = sys.argv[1], sys.argv[2:]
+p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+t["integron_id"], t["integron_type"] = "", ""
+t.loc[t["ARG_gene"] == "ACRA", ["integron_id", "integron_type"]] = ["integron_01", "complete"]
+t.to_csv(p, sep="\t", index=False)
+for k, a in enumerate(assemblies):
+    d = f"{root}/06_contig_taxonomy/integronfinder/{a}/Results_Integron_Finder_{a}_filtered_contigs"
+    os.makedirs(d, exist_ok=True)
+    rows = "k141_0\t0\t1\t0\tlin\t1196\nk141_820\t0\t0\t0\tlin\t1015\n" if k == 0 else "k141_5\t0\t0\t0\tlin\t900\n"
+    open(f"{d}/{a}_filtered_contigs.summary", "w").write(
+        "# integron_finder 2.0.5 \n# cmd: integron_finder --cpu 1 x.fa\nID_replicon\tCALIN\tcomplete\tIn0\ttopology\tsize\n" + rows)
+PYEOF
+}
+cp -r run1 run1_int
+add_integrons run1_int/results sampleA sampleB
+check "IntegronFinder: every column documented" \
+    documented int_out --results run1_int/results --batch-labels run1 --min-clean-pairs 10000
+check "IntegronFinder: contig_integrons and the integron column, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+ig = pd.read_csv("int_out/tables/contig_integrons.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {r.assembly: (r.integrons_complete, r.integrons_in0, r.integrons_calin, r.contigs_with_integron) for r in ig.itertuples()}
+assert got == {"sampleA": ("1", "0", "0", "1"), "sampleB": ("0", "0", "0", "0")}, got
+old = pd.read_csv("docs_plain_out/tables/arg_contig_mobile.tsv", sep="\t")
+new = pd.read_csv("int_out/tables/arg_contig_mobile.tsv", sep="\t")
+assert list(new.columns) == list(old.columns) + ["arg_genes_in_integron"], new.columns
+assert new[list(old.columns)].equals(old), "IntegronFinder changed another arg_contig_mobile column"
+assert dict(zip(new["arg_class"], new["arg_genes_in_integron"]))["multidrug"] == 1, new
+assert new["arg_genes_in_integron"].sum() == 1, new
+differ = [t for t in sorted(os.listdir("docs_plain_out/tables"))
+          if not filecmp.cmp(f"docs_plain_out/tables/{t}", f"int_out/tables/{t}", shallow=False)]
+assert differ == ["arg_contig_mobile.tsv"], differ
+extra = sorted(set(os.listdir("int_out/tables")) - set(os.listdir("docs_plain_out/tables")))
+assert extra == ["contig_integrons.tsv"], extra
+row = next(l for l in open("int_out/README.md").read().splitlines() if l.startswith("| Integrons on the contigs"))
+assert "| ran |" in row, row
+page = open("int_out/report/contig_args.html").read()
+assert "IntegronFinder found 1 complete integron, 0 In0 (" in page and "and 0 CALIN (" in page
+assert "of them lie inside an integron" not in page and " 1 lie inside an integron" in page
+PYEOF
+# a co-assembly batch with IntegronFinder merged with one without: the latter's integron counts are blank
+cp -r co1 co1_int
+add_integrons co1_int/results coassembly
+check "IntegronFinder: a batch without it merged with one with it" \
+    documented int_merge_out --results co1_int/results co2/results --batch-labels int plain --min-clean-pairs 10000
+check "IntegronFinder: the batch without it has blank integron counts" py - <<'PYEOF'
+import pandas as pd
+m = pd.read_csv("int_merge_out/tables/arg_contig_mobile.tsv", sep="\t", dtype=str, keep_default_na=False)
+plain, it = m[m["batch"] == "plain"], m[m["batch"] == "int"]
+assert not plain.empty and (plain["arg_genes_in_integron"] == "").all(), plain
+assert set(it["arg_genes_in_integron"]) == {"0", "1"}, it
+ig = pd.read_csv("int_merge_out/tables/contig_integrons.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(ig["batch"]) == ["int"], ig
+assert "IntegronFinder, in the results directories where it ran, found" in open("int_merge_out/report/contig_args.html").read()
+PYEOF
+# IntegronFinder without geNomad: arg_contig_mobile has the integron column and none of geNomad's
+cp -r run1_int run1_int_ng
+py - run1_int_ng/results/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv <<'PYEOF'
+import sys
+import pandas as pd
+t = pd.read_csv(sys.argv[1], sep="\t", dtype=str, keep_default_na=False)
+t.drop(columns=["mobile_class", "plasmid_score", "virus_score", "provirus", "virus_taxonomy",
+                "plasmid_conjugation_genes"]).to_csv(sys.argv[1], sep="\t", index=False)
+PYEOF
+check "IntegronFinder without geNomad: every column documented" \
+    documented int_ng_out --results run1_int_ng/results --batch-labels run1 --min-clean-pairs 10000
+check "IntegronFinder without geNomad: arg_contig_mobile holds the integron count only" py - <<'PYEOF'
+import pandas as pd
+m = pd.read_csv("int_ng_out/tables/arg_contig_mobile.tsv", sep="\t")
+assert list(m.columns) == ["assembly", "batch", "arg_class", "arg_genes", "arg_genes_in_integron"], m.columns
+page = open("int_ng_out/report/contig_args.html").read()
+assert "geNomad places" not in page and "lie inside an integron" in page
+PYEOF
+
+# ISEScan (--isescan_prediction, roadmap Phase 32b, CT3): its tables give arg_contig_is_elements, and the contig
+# table's IS columns add arg_genes_near_is (within 5 kb) to arg_contig_mobile; nothing else changes. On sampleA, ACRA
+# is 120 bp from an IS3 element and TETM (k141_0) 8 kb from it; sampleB's ISEScan found nothing (an empty table)
+add_is() {
+    # add_is <results dir> <assemblies...>: IS columns in the contig table, and an ISEScan table per assembly (the
+    # first with two elements, the others empty)
+    py - "$@" <<'PYEOF'
+import os, sys
+import pandas as pd
+root, assemblies = sys.argv[1], sys.argv[2:]
+p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+for c in ("is_nearest_family", "is_nearest_type", "is_distance_bp"):
+    t[c] = ""
+t.loc[t["ARG_gene"] == "ACRA", ["is_nearest_family", "is_nearest_type", "is_distance_bp"]] = ["IS3", "complete", "120"]
+t.loc[(t["ARG_gene"] == "TETM") & (t["contig_name"] == "k141_0"),
+      ["is_nearest_family", "is_nearest_type", "is_distance_bp"]] = ["IS3", "complete", "8000"]
+t.to_csv(p, sep="\t", index=False)
+head = ("seqID\tfamily\tcluster\tisBegin\tisEnd\tisLen\tncopy4is\tstart1\tend1\tstart2\tend2\tscore\tirId\tirLen\t"
+        "nGaps\torfBegin\torfEnd\tstrand\torfLen\tE-value\tE-value4copy\ttype\tov\ttir\n")
+for k, a in enumerate(assemblies):
+    d = f"{root}/06_contig_taxonomy/isescan/{a}"
+    os.makedirs(d, exist_ok=True)
+    rows = ("k141_0\tIS3\tIS3_12\t520\t1200\t681\t2\t520\t540\t1180\t1200\t30\t18\t21\t0\t540\t1160\t-\t621\t2e-60\t2e-60\tc\t0\t-\n"
+            "k141_820\tIS256\tIS256_47\t2000\t2900\t901\t1\t0\t0\t0\t0\t0\t0\t0\t0\t2000\t2900\t+\t901\t8e-11\t8e-11\tp\t0\t-\n")
+    open(f"{d}/{a}.isescan.tsv", "w").write(head + rows if k == 0 else "")
+PYEOF
+}
+cp -r run1 run1_is
+add_is run1_is/results sampleA sampleB
+check "ISEScan: every column documented" \
+    documented is_out --results run1_is/results --batch-labels run1 --min-clean-pairs 10000
+check "ISEScan: arg_contig_is_elements and the near-IS column, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+ise = pd.read_csv("is_out/tables/arg_contig_is_elements.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {(r.assembly, r.family): (r.is_elements, r.complete, r.partial, r.contigs) for r in ise.itertuples()}
+assert got == {("sampleA", "IS3"): ("1", "1", "0", "1"), ("sampleA", "IS256"): ("1", "0", "1", "1")}, got
+old = pd.read_csv("docs_plain_out/tables/arg_contig_mobile.tsv", sep="\t")
+new = pd.read_csv("is_out/tables/arg_contig_mobile.tsv", sep="\t")
+assert list(new.columns) == list(old.columns) + ["arg_genes_near_is"], new.columns
+assert new[list(old.columns)].equals(old), "ISEScan changed another arg_contig_mobile column"
+near = dict(zip(new["arg_class"], new["arg_genes_near_is"]))
+assert near["multidrug"] == 1 and new["arg_genes_near_is"].sum() == 1, new  # 8 kb is not near
+differ = [t for t in sorted(os.listdir("docs_plain_out/tables"))
+          if not filecmp.cmp(f"docs_plain_out/tables/{t}", f"is_out/tables/{t}", shallow=False)]
+assert differ == ["arg_contig_mobile.tsv"], differ
+extra = sorted(set(os.listdir("is_out/tables")) - set(os.listdir("docs_plain_out/tables")))
+assert extra == ["arg_contig_is_elements.tsv"], extra
+row = next(l for l in open("is_out/README.md").read().splitlines() if l.startswith("| IS elements on the ARG-bearing contigs"))
+assert "| ran |" in row, row
+page = open("is_out/report/contig_args.html").read()
+assert "found 2 IS elements of 2 families on them, 1 complete" in page and " 1 lie within 5 kb of an IS element" in page
+assert "IS elements: ISEScan on the contigs that carry an ARG gene" in open("is_out/report/methods.html").read()
+PYEOF
+# a co-assembly batch with ISEScan merged with one without: the latter's near-IS counts are blank
+cp -r co1 co1_is
+add_is co1_is/results coassembly
+check "ISEScan: a batch without it merged with one with it" \
+    documented is_merge_out --results co1_is/results co2/results --batch-labels is plain --min-clean-pairs 10000
+check "ISEScan: the batch without it has blank near-IS counts" py - <<'PYEOF'
+import pandas as pd
+m = pd.read_csv("is_merge_out/tables/arg_contig_mobile.tsv", sep="\t", dtype=str, keep_default_na=False)
+plain, it = m[m["batch"] == "plain"], m[m["batch"] == "is"]
+assert not plain.empty and (plain["arg_genes_near_is"] == "").all(), plain
+assert set(it["arg_genes_near_is"]) == {"0", "1"}, it
+assert "ISEScan, in the results directories where it ran, searched" in open("is_merge_out/report/contig_args.html").read()
+PYEOF
 
 # Nonpareil (--nonpareil, roadmap Phase 17 N1), from tests/data/nonpareil (tests/bin/make_nonpareil_fixtures.sh):
 # sampleA a real 2 M-pair curve with a model (coverage 0.18), sampleB 500 reads without one (coverage 0.04, Nd and
@@ -1245,6 +1522,15 @@ hits["tier"] = hits["tier"].astype(object)
 align_tiers([hits], [card])
 assert list(hits["tier"]) == [1, "NA_loose_mapping", 2, 2, "NA_no_aro_mapping"], list(hits["tier"])
 assert list(hits["category"]) == ["carbapenemase", "", "c2", "c2", ""], list(hits["category"])
+# AMRFinderPlus' hits follow the tiers but never set one (Phase 32b): DeepARG's Z keeps tier 3 although
+# AMRFinderPlus maps Z to tier 1; AMRFinderPlus' Z takes tier 3, and its W (no other tool) its own lowest
+deep = pd.DataFrame({"gene": ["Z"], "tier": [3], "category": ["d"], "tier_note": [""]}).astype({"tier": object})
+amr = pd.DataFrame({"gene": ["Z", "W", "W", "KPC"], "tier": [1, 4, 2, 3], "category": ["a", "w4", "w2", "a"],
+                    "tier_note": ["", "", "", ""]}).astype({"tier": object})
+align_tiers([deep], [card], [amr])
+assert list(deep["tier"]) == [3] and list(deep["category"]) == ["d"], deep
+assert list(amr["tier"]) == [3, 2, 2, 1], list(amr["tier"])
+assert list(amr["category"]) == ["d", "w2", "w2", "carbapenemase"], list(amr["category"])
 PYEOF
 
 # no counted call has a drug class: the drug-class tables are empty but keep their header (R5-09)
@@ -1826,6 +2112,30 @@ text = "\n".join(p.read_text() for p in [repo / "main.nf", *repo.glob("subworkfl
 known = set(re.findall(r"^\s*process\s+(\w+)", text, re.M)) | set(re.findall(r"\bas\s+(\w+)", text))
 missing = [p for st in STAGES for p in st["processes"] if p not in known]
 assert not missing, missing
+PYEOF
+
+# the "near an IS element" distance in the catalog, the column docs and the report templates follows
+# summary_common.IS_NEAR_BP / IS_NEAR_KB (the arg_genes_near_is count reads IS_NEAR_BP), never a typed "5 kb"
+check "the IS distance in the catalog, column docs and report text follows IS_NEAR_KB" py - "${REPO_DIR}" <<'PYEOF'
+import sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+repo = Path(sys.argv[1])
+sys.path.insert(0, str(repo / "bin"))
+import summary_common
+assert summary_common.IS_NEAR_KB == f"{summary_common.IS_NEAR_BP // 1000} kb"
+summary_common.IS_NEAR_KB = "7 kb"
+import summary_catalog
+import summary_docs
+import summary_contigs
+assert summary_contigs.IS_NEAR_BP is summary_common.IS_NEAR_BP
+isescan = [st for st in summary_catalog.STAGES if st["key"] == "isescan"][0]
+assert "within 7 kb of an IS element" in isescan["summary"], isescan["summary"]
+assert "genes within 7 kb of an IS element" in str(summary_docs.TABLE_DOCS)
+for t in ("html/contig_args.html", "typst/contig_args.typ"):
+    text = (repo / "assets" / "report" / t).read_text()
+    assert "near_is_kb" in text and "5 kb" not in text, t
+assert '"near_is_kb": IS_NEAR_KB' in (repo / "bin" / "summary_report.py").read_text()
 PYEOF
 
 # roadmap Phase 19 (R8-R10): the report text and Methods lines of the Phase 15-18 tools appear only when the tool

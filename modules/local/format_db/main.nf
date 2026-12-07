@@ -273,6 +273,56 @@ process FORMAT_CHECKV_DB {
         """
 }
 
+process FORMAT_AMRFINDERPLUS_DB {
+    tag "format_amrfinderplus_db"
+    // the AMRFinderPlus 4.2.7 image the nf-core amrfinderplus/run module pins:
+    // wget for the download, amrfinder_index for indexes that match the binary
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
+        'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/00/00cad0bb4c7cb85b0906f357e5197bcabb32569f9b48ff049f081b5bafd04aca/data' :
+        'community.wave.seqera.io/library/ncbi-amrfinderplus:4.2.7--01f7d2a8fad0d3aa' }"
+
+    label 'process_download'
+
+    input:
+        val(key)
+
+    output:
+        path("amrfinderplus_db"), emit: amrfinderplus_db
+        // Tool versions, stored with the database and re-emitted when the store
+        // is reused; optional, so a store built before it is reused too (roadmap
+        // Phase 29, CL1)
+        path("versions.yml"), emit: versions, optional: true
+
+    script:
+        def entry = params.amrfinderplus_ref_db[key]
+        """
+        # The versions first, so a version line can never fail a finished
+        # download (bin/db_tool_version.sh prints 'unknown' instead)
+        cat <<-END_VERSIONS > versions.yml
+        "${task.process}":
+            wget: \$(db_tool_version.sh wget)
+            amrfinder: \$(db_tool_version.sh amrfinder)
+        END_VERSIONS
+
+        ${entry["fmtscript"]} \\
+            '${entry["url"]}' \\
+            '${entry["version"]}'
+        """
+
+    stub:
+        """
+        cat <<-END_VERSIONS > versions.yml
+        "${task.process}":
+            wget: 1.25.0
+            amrfinder: 4.2.7
+        END_VERSIONS
+
+        mkdir amrfinderplus_db
+        touch amrfinderplus_db/AMRProt.fa amrfinderplus_db/AMR.LIB amrfinderplus_db/AMR_CDS.fa
+        echo '${key}' > amrfinderplus_db/version.txt
+        """
+}
+
 process DOWNLOAD_DEEPARG_DB {
 
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?

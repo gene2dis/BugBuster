@@ -607,3 +607,33 @@ li2009:
   number: "14"
   pages: "1754--1760"
   doi: "10.1093/bioinformatics/btp324"
+feldgarden2021:
+  type: "article"
+  author: "Feldgarden, Michael and Brover, Vyacheslav and Gonzalez-Escalona, Narjol and Frye, Jonathan G and Haendiges, Julie and Haft, Daniel H and Hoffmann, Maria and Pettengill, James B and Prasad, Arjun B and Tillman, Glenn E and Tyson, Gregory H and Klimke, William"
+  title: "AMRFinderPlus and the Reference Gene Catalog facilitate examination of the genomic links among antimicrobial resistance, stress response, and virulence"
+  journal: "Scientific Reports"
+  year: 2021
+  volume: "11"
+  number: "1"
+  pages: "12728"
+  doi: "10.1038/s41598-021-91456-0"
+neron2022:
+  type: "article"
+  author: "Néron, Bertrand and Littner, Eloi and Haudiquet, Matthieu and Perrin, Amandine and Cury, Jean and Rocha, Eduardo P C"
+  title: "IntegronFinder 2.0: identification and analysis of integrons across bacteria, with a focus on antibiotic resistance in Klebsiella"
+  journal: "Microorganisms"
+  year: 2022
+  volume: "10"
+  number: "4"
+  pages: "700"
+  doi: "10.3390/microorganisms10040700"
+xie2017:
+  type: "article"
+  author: "Xie, Zhiqun and Tang, Haixu"
+  title: "ISEScan: automated identification of insertion sequence elements in prokaryotic genomes"
+  journal: "Bioinformatics"
+  year: 2017
+  volume: "33"
+  number: "21"
+  pages: "3340--3347"
+  doi: "10.1093/bioinformatics/btx433"

@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "macros.html" as m %}
 {% block body %}
 <h1>ARGs on contigs</h1>
-<p>DeepARG found {{ s.facts.n_genes }} ARG genes on the contigs of {{ s.facts.n_assemblies }} assembl{{ "y" if s.facts.n_assemblies == 1 else "ies" }}. Each is shown with its contig's taxon (Metabuli), bin and geNomad class: physical linkage, unlike the read-level candidate hosts. These are gene counts on contigs, not read abundances{{ m.refs(s, figs=["arg_contig_hosts"], tabs=["hosts"]) }}.</p>
+{% if s.facts.deeparg %}<p>DeepARG found {{ s.facts.n_genes }} ARG genes on the contigs of {{ s.facts.n_assemblies }} assembl{{ "y" if s.facts.n_assemblies == 1 else "ies" }}. Each is shown with its contig's taxon (Metabuli), bin and geNomad class: physical linkage, unlike the read-level candidate hosts. These are gene counts on contigs, not read abundances{{ m.refs(s, figs=["arg_contig_hosts"], tabs=["hosts"]) }}.</p>{% endif %}
 {% set f = s.facts %}
 {% if f.mobile_genes is defined %}
 <p>Of the {{ f.mobile_genes }} ARG genes{% if f.mobile_partial %} in the results directories where geNomad ran{% endif %}, geNomad places {{ f.on_plasmid }} on plasmid contigs, {{ f.on_virus }} on virus contigs and {{ f.in_provirus }} in proviruses{{ m.refs(s, tabs=["mobile"]) }}. Its plasmid class includes integrative conjugative elements and transposon cargo: an ARG "on a plasmid" sits on a mobile-element contig, not necessarily a plasmid.{% if f.checkv_viral is defined %} Of the ARG genes on virus contigs or in proviruses ({{ f.checkv_viral }}{% if f.checkv_partial %}, in the results directories where CheckV ran{% endif %}), CheckV rates the virus complete or high quality for {{ f.checkv_high }}, medium for {{ f.checkv_medium }}, low for {{ f.checkv_low }} and not determined for {{ f.checkv_not_determined }} (too short or too novel to judge).{% endif %}</p>
@@ -9,9 +9,22 @@
 {% if f.card is defined %}
 <p>argNorm maps each DeepARG hit's best database hit to a CARD ARO: {{ f.n_card_mapped }} hits by a Perfect, Strict or Manual mapping, which gives them the CARD gene and reporting tier of the read-level calls{% if f.tier1_genes %} (tier 1: {{ f.tier1_genes }}){% endif %}, and {{ f.n_card_loose }} by a Loose mapping (often a homolog), which get no tier{{ m.refs(s, tabs=["card"]) }}.</p>
 {% endif %}
+{% if f.integrons_complete is defined %}
+<p>IntegronFinder{% if f.integron_partial %}, in the results directories where it ran,{% endif %} found {{ f.integrons_complete }} complete integron{{ "" if f.integrons_complete == 1 else "s" }}, {{ f.integrons_in0 }} In0 (an integrase without cassettes) and {{ f.integrons_calin }} CALIN (attC sites without an integrase; a cluster of two weak sites is a candidate, not a confirmed remnant) on the contigs of {{ f.integron_assemblies }} assembl{{ "y" if f.integron_assemblies == 1 else "ies" }}{{ m.refs(s, tabs=["integrons"]) }}.{% if f.in_integron is defined %} Of the {{ f.integron_arg_genes }} DeepARG genes in those assemblies, {{ f.in_integron }} lie inside an integron{{ m.refs(s, tabs=["mobile"]) }}.{% endif %}</p>
+{% endif %}
+{% if f.is_elements is defined or f.near_is is defined %}
+<p>ISEScan{% if f.is_partial %}, in the results directories where it ran,{% endif %} searched the contigs that carry an ARG gene (not whole assemblies){% if f.is_elements is defined %} and found {{ f.is_elements }} IS elements of {{ f.is_families }} famil{{ "y" if f.is_families == 1 else "ies" }} on them, {{ f.is_complete }} complete{{ m.refs(s, tabs=["is_elements"]) }}{% endif %}.{% if f.near_is is defined %} Of the {{ f.is_arg_genes }} DeepARG genes in those assemblies, {{ f.near_is }} lie within {{ f.near_is_kb }} of an IS element{{ m.refs(s, tabs=["mobile"]) }}.{% endif %} Its calls near the E-value cutoff can change with the set of contigs searched.</p>
+{% endif %}
+{% if f.amr_genes is defined %}
+<p>AMRFinderPlus{% if f.amr_partial %}, in the results directories where it ran,{% endif %} called {{ f.amr_genes }} ARG genes on the contigs of {{ f.amr_assemblies }} assembl{{ "y" if f.amr_assemblies == 1 else "ies" }}{% if f.amr_alleles %}, {{ f.amr_alleles }} of them named to the allele from the nucleotide sequence{% endif %}{{ m.refs(s, tabs=["amrfinderplus"]) }}. Gene by gene, {{ f.amr_both }} are called by both tools, {{ f.amr_only }} by AMRFinderPlus only and {{ f.deeparg_only }} by DeepARG only (DeepARG's database also covers broad efflux and housekeeping families that AMRFinderPlus does not report as resistance genes){{ m.refs(s, tabs=["overlap"]) }}.</p>
+{% endif %}
 {{ m.figure(s, "arg_contig_hosts", specs) }}
 {{ m.table(s, "hosts") }}
 {{ m.table(s, "mobile") }}
+{{ m.table(s, "integrons") }}
+{{ m.table(s, "is_elements") }}
 {{ m.table(s, "card") }}
+{{ m.table(s, "amrfinderplus") }}
+{{ m.table(s, "overlap") }}
 {{ m.table(s, "long") }}
 {% endblock %}

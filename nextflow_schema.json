@@ -148,6 +148,27 @@
                     "help_text": "CheckV 1.1.1 end_to_end (DIAMOND 2.1.8, HMMER 3.4) on each assembly's geNomad virus FASTA against --checkv_db; results in 06_contig_taxonomy/checkv/<sample>/ (co-assembly: checkv/coassembly/, or checkv/coassembly/<group>/ with --coassembly_group_by). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains checkv_quality, checkv_completeness, checkv_contamination and checkv_provirus, and arg_contig_mobile counts the ARG genes on virus contigs and in proviruses by CheckV tier. CheckV only reads its database.",
                     "fa_icon": "fas fa-virus"
                 },
+                "amrfinderplus_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Predict ARGs on the contigs with AMRFinderPlus in combined mode, with --plus (needs an assembly).",
+                    "help_text": "AMRFinderPlus 4.2.7 (nf-core amrfinderplus/run, patched) on each assembly's contigs together with their Pyrodigal proteins and GFF (-n -p -g, so allele calls from the nucleotide sequence are kept), --plus, no --organism, against --amrfinderplus_db; the table and its argNorm CARD mapping go to 05_arg_prediction/contig_level/amrfinderplus/<sample>/. With --contig_tax_and_arg, its AMR rows join Contig_tax_and_arg_prediction.tsv (the amrfinderplus_* columns, one row per ARG gene of either tool) and 00_summary gains arg_contig_amrfinderplus and arg_contig_method_overlap. Runs the shared Pyrodigal gene calling.",
+                    "fa_icon": "fas fa-shield-virus"
+                },
+                "integronfinder_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find integrons on the contigs with IntegronFinder (needs an assembly).",
+                    "help_text": "IntegronFinder 2.0.5 (nf-core integronfinder) in default mode on each assembly's contigs, one CPU per assembly; results in 06_contig_taxonomy/integronfinder/<sample>/, and 00_summary gains contig_integrons (complete integrons, In0 and CALIN per assembly). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains integron_id and integron_type for the ARG genes inside an integron, and arg_contig_mobile counts them. IntegronFinder ships its models: no database.",
+                    "fa_icon": "fas fa-link"
+                },
+                "isescan_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find IS elements on the contigs that carry an ARG gene with ISEScan (needs an ARG tool on the contigs).",
+                    "help_text": "ISEScan 1.7.3 (nf-core isescan) on each assembly's contigs with a DeepARG hit or an AMRFinderPlus AMR row (ARG_CONTIG_SUBSET), so it needs --contig_tax_and_arg, --arg_bin_clustering or --amrfinderplus_prediction (rejected at launch otherwise); whole assemblies would cost about 26 h per Gbp at 8 CPUs. Results in 06_contig_taxonomy/isescan/<sample>/, and 00_summary gains arg_contig_is_elements (IS elements on the ARG-bearing contigs per family). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains is_nearest_family, is_nearest_type and is_distance_bp for each ARG gene, and arg_contig_mobile counts the ARG genes within 5 kb of an IS element.",
+                    "fa_icon": "fas fa-arrows-alt-h"
+                },
                 "gunc_prediction": {
                     "type": "boolean",
                     "default": false,
@@ -427,6 +448,13 @@
                     "description": "CheckV database release for --checkv_prediction (see config/databases.config): the pinned NERSC file, 1.68 GB download, 6.4 GB unpacked with its DIAMOND index.",
                     "fa_icon": "fas fa-database"
                 },
+                "amrfinderplus_db": {
+                    "type": "string",
+                    "default": "2026-10-29.1",
+                    "enum": ["2025-12-03.1", "2026-10-29.1"],
+                    "description": "AMRFinderPlus database version for --amrfinderplus_prediction (see config/databases.config): NCBI's versioned folder, about 127 MB download, 245 MB indexed.",
+                    "fa_icon": "fas fa-database"
+                },
                 "custom_genomad_db": {
                     "type": "string",
                     "format": "directory-path",
@@ -439,6 +467,13 @@
                     "format": "directory-path",
                     "description": "Path to a local CheckV database directory (genome_db/, hmm_db/, README.txt); skips the download.",
                     "help_text": "CheckV checks genome_db/checkv_reps.dmnd, checkv_reps.tsv, checkv_error.tsv, hmm_db/checkv_hmms.tsv and hmm_db/checkv_hmms/ before a run; the release in README.txt is recorded in software_versions.yml.",
+                    "fa_icon": "fas fa-folder-open"
+                },
+                "custom_amrfinderplus_db": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "Path to a local, indexed AMRFinderPlus database directory (AMRProt.fa and its BLAST files, AMR.LIB, version.txt, ...); skips the download.",
+                    "help_text": "A <version>/ folder written by amrfinder_update, or the amrfinderplus-db/<version>/ folder of a Bakta database, both read-only; AMRFinderPlus 4.2.7 takes database format 4.2. The version is recorded in software_versions.yml.",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "metabuli_db": {

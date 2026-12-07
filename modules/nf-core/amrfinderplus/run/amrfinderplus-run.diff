@@ -1,0 +1,143 @@
+Changes in component 'nf-core/amrfinderplus/run'
+Changes in 'amrfinderplus/run/main.nf':
+--- modules/nf-core/amrfinderplus/run/main.nf
++++ modules/nf-core/amrfinderplus/run/main.nf
+@@ -11,8 +11,8 @@
+         : 'community.wave.seqera.io/library/ncbi-amrfinderplus:4.2.7--01f7d2a8fad0d3aa'}"
+ 
+     input:
+-    tuple val(meta), path(fasta), val(organism), val(is_proteins)
+-    path db
++    tuple val(meta), path(fasta), val(organism), val(is_proteins), path(proteins), path(gff)
++    path db, stageAs: 'db_in/*'   // BugBuster patch: a database folder named amrfinderdb is moved, not onto itself
+ 
+     output:
+     tuple val(meta), path("${prefix}.tsv")          , emit: report
+@@ -34,9 +34,19 @@
+     def organism_param = organism ? "--organism ${organism} --mutation_all ${prefix}-mutations.tsv" : ""
+     def fasta_name = fasta.getName().replace(".gz", "")
+     def fasta_param = is_proteins ? "-p" : "-n"
++    // BugBuster patch: combined mode (-n contigs -p proteins -g GFF) when proteins and gff are given ([] otherwise)
++    def combined = proteins && gff
++    def proteins_name = combined ? proteins.getName().replace(".gz", "") : ""
++    def gff_name = combined ? gff.getName().replace(".gz", "") : ""
++    def input_param = combined ? "-n ${fasta_name} -p ${proteins_name} -g ${gff_name}" : "${fasta_param} ${fasta_name}"
+     """
+     if [ "${is_compressed_fasta}" == "true" ]; then
+         gzip -c -d ${fasta} > ${fasta_name}
++    fi
++
++    if [ "${combined}" == "true" ]; then
++        gzip -cdf ${proteins} > ${proteins_name}.tmp && mv ${proteins_name}.tmp ${proteins_name}
++        gzip -cdf ${gff} > ${gff_name}.tmp && mv ${gff_name}.tmp ${gff_name}
+     fi
+ 
+     if [ "${is_compressed_db}" == "true" ]; then
+@@ -47,7 +57,7 @@
+     fi
+ 
+     amrfinder \\
+-        ${fasta_param} ${fasta_name} \\
++        ${input_param} \\
+         ${organism_param} \\
+         ${args} \\
+         --database amrfinderdb \\
+
+'modules/nf-core/amrfinderplus/run/environment.yml' is unchanged
+Changes in 'amrfinderplus/run/meta.yml':
+--- modules/nf-core/amrfinderplus/run/meta.yml
++++ modules/nf-core/amrfinderplus/run/meta.yml
+@@ -36,9 +36,28 @@
+         description: |
+           Whether the FASTA contains protein sequences (true, passed with `-p`)
+           or nucleotide sequences (false, passed with `-n`)
++    - proteins:
++        type: file
++        description: |
++          BugBuster patch: the proteins called from the nucleotide FASTA
++          (gzipped or not), for combined mode (-n FASTA -p proteins -g GFF);
++          [] for the upstream -n / -p behaviour
++        pattern: "*.{faa,faa.gz,fasta,fasta.gz}"
++        ontologies:
++          - edam: "http://edamontology.org/format_1929" # FASTA
++    - gff:
++        type: file
++        description: |
++          BugBuster patch: the GFF of those proteins (gzipped or not), for
++          combined mode; [] with proteins []
++        pattern: "*.{gff,gff.gz}"
++        ontologies:
++          - edam: "http://edamontology.org/format_2305" # GFF
+   - db:
+       type: file
+-      description: A compressed tarball of the AMRFinderPlus database to query
++      description: |
++        A compressed tarball of the AMRFinderPlus database to query, or (BugBuster)
++        an indexed database folder; staged under db_in/
+       pattern: "*.tar.gz"
+       ontologies:
+         - edam: "http://edamontology.org/format_3981" # TAR format
+
+Changes in 'amrfinderplus/run/tests/main.nf.test':
+--- modules/nf-core/amrfinderplus/run/tests/main.nf.test
++++ modules/nf-core/amrfinderplus/run/tests/main.nf.test
+@@ -30,7 +30,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     '',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -58,7 +60,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     'Haemophilus_influenzae',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -85,7 +89,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/bacteroides_fragilis/genome/region_2500000-3000000.faa.gz', checkIfExists: true),
+                     '',
+-                    true
++                    true,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -114,7 +120,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     '',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+@@ -140,7 +148,9 @@
+                     [ id:'test' ],
+                     file(params.modules_testdata_base_path + 'genomics/prokaryotes/haemophilus_influenzae/genome/genome.fna.gz', checkIfExists: true),
+                     'Haemophilus_influenzae',
+-                    false
++                    false,
++                    [],
++                    []
+                 ]
+                 input[1] = AMRFINDERPLUS_UPDATE.out.db
+                 """
+
+'modules/nf-core/amrfinderplus/run/tests/main.nf.test.snap' is unchanged
+'modules/nf-core/amrfinderplus/run/.conda-lock/linux_arm64-bd-60903f6584a51c19_1.txt' is unchanged
+'modules/nf-core/amrfinderplus/run/.conda-lock/linux_amd64-bd-01f7d2a8fad0d3aa_1.txt' is unchanged
+************************************************************

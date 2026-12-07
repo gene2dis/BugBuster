@@ -5,6 +5,14 @@
         "https://github.com/nf-core/modules.git": {
             "modules": {
                 "nf-core": {
+                    "amrfinderplus/run": {
+                        "branch": "master",
+                        "git_sha": "2feea2e2664753945a8c8dd40248d2c5f603db5a",
+                        "installed_by": [
+                            "modules"
+                        ],
+                        "patch": "modules/nf-core/amrfinderplus/run/amrfinderplus-run.diff"
+                    },
                     "bakta/bakta": {
                         "branch": "master",
                         "git_sha": "2080397432fcb0d079121dbacf22ce42ef175cec",
@@ -30,6 +38,20 @@
                     "genomad/endtoend": {
                         "branch": "master",
                         "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+                        "installed_by": [
+                            "modules"
+                        ]
+                    },
+                    "integronfinder": {
+                        "branch": "master",
+                        "git_sha": "2feea2e2664753945a8c8dd40248d2c5f603db5a",
+                        "installed_by": [
+                            "modules"
+                        ]
+                    },
+                    "isescan": {
+                        "branch": "master",
+                        "git_sha": "2feea2e2664753945a8c8dd40248d2c5f603db5a",
                         "installed_by": [
                             "modules"
                         ]

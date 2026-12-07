@@ -1,0 +1,11 @@
+# integron_finder 2.0.5 
+# cmd: integron_finder --cpu 1 OQ116833.1.fa
+ID_integron	ID_replicon	element	pos_beg	pos_end	strand	evalue	type_elt	annotation	model	type	default	distance_2attC	considered_topology
+integron_01	OQ116833.1	OQ116833.1_1	4	1017	-1	5.5e-26	protein	intI	intersection_tyr_intI	complete	Yes	NA	lin
+integron_01	OQ116833.1	OQ116833.1_2	1184	1984	1	NA	protein	protein	NA	complete	Yes	NA	lin
+integron_01	OQ116833.1	attc_001	2163	2243	1	5.3e-07	attC	attC	attc_4	complete	Yes	NA	lin
+integron_01	OQ116833.1	OQ116833.1_3	2258	2731	1	NA	protein	protein	NA	complete	Yes	NA	lin
+integron_01	OQ116833.1	attc_002	2726	2820	1	8e-05	attC	attC	attc_4	complete	Yes	483.0	lin
+integron_01	OQ116833.1	OQ116833.1_4	2836	3615	1	NA	protein	protein	NA	complete	Yes	NA	lin
+integron_01	OQ116833.1	attc_003	3617	3676	1	2.5e-10	attC	attC	attc_4	complete	Yes	797.0	lin
+integron_01	OQ116833.1	OQ116833.1_5	3779	4126	1	NA	protein	protein	NA	complete	Yes	NA	lin

@@ -8,7 +8,7 @@ import re
 import pandas as pd
 
 from summary_catalog import STAGES
-from summary_common import generated_date
+from summary_common import IS_NEAR_KB, generated_date
 
 
 # The generated documents name the pipeline's parameters (--summary_min_clean_pairs, ...), the ones a pipeline
@@ -341,7 +341,9 @@ TABLE_DOCS = {
                        "cfxA2), which it has no class for: 'on plasmid' means mobile-element contig, not "
                        "necessarily a plasmid. The per-contig calls are in the run's "
                        "contig_level/summary/Contig_tax_and_arg_prediction.tsv (mobile_class, plasmid_score, "
-                       "virus_score, provirus).",
+                       "virus_score, provirus). With IntegronFinder (--integronfinder_prediction) the genes inside an "
+                       "integron are counted too; each tool's columns appear only when it ran, and are blank for a "
+                       "batch without it.",
         "columns": [
             ("assembly", "the assembly the contigs come from: a sample name, coassembly, or a co-assembly group's "
                          "label"),
@@ -364,6 +366,41 @@ TABLE_DOCS = {
                                                       "match or viral HMM to estimate completeness from), or with no "
                                                       "CheckV row; the four columns sum to arg_genes_on_virus + "
                                                       "arg_genes_in_provirus"),
+            ("arg_genes_in_integron", "IntegronFinder (--integronfinder_prediction): genes with at least half "
+                                      "their length inside an integron (complete, In0 or CALIN); blank for a batch "
+                                      "without IntegronFinder"),
+            ("arg_genes_near_is", f"ISEScan (--isescan_prediction): genes within {IS_NEAR_KB} of an IS element on "
+                                  "the same contig, overlapping ones included; blank for a batch without ISEScan"),
+        ],
+    },
+    "arg_contig_is_elements": {
+        "title": "IS elements on the ARG-bearing contigs (ISEScan)",
+        "description": "ISEScan (--isescan_prediction) on the contigs of each assembly that carry an ARG gene (a "
+                       "DeepARG hit or an AMRFinderPlus AMR row), not on the whole assembly: its IS elements per "
+                       "family. The elements with their coordinates are in 06_contig_taxonomy/isescan/; each ARG "
+                       "gene's nearest element is in the contig table (is_nearest_family, is_nearest_type, "
+                       "is_distance_bp).",
+        "columns": ASSEMBLY_KEY + [
+            ("family", "IS family (ISEScan's ISfinder families)"),
+            ("is_elements", "IS elements of the family on the ARG-bearing contigs"),
+            ("complete, partial", "of those, complete (both ends found, or a single copy with a strong hit) and "
+                                  "partial elements"),
+            ("contigs", "ARG-bearing contigs with an element of the family"),
+        ],
+    },
+    "contig_integrons": {
+        "title": "Integrons on the contigs (IntegronFinder)",
+        "description": "IntegronFinder (--integronfinder_prediction, default mode) on each assembly's contigs: complete "
+                       "integrons (an integrase and attC sites), In0 (an integrase without attC sites) and CALIN "
+                       "(clusters of attC sites without an integrase). A CALIN with two weak attC sites is a "
+                       "candidate, not a confirmed integron remnant. The integrons with their elements are in "
+                       "06_contig_taxonomy/integronfinder/; the ARG genes inside one are counted in "
+                       "arg_contig_mobile.",
+        "columns": ASSEMBLY_KEY + [
+            ("integrons_complete", "complete integrons"),
+            ("integrons_in0", "In0: an integron integrase without attC sites"),
+            ("integrons_calin", "CALIN: clusters of attC sites without an integrase"),
+            ("contigs_with_integron", "contigs with at least one of them"),
         ],
     },
     "function_read_long": {
@@ -613,6 +650,49 @@ TABLE_DOCS = {
             ("tier, category", "reporting tier and category, as in arg_sarg_card"),
             ("drug_classes", "CARD drug classes the ARO confers resistance to (argNorm), ';'-separated"),
             ("bin", "the contig's MAG when the assembly was binned (arg_contig_long, arg_mag_long); blank otherwise"),
+        ],
+    },
+    "arg_contig_amrfinderplus": {
+        "title": "Contig ARGs found by AMRFinderPlus, mapped to CARD (argNorm)",
+        "description": "One row per ARG gene AMRFinderPlus calls on an assembly's contigs (--amrfinderplus_prediction, "
+                       "combined mode with --plus: its AMR rows; stress and virulence rows stay in its own table), "
+                       "placed on the Pyrodigal gene, with the CARD ARO argNorm maps it to, the CARD gene and tier, "
+                       "and whether DeepARG calls the same gene. Allele names (e.g. blaMUN-1) come from the "
+                       "nucleotide search.",
+        "columns": ASSEMBLY_KEY + [
+            ("contig, gene_id", "contig and Pyrodigal gene; gene_id is blank for a call on no predicted gene"),
+            ("element_symbol, element_name", "AMRFinderPlus gene or allele symbol and its name"),
+            ("amr_class, amr_subclass", "AMRFinderPlus drug class and subclass (its own vocabulary, upper case)"),
+            ("method", "how AMRFinderPlus called it: ALLELEX / EXACTX / EXACTP (an exact or allele match), "
+                       "BLASTX / BLASTP, PARTIAL*, HMM"),
+            ("identity_pct, coverage_pct", "identity to and coverage of the closest reference (%)"),
+            ("accession", "the closest reference protein"),
+            ("aro_id, aro_name", "the CARD ARO and its name, as in arg_sarg_card"),
+            ("gene, gene_family", "the CARD gene (allele numbers collapsed) and AMR gene family"),
+            ("cut_off", "RGI cut-off of argNorm's mapping, as in arg_sarg_card"),
+            ("tier, category", "reporting tier and category, as in arg_sarg_card: the gene's tier in K-MARVEL / RGI "
+                               "or in ARGs-OAP / DeepARG when they have the gene (AMRFinderPlus never changes theirs), "
+                               "else its lowest tier among AMRFinderPlus' hits"),
+            ("drug_classes", "CARD drug classes the ARO confers resistance to (argNorm), ';'-separated"),
+            ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
+            ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),
+            ("integron_id, integron_type", "the integron the gene lies in (--integronfinder_prediction), as in the "
+                                           "contig table; absent otherwise"),
+            ("is_nearest_family, is_distance_bp", "the nearest IS element on the contig and its distance in bp, 0 "
+                                                  "when they overlap (--isescan_prediction); absent otherwise"),
+            ("bin", "the contig's MAG when the assembly was binned; absent otherwise"),
+        ],
+    },
+    "arg_contig_method_overlap": {
+        "title": "Contig ARG genes found by DeepARG, AMRFinderPlus or both",
+        "description": "Per assembly, the ARG genes of the contig table by the tool that calls them (the same "
+                       "Pyrodigal gene), with each tool's class. DeepARG's classes and AMRFinderPlus' classes are "
+                       "different vocabularies and are kept apart. Batches without AMRFinderPlus are left out.",
+        "columns": ASSEMBLY_KEY + [
+            ("found_by", "both, deeparg_only or amrfinderplus_only"),
+            ("deeparg_class", "DeepARG's predicted class (blank for amrfinderplus_only)"),
+            ("amrfinderplus_class", "AMRFinderPlus' class (blank for deeparg_only)"),
+            ("arg_genes", "ARG genes"),
         ],
     },
     "arg_mag_long": {
@@ -939,6 +1019,16 @@ PITFALLS = [
 
 # Caveats of optional stages, listed only when the stage ran in some batch (stage key in summary_catalog.STAGES)
 STAGE_PITFALLS = {
+    "isescan": "ISEScan (arg_contig_is_elements, arg_contig_mobile arg_genes_near_is, the contig table's is_* columns) "
+               "runs on the contigs that carry an ARG gene only, so arg_contig_is_elements is no census of the "
+               "assembly's IS elements. Its E-value cutoffs depend on how much sequence it searches: elements near "
+               "the cutoff, and its complete / partial call (is_nearest_type), can change with the set of contigs, "
+               "which depends on the ARG tools that ran. Some DeepARG 'vanS' calls (best hit AY082011.1.gene2.p1) "
+               "lie inside IS200/IS605 elements and look like their transposases: they make up many of the genes "
+               "at distance 0.",
+    "integronfinder": "IntegronFinder's CALIN calls (contig_integrons integrons_calin) are attC clusters without an "
+                      "integrase; one of two weak attC sites is a candidate, not a confirmed integron remnant, and "
+                      "such calls can change from one assembly of the same reads to another.",
     "nonpareil": "Nonpareil coverage (samples_qc nonpareil_coverage, 0-1) is the share of the sample's community "
                  "its reads already cover: the chance that a new read would match sequence seen before, estimated "
                  "per sample from the redundancy of the k-mers of its R1 reads (R2 and singletons are not used). It "

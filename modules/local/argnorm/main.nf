@@ -2,7 +2,9 @@
 // Ontology (ARO), with its drug and drug-class AROs. Its mapping tables ship
 // inside the package (CARD 4.0.0 RGI hits on the source database's sequences),
 // so no database is staged. Called as ARGNORM_SARG (ARGs-OAP stage two's
-// blastout.filtered.txt) and ARGNORM_DEEPARG (DEEPARG_CONTIGS' .mapping.ARG).
+// blastout.filtered.txt), ARGNORM_DEEPARG (DEEPARG_CONTIGS' .mapping.ARG) and
+// ARGNORM_AMRFINDERPLUS (the contig AMRFinderPlus table; argNorm keeps its
+// header-only table as is).
 // A local module, not nf-core's argnorm (0.8.0): the ARGs-OAP 4.0.0 table has a
 // header row that argNorm, written for 2.3's headerless table, would read as a
 // hit, and the input with no hit needs its own output (roadmap Phase 27b).
@@ -29,8 +31,8 @@ process ARGNORM {
     script:
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
-    if (!(tool in ['argsoap', 'deeparg'])) {
-        error "ARGNORM: tool must be argsoap or deeparg, not '${tool}'"
+    if (!(tool in ['argsoap', 'deeparg', 'amrfinderplus'])) {
+        error "ARGNORM: tool must be argsoap, deeparg or amrfinderplus, not '${tool}'"
     }
     """
     # ARGs-OAP 4.0.0 writes a header row (qseqid sseqid ...); argNorm reads the

@@ -84,8 +84,8 @@ import pandas as pd
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from id_columns import read_table  # noqa: E402
-from summary_common import (CPGE_GE_SOURCE, CPGE_LABEL, NA_NOT_RUN, die, first_value, natural_key, norm_taxon,  # noqa: E402
-                            parse_versions, sample_status, sort_natural, strip_gtdb, warn)
+from summary_common import (CPGE_GE_SOURCE, CPGE_LABEL, IS_NEAR_KB, NA_NOT_RUN, die, first_value,  # noqa: E402
+                            natural_key, norm_taxon, parse_versions, sample_status, sort_natural, strip_gtdb, warn)
 from summary_taxonomy import (build_taxonomy, load_taxonomy, load_watchlist, mark_low_depth,  # noqa: E402
                               prevalence_table, species_rank, watchlist_table)
 from summary_args import (METHOD_LABELS, annotate_args, annotate_rgi, arg_tables,  # noqa: E402
@@ -101,12 +101,14 @@ from summary_mags import (load_dereplication, load_mags, mag_abundance_frame, ma
 from summary_bin_args import arg_cluster_sharing_table, arg_mag_long_table, load_bin_clusters  # noqa: E402
 from summary_catalog import stage_status  # noqa: E402
 from summary_sarg import load_args_oap, sarg_sample_counts, sarg_status, sarg_tables  # noqa: E402
-from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_deeparg_card_table, arg_sarg_card_table,  # noqa: E402
-                             card_catalog, load_argnorm, sarg_calls, unmapped_warning)
+from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_contig_amrfinderplus_table,  # noqa: E402
+                             arg_contig_method_overlap_table, arg_deeparg_card_table, arg_sarg_card_table,
+                             card_catalog, load_argnorm, load_argnorm_amrfinderplus, sarg_calls, unmapped_warning)
 from summary_nonpareil import load_nonpareil, low_coverage, merge_nonpareil, sample_columns  # noqa: E402
-from summary_contigs import (arg_contig_hosts_table, arg_contig_long_table, arg_rows,  # noqa: E402
-                             contig_mobile_table, has_checkv, has_genomad, load_arg_gene_abundance,
-                             load_contig_table)
+from summary_contigs import (arg_contig_hosts_table, arg_contig_is_elements_table,  # noqa: E402
+                             arg_contig_long_table, arg_rows, contig_integrons_table, contig_mobile_table,
+                             has_amrfinderplus, has_checkv, has_genomad, has_integron, has_isescan,
+                             load_arg_gene_abundance, load_contig_table, load_integrons, load_is_elements)
 from summary_figures import (FigureWriter, fig_args, fig_arg_contig_hosts, fig_cog, fig_mag_abundance,  # noqa: E402
                              fig_mag_quality, fig_method_by_category, fig_method_upset, fig_nonpareil, fig_qc,
                              fig_sarg, fig_taxonomy, fig_watchlist, short_count)
@@ -513,6 +515,24 @@ def method_notes(ctx):
                      "bin and geNomad class: physical linkage of an ARG and its host, counted in genes on contigs."
                      + (f" CheckV{where('checkv')} rates geNomad's viruses and proviruses (arg_contig_mobile "
                         "arg_genes_viral_checkv_*)." if "checkv" in ran else ""))
+    if "contig_integrons" in t:
+        notes.append(f"Integrons: IntegronFinder{where('integronfinder')} in default mode on the contigs (complete "
+                     "integrons, In0, CALIN: contig_integrons); an ARG gene with at least half its length inside an "
+                     "integron's span counts as in it (arg_contig_mobile arg_genes_in_integron). The more sensitive "
+                     "--local-max search is not used: it adds weak CALIN calls that change with the assembly.")
+    if "arg_contig_is_elements" in t or ("arg_contig_mobile" in t and "arg_genes_near_is" in t["arg_contig_mobile"][0]):
+        notes.append(f"IS elements: ISEScan{where('isescan')} on the contigs that carry an ARG gene (DeepARG or "
+                     "AMRFinderPlus), not on whole assemblies (arg_contig_is_elements); each ARG gene's nearest IS "
+                     "element on its contig and the distance are in the contig table, and arg_contig_mobile counts "
+                     f"the ARG genes within {IS_NEAR_KB} of one (arg_genes_near_is). ISEScan's E-value "
+                     "cutoffs depend on how much sequence it searches, so elements near the cutoff, and its "
+                     "complete / partial call, can change with the set of contigs.")
+    if "arg_contig_amrfinderplus" in t:
+        notes.append(f"Contig ARGs, second tool: AMRFinderPlus{where('amrfinderplus')} in combined mode (the contigs "
+                     "with their Pyrodigal proteins and GFF, so allele and exact matches of the nucleotide sequence "
+                     "are kept), with --plus and no organism; its AMR genes are placed on the Pyrodigal genes, "
+                     "mapped to CARD by argNorm (arg_contig_amrfinderplus) and compared with DeepARG's gene by "
+                     "gene (arg_contig_method_overlap). DeepARG's tables are unchanged.")
     if "arg_mag_long" in t:
         notes.append("MAG ARGs: the contig DeepARG hits on each refined MAG's contigs, clustered with MMseqs2 at "
                      "90-100 % identity (arg_mag_long; arg_cluster_sharing at 90 %).")
@@ -611,6 +631,7 @@ def main(argv=None):
         rgi, rgi_kmer, rgi_ran, rgi_kmer_ran = load_rgi(root)
         sarg, sarg_cells, sarg_ran = load_args_oap(root)
         an_sarg, an_sran, an_deep, an_dran = load_argnorm(root)
+        an_amr, _an_aran = load_argnorm_amrfinderplus(root)
         if an_sarg is not None and sarg_cells is not None:
             # a sample where ARGs-OAP found no SARG hit has no blastout.filtered.txt, so no argNorm table: it ran,
             # with no gene (a not_normalised sample has no hit table either, and stays NA_not_run)
@@ -618,6 +639,8 @@ def main(argv=None):
         func = load_read_functional(root)
         mc = load_microbecensus(root)
         contig_table = load_contig_table(root)
+        integrons = load_integrons(root)
+        is_elements = load_is_elements(root)
         contig_args = arg_rows(contig_table)
         assembly = load_assembly(root)
         mags = load_mags(root)
@@ -650,6 +673,9 @@ def main(argv=None):
                                 ("mag_functional", mags is not None and mags["bakta"]),
                                 ("gunc", mags is not None and mags.get("gunc", False)),
                                 ("checkv", has_checkv(contig_args)), ("nonpareil", nonpareil is not None),
+                                ("amrfinderplus", has_amrfinderplus(contig_table)),
+                                ("integronfinder", integrons is not None or has_integron(contig_table)),
+                                ("isescan", is_elements is not None or has_isescan(contig_table)),
                                 ("dereplication", derep is not None),
                                 # no table of its own: MetaBAT2's depth columns (the binning tables)
                                 ("multisample", "MULTISAMPLE_SPLIT_DEPTH" in processes
@@ -662,7 +688,11 @@ def main(argv=None):
                         "kmarvel": kmarvel, "kmarvel_ran": kran, "rgi": rgi, "rgi_kmer": rgi_kmer, "rgi_ran": rgi_ran,
                         "rgi_kmer_ran": rgi_kmer_ran, "sarg": sarg, "sarg_cells": sarg_cells,
                         "sarg_ran": sarg_ran, "an_sarg": an_sarg, "an_sran": an_sran, "an_deep": an_deep,
-                        "an_dran": an_dran, "func": func, "mc": mc, "contig_args": contig_args,
+                        # AMRFinderPlus' argNorm rows serve only arg_contig_amrfinderplus, built from the contig
+                        # table's amrfinderplus columns (--contig_tax_and_arg): without them they are not read
+                        "an_dran": an_dran, "an_amr": an_amr if has_amrfinderplus(contig_table) else None,
+                        "integrons": integrons, "is_elements": is_elements,
+                        "func": func, "mc": mc, "contig_args": contig_args,
                         "contig_table": contig_table, "assembly": assembly, "mags": mags, "derep": derep,
                         "clusters": clusters,
                         "cfunc": cfunc, "arg_abund": arg_abund, "samples": names,
@@ -785,9 +815,9 @@ def main(argv=None):
 
     # ---- argNorm's CARD mapping of the ARGs-OAP and DeepARG hits (roadmap Phase 27b): the CARD gene family,
     # gene key and tier of the K-MARVEL database's CARD metadata; ARGs-OAP joins the method comparison
-    an_sarg, an_deep, an_catalog = None, {}, None
+    an_sarg, an_deep, an_amr, an_catalog = None, {}, {}, None
     an_sran = set().union(*[b["an_sran"] for b in batches])
-    if any(b["an_sarg"] is not None or b["an_deep"] is not None for b in batches):
+    if any(b["an_sarg"] is not None or b["an_deep"] is not None or b["an_amr"] is not None for b in batches):
         if args.args_oap_min_hits < 1:
             die(f"--args-oap-min-hits {args.args_oap_min_hits}: must be at least 1")
         an_catalog = card_catalog(args.kmarvel_db)
@@ -802,6 +832,8 @@ def main(argv=None):
             an_sarg = annotate_card(pd.concat(parts, ignore_index=True), an_catalog, an_families, an_rules, an_snps)
         an_deep = {b["label"]: annotate_card(b["an_deep"], an_catalog, an_families, an_rules, an_snps)
                    for b in batches if b["an_deep"] is not None}
+        an_amr = {b["label"]: annotate_card(b["an_amr"], an_catalog, an_families, an_rules, an_snps)
+                  for b in batches if b["an_amr"] is not None}
         unmapped_warning(an_sarg, pd.concat(list(an_deep.values()), ignore_index=True) if an_deep else None)
 
     # ---- ARGs (read level): K-MARVEL calls, and RGI bwt genes at or above --rgi-min-coverage
@@ -814,7 +846,7 @@ def main(argv=None):
         methods_ran["rgi"] = rgi_ran
     comparison, comparison_all, rgi_all, calls_by = None, None, None, {}
     if not methods_ran:
-        align_tiers([an_sarg, *an_deep.values()], [])  # one tier per gene among argNorm's hits
+        align_tiers([an_sarg, *an_deep.values()], [], list(an_amr.values()))  # one tier per gene among argNorm's hits
     if methods_ran:
         primary = args.arg_primary
         if primary == "auto":
@@ -851,7 +883,7 @@ def main(argv=None):
             warn(f"{len(conflicts)} genes had different tiers in different ARG methods; each takes the "
                  f"{METHOD_LABELS[primary]} tier: {', '.join(conflicts[:10])}")
         # argNorm's hits of the same genes take those tiers too (arg_sarg_card, arg_deeparg_card, the comparison)
-        align_tiers([an_sarg, *an_deep.values()], list(frames.values()))
+        align_tiers([an_sarg, *an_deep.values()], list(frames.values()), list(an_amr.values()))
         if rgi_all is not None:
             calls_by["rgi"] = rgi_all[rgi_all["rgi_detected"]].copy() if not rgi_all.empty else rgi_all
         summary["arg_primary"] = METHOD_LABELS[primary]
@@ -976,6 +1008,12 @@ def main(argv=None):
 
     # ---- contig-level ARGs on geNomad's plasmids, viruses and proviruses (per assembly: a co-assembly is one
     # row set, not a sample)
+    integ = contig_integrons_table([(b["label"], b["integrons"]) for b in batches])
+    if integ is not None:
+        tables["contig_integrons"] = (integ, False)
+    ise = arg_contig_is_elements_table([(b["label"], b["is_elements"]) for b in batches])
+    if ise is not None:
+        tables["arg_contig_is_elements"] = (ise, False)
     mobile = contig_mobile_table([(b["label"], b["contig_args"]) for b in batches])
     if mobile is not None:
         tables["arg_contig_mobile"] = (mobile, False)
@@ -1093,6 +1131,15 @@ def main(argv=None):
         if dcard is not None:
             tables["arg_deeparg_card"] = (sort_natural(dcard, ["batch", "assembly", "contig", "gene_id"]), False)
 
+    # ---- AMRFinderPlus on the contigs (roadmap Phase 32b, CT1): its AMR genes with argNorm's CARD view, and the
+    # genes each of the two contig ARG tools finds
+    amr = arg_contig_amrfinderplus_table([(b["label"], b["contig_table"], an_amr.get(b["label"])) for b in batches])
+    if amr is not None:
+        tables["arg_contig_amrfinderplus"] = (sort_natural(amr, ["batch", "assembly", "contig", "gene_id"]), False)
+        overlap = arg_contig_method_overlap_table([(b["label"], b["contig_table"]) for b in batches])
+        if overlap is not None:
+            tables["arg_contig_method_overlap"] = (sort_natural(overlap, ["batch", "assembly", "found_by"]), False)
+
     # ---- contig-level functional profile (never merged with the read-level one)
     cfunc = merge_contig_functional([b["cfunc"] for b in batches])
     cfunc_ctx = None
@@ -1199,6 +1246,11 @@ def main(argv=None):
             "gunc": any(b["mags"] is not None and "gunc" not in b["found"] for b in batches),
             "genomad": any("contig_arg" in b["found"] and "genomad" not in b["found"] for b in batches),
             "checkv": any("genomad" in b["found"] and "checkv" not in b["found"] for b in batches),
+            "amrfinderplus": any("contig_arg" in b["found"] and "amrfinderplus" not in b["found"] for b in batches),
+            "integronfinder": any((b["assembly"] is not None or "contig_arg" in b["found"])
+                                  and "integronfinder" not in b["found"] for b in batches),
+            "isescan": any((b["assembly"] is not None or "contig_arg" in b["found"])
+                           and "isescan" not in b["found"] for b in batches),
         },
     }
     ctx["method_notes"], arg_notes = method_notes(ctx)

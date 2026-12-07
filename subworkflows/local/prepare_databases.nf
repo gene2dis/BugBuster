@@ -19,6 +19,7 @@ include { DOWNLOAD_DEEPARG_DB     } from '../../modules/local/format_db/main'
 include { FORMAT_CHECKM2_DB       } from '../../modules/local/format_db/main'
 include { FORMAT_GUNC_DB          } from '../../modules/local/format_db/main'
 include { FORMAT_CHECKV_DB        } from '../../modules/local/format_db/main'
+include { FORMAT_AMRFINDERPLUS_DB } from '../../modules/local/format_db/main'
 include { FORMAT_EGGNOG_DB        } from '../../modules/local/format_db/main'
 include { FORMAT_DBCAN_DB         } from '../../modules/local/format_db/main'
 include { FORMAT_BAKTA_DB         } from '../../modules/local/format_db/main'
@@ -56,6 +57,7 @@ workflow PREPARE_DATABASES {
     ch_metabuli_taxdump = channel.empty()
     ch_genomad_db       = channel.empty()
     ch_checkv_db        = channel.empty()
+    ch_amrfinderplus_db = channel.empty()
     ch_gtdbtk_db        = channel.empty()
     ch_checkm2_db       = channel.empty()
     ch_gunc_db          = channel.empty()
@@ -271,6 +273,17 @@ workflow PREPARE_DATABASES {
                 FORMAT_CHECKV_DB.out.versions, 'FORMAT_CHECKV_DB'))
         }
     }
+    // AMRFinderPlus on the contigs: the pinned database version, indexed in
+    // the tool's image (its version is reported by NFCORE_AMRFINDERPLUS_RUN)
+    if ( flagOn(params.amrfinderplus_prediction) ) {
+        if ( params.custom_amrfinderplus_db ) {
+            ch_amrfinderplus_db = channel.fromPath(params.custom_amrfinderplus_db, type: 'dir', checkIfExists: true)
+        } else {
+            ch_amrfinderplus_db = FORMAT_AMRFINDERPLUS_DB(channel.of(params.amrfinderplus_db)).amrfinderplus_db
+            ch_versions = ch_versions.mix(storedVersions(
+                FORMAT_AMRFINDERPLUS_DB.out.versions, 'FORMAT_AMRFINDERPLUS_DB'))
+        }
+    }
 
     //
     // GTDB-TK and CheckM2 databases for binning
@@ -477,6 +490,7 @@ workflow PREPARE_DATABASES {
     metabuli_taxdump       = ch_metabuli_taxdump     // [nodes.dmp, names.dmp] of the Metabuli database
     genomad_db             = ch_genomad_db
     checkv_db              = ch_checkv_db
+    amrfinderplus_db       = ch_amrfinderplus_db
     gtdbtk_db              = ch_gtdbtk_db
     checkm2_db             = ch_checkm2_db
     gunc_db                = ch_gunc_db

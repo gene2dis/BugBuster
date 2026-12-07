@@ -105,6 +105,8 @@ run, by pipeline step. Tools and databases that rest on the same publication sha
   - Steinegger, Martin & Söding, Johannes. MMseqs2 enables sensitive protein sequence searching for the analysis of massive data sets. *Nature Biotechnology* 35, 1026-1028 (2017). [doi:10.1038/nbt.3988](https://doi.org/10.1038/nbt.3988)
 - **DeepARG**, **DeepARG (database)**
   - Arango-Argoty, Gustavo, Garner, Emily, Pruden, Amy et al. DeepARG: a deep learning approach for predicting antibiotic resistance genes from metagenomic data. *Microbiome* 6, 23 (2018). [doi:10.1186/s40168-018-0401-z](https://doi.org/10.1186/s40168-018-0401-z)
+- **AMRFinderPlus**, **AMRFinderPlus (database)**
+  - Feldgarden, Michael, Brover, Vyacheslav, Gonzalez-Escalona, Narjol et al. AMRFinderPlus and the Reference Gene Catalog facilitate examination of the genomic links among antimicrobial resistance, stress response, and virulence. *Scientific Reports* 11, 12728 (2021). [doi:10.1038/s41598-021-91456-0](https://doi.org/10.1038/s41598-021-91456-0)
 - **DIAMOND**
   - Buchfink, Benjamin, Reuter, Klaus & Drost, Hajk-Georg. Sensitive protein alignments at tree-of-life scale using DIAMOND. *Nature Methods* 18, 366-368 (2021). [doi:10.1038/s41592-021-01101-x](https://doi.org/10.1038/s41592-021-01101-x)
 - **Pyrodigal**
@@ -119,6 +121,10 @@ run, by pipeline step. Tools and databases that rest on the same publication sha
   - Kim, Jaebeom & Steinegger, Martin. Metabuli: sensitive and specific metagenomic classification via joint analysis of amino acid and DNA. *Nature Methods* 21, 971-973 (2024). [doi:10.1038/s41592-024-02273-y](https://doi.org/10.1038/s41592-024-02273-y)
 - **geNomad**, **geNomad (database)**
   - Camargo, Antonio Pedro, Roux, Simon, Schulz, Frederik et al. Identification of mobile genetic elements with geNomad. *Nature Biotechnology* 42, 1303-1312 (2024). [doi:10.1038/s41587-023-01953-y](https://doi.org/10.1038/s41587-023-01953-y)
+- **IntegronFinder**
+  - Néron, Bertrand, Littner, Eloi, Haudiquet, Matthieu et al. IntegronFinder 2.0: identification and analysis of integrons across bacteria, with a focus on antibiotic resistance in Klebsiella. *Microorganisms* 10, 700 (2022). [doi:10.3390/microorganisms10040700](https://doi.org/10.3390/microorganisms10040700)
+- **ISEScan**
+  - Xie, Zhiqun & Tang, Haixu. ISEScan: automated identification of insertion sequence elements in prokaryotic genomes. *Bioinformatics* 33, 3340-3347 (2017). [doi:10.1093/bioinformatics/btx433](https://doi.org/10.1093/bioinformatics/btx433)
 - **CheckV**, **CheckV (database)**
   - Nayfach, Stephen, Camargo, Antonio Pedro, Schulz, Frederik et al. CheckV assesses the quality and completeness of metagenome-assembled viral genomes. *Nature Biotechnology* 39, 578-585 (2021). [doi:10.1038/s41587-020-00774-7](https://doi.org/10.1038/s41587-020-00774-7)
 - **HMMER**

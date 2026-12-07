@@ -590,15 +590,15 @@ cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.t
 NEXT_WORKDIR="${ACR_WORK}"
 expect_pass "arg_contig_level_report: BlobTools, Metabuli and DeepARG tables joined" arg_contig_level_report.py
 check_grep "arg_contig_level_report: tab-separated header with Metabuli's seven ranks" "Contig_tax_and_arg_prediction.tsv" \
-    "^Sample	contig_name	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	ARG_gene	.*	counts$"
+    "^Sample	contig_name	gene_id	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	ARG_gene	.*	counts$"
 check_grep "arg_contig_level_report: ARG joined to its contig, ranks from the lineage" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_0	1196	0.4005	3.7229	Bacteria	Pseudomonadota	Gammaproteobacteria	Moraxellales	Moraxellaceae	Acinetobacter	Acinetobacter baumannii	species	0.95811	ACRA	multidrug	"
+    "^test_sample2	k141_0	k141_0_1	1196	0.4005	3.7229	Bacteria	Pseudomonadota	Gammaproteobacteria	Moraxellales	Moraxellaceae	Acinetobacter	Acinetobacter baumannii	species	0.95811	ACRA	multidrug	"
 check_grep "arg_contig_level_report: genus-level call leaves species empty" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_820	1015	0.4138	1.9009	Bacteria	.*	Acinetobacter		genus	0.412783							$"
+    "^test_sample2	k141_820		1015	0.4138	1.9009	Bacteria	.*	Acinetobacter		genus	0.412783							$"
 check_grep "arg_contig_level_report: Viruses (acellular root) is the superkingdom" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_231	[^	]*	[^	]*	[^	]*	Viruses	Uroviricota	Caudoviricetes	Crassvirales	Suoliviridae	Cohcovirus		genus	"
+    "^test_sample2	k141_231	[^	]*	[^	]*	[^	]*	[^	]*	Viruses	Uroviricota	Caudoviricetes	Crassvirales	Suoliviridae	Cohcovirus		genus	"
 check_grep "arg_contig_level_report: unclassified contig kept with empty ranks" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_456	[^	]*	[^	]*	[^	]*								unclassified	0.0	"
+    "^test_sample2	k141_456		[^	]*	[^	]*	[^	]*								unclassified	0.0	"
 ACR_NOTAX="${WORK}/arg_contig_level_report_notax"
 mkdir -p "${ACR_NOTAX}"
 cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \
@@ -617,9 +617,9 @@ head -1 "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mappin
 NEXT_WORKDIR="${ACR_NOARG}"
 expect_pass "arg_contig_level_report: header-only DeepARG table (no gene called)" arg_contig_level_report.py
 check_grep "arg_contig_level_report: header-only DeepARG table keeps the header" "Contig_tax_and_arg_prediction.tsv" \
-    "^Sample	contig_name	contig_length	GC	coverage	superkingdom	.*	ARG_gene	.*	counts$"
+    "^Sample	contig_name	gene_id	contig_length	GC	coverage	superkingdom	.*	ARG_gene	.*	counts$"
 check_grep "arg_contig_level_report: header-only DeepARG table keeps the contigs, ARG columns empty" "Contig_tax_and_arg_prediction.tsv" \
-    "^test_sample2	k141_0	1196	0.4005	3.7229	Bacteria	.*	species	0.95811							$"
+    "^test_sample2	k141_0		1196	0.4005	3.7229	Bacteria	.*	species	0.95811							$"
 
 #
 # bin_contig_labels.py + the report's bin columns (Phase 9b, L5 a): contig ->
@@ -664,7 +664,7 @@ rm -f "${ACB_WORK}/Contig_tax_and_arg_prediction.tsv"
 NEXT_WORKDIR="${ACB_WORK}"
 expect_pass "arg_contig_level_report: with bin tables" arg_contig_level_report.py
 check_grep "arg_contig_level_report: bin columns after the NCBI ranks" "Contig_tax_and_arg_prediction.tsv" \
-    "^Sample	contig_name	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	bin	bin_gtdb_classification	ARG_gene	"
+    "^Sample	contig_name	gene_id	contig_length	GC	coverage	superkingdom	phylum	class	order	family	genus	species	taxonomy_rank	taxonomy_score	bin	bin_gtdb_classification	ARG_gene	"
 check_grep "arg_contig_level_report: binned contig keeps its Metabuli ranks and gets the GTDB string" "Contig_tax_and_arg_prediction.tsv" \
     "^test_sample2	k141_0	.*	Acinetobacter baumannii	species	0.95811	binette_bin1	d__Bacteria;.*;s__Acinetobacter baumannii	ACRA	"
 check_grep "arg_contig_level_report: unbinned contig has empty bin columns" "Contig_tax_and_arg_prediction.tsv" \
@@ -839,6 +839,173 @@ cp "${ACR_WORK}"/test_sample2_* "${ACC_WORK}/test_sample2_checkv_quality_summary
 rm -f "${ACCN_WORK}/Contig_tax_and_arg_prediction.tsv"
 NEXT_WORKDIR="${ACCN_WORK}"
 expect_err "arg_contig_level_report: CheckV tables without geNomad's fail" "ERROR: CheckV quality summaries but no geNomad tables" arg_contig_level_report.py
+
+# arg_contig_level_report.py with AMRFinderPlus (roadmap Phase 32b, CT1): a
+# synthetic combined-mode table (AMRFinderPlus 4.2 header) for the base
+# fixtures. k141_0_1 is called by both tools (one row); k141_0_2 only by
+# AMRFinderPlus, twice: an allele from the contig sequence (Protein id NA,
+# placed on the gene by coordinates) and a BLASTP row, of which the allele is
+# kept; a nucleotide call on k141_820 overlaps no gene and keeps its own row
+# with an empty gene_id; a STRESS row is left out.
+#
+echo "--- arg_contig_level_report.py (AMRFinderPlus) ---"
+ACA_WORK="${WORK}/arg_contig_level_report_amrfinderplus"
+mkdir -p "${ACA_WORK}"
+cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_classifications.tsv" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG" "${ACA_WORK}/"
+AMR_HEADER="Protein id\tContig id\tStart\tStop\tStrand\tElement symbol\tElement name\tScope\tType\tSubtype\tClass\tSubclass\tMethod\tTarget length\tReference sequence length\t%% Coverage of reference\t%% Identity to reference\tAlignment length\tClosest reference accession\tClosest reference name\tHMM accession\tHMM description\n"
+{
+    printf "${AMR_HEADER}"
+    printf "k141_0_1\tk141_0\t1\t397\t+\tacrF\tmultidrug efflux RND transporter AcrF\tplus\tAMR\tAMR\tEFFLUX\tEFFLUX\tBLASTP\t132\t1034\t12.77\t91.00\t132\tWP_000000001.1\tAcrF\tNA\tNA\n"
+    printf "NA\tk141_0\t1010\t1148\t+\tblaMUN-1\tclass A beta-lactamase MUN-1\tcore\tAMR\tAMR\tBETA-LACTAM\tBETA-LACTAM\tALLELEX\t46\t302\t100.00\t100.00\t46\tWP_000000002.1\tMUN-1\tNA\tNA\n"
+    printf "k141_0_2\tk141_0\t1000\t1150\t+\tblaMUN\tclass A beta-lactamase MUN\tcore\tAMR\tAMR\tBETA-LACTAM\tBETA-LACTAM\tBLASTP\t50\t302\t96.36\t100.00\t50\tWP_000000002.1\tMUN-1\tNA\tNA\n"
+    printf "NA\tk141_820\t400\t900\t-\ttet(Q)\ttetracycline resistance protein Tet(Q)\tcore\tAMR\tAMR\tTETRACYCLINE\tTETRACYCLINE\tEXACTX\t167\t641\t100.00\t100.00\t167\tWP_000000003.1\tTet(Q)\tNA\tNA\n"
+    printf "k141_456_1\tk141_456\t5\t200\t+\tmerR\tmercury resistance regulator MerR\tplus\tSTRESS\tMETAL\tMERCURY\tMERCURY\tBLASTP\t65\t144\t45.00\t80.00\t65\tWP_000000004.1\tMerR\tNA\tNA\n"
+} > "${ACA_WORK}/test_sample2.amrfinderplus.tsv"
+printf "##gff-version  3\nk141_0\tpyrodigal_v3.7.1\tCDS\t1\t397\t50.0\t+\t0\tID=k141_0_1;partial=10;\nk141_0\tpyrodigal_v3.7.1\tCDS\t1000\t1150\t50.0\t+\t0\tID=k141_0_2;partial=00;\nk141_820\tpyrodigal_v3.7.1\tCDS\t10\t300\t50.0\t+\t0\tID=k141_820_1;\nk141_456\tpyrodigal_v3.7.1\tCDS\t5\t200\t50.0\t+\t0\tID=k141_456_1;\n" \
+    | gzip > "${ACA_WORK}/test_sample2.gff.gz"
+NEXT_WORKDIR="${ACA_WORK}"
+expect_pass "arg_contig_level_report: with an AMRFinderPlus table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: AMRFinderPlus columns after DeepARG's" "Contig_tax_and_arg_prediction.tsv" \
+    "	alignment_evalue	counts	amrfinderplus_symbol	amrfinderplus_name	amrfinderplus_class	amrfinderplus_subclass	amrfinderplus_method	amrfinderplus_identity	amrfinderplus_coverage	amrfinderplus_accession	amrfinderplus_start	amrfinderplus_stop$"
+check_grep "arg_contig_level_report: a gene both tools call is one row" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	multidrug	.*	acrF	multidrug efflux RND transporter AcrF	EFFLUX	EFFLUX	BLASTP	91.00	12.77	WP_000000001.1	1	397$"
+check_grep "arg_contig_level_report: an allele from the contig sequence is placed on its gene, over the gene's BLASTP row" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_2	.*								blaMUN-1	class A beta-lactamase MUN-1	BETA-LACTAM	BETA-LACTAM	ALLELEX	100.00	100.00	WP_000000002.1	1010	1148$"
+check_grep "arg_contig_level_report: a call on no predicted gene keeps its own row with an empty gene_id" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_820		.*	tet(Q)	.*	EXACTX	"
+for absent in "	blaMUN	" "	merR	"; do
+    if grep -qF "${absent}" "${ACA_WORK}/Contig_tax_and_arg_prediction.tsv"; then
+        echo "✗ arg_contig_level_report: no row for '${absent//	/}' (duplicate on a gene, or not AMR)"; FAIL=$((FAIL + 1))
+    else
+        echo "✓ arg_contig_level_report: no row for '${absent//	/}' (duplicate on a gene, or not AMR)"; PASS=$((PASS + 1))
+    fi
+done
+# An AMRFinderPlus table with AMR rows but no GFF to place them fails
+ACAN_WORK="${WORK}/arg_contig_level_report_amrfinderplus_nogff"
+mkdir -p "${ACAN_WORK}"
+cp "${ACA_WORK}"/test_sample2_* "${ACA_WORK}/test_sample2.amrfinderplus.tsv" "${ACAN_WORK}/"
+NEXT_WORKDIR="${ACAN_WORK}"
+expect_err "arg_contig_level_report: AMRFinderPlus rows without a GFF fail" \
+    "ERROR: AMRFinderPlus table for test_sample2 but no Pyrodigal GFF (test_sample2.gff.gz)" arg_contig_level_report.py
+# A header-only AMRFinderPlus table (no AMR gene) still gives the columns,
+# and the DeepARG rows are those of a run without AMRFinderPlus
+ACAE_WORK="${WORK}/arg_contig_level_report_amrfinderplus_empty"
+mkdir -p "${ACAE_WORK}"
+cp "${ACA_WORK}"/test_sample2_* "${ACAE_WORK}/"
+printf "${AMR_HEADER}" > "${ACAE_WORK}/test_sample2.amrfinderplus.tsv"
+NEXT_WORKDIR="${ACAE_WORK}"
+expect_pass "arg_contig_level_report: header-only AMRFinderPlus table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: header-only AMRFinderPlus table still gives the columns" "Contig_tax_and_arg_prediction.tsv" \
+    "	counts	amrfinderplus_symbol	.*	amrfinderplus_stop$"
+if [ "$(cut -f1-22 "${ACAE_WORK}/Contig_tax_and_arg_prediction.tsv" | tail -n +2 | md5sum)" = \
+     "$(cut -f1-22 "${ACR_WORK}/Contig_tax_and_arg_prediction.tsv" 2>/dev/null | tail -n +2 | md5sum)" ]; then
+    echo "✓ arg_contig_level_report: header-only AMRFinderPlus table keeps the DeepARG rows"; PASS=$((PASS + 1))
+else
+    echo "✗ arg_contig_level_report: header-only AMRFinderPlus table keeps the DeepARG rows"; FAIL=$((FAIL + 1))
+fi
+
+# arg_contig_level_report.py with IntegronFinder (roadmap Phase 32b, CT2): the
+# positive control tests/data/integronfinder/ - the real IntegronFinder 2.0.5
+# output and Pyrodigal GFF of NCBI OQ116833.1, a class 1 integron (intI1 and
+# three cassettes, 4-4126) followed by sul1 (4120-4959) - as assembly sampleI,
+# with synthetic BlobTools, Metabuli and DeepARG tables for its one contig:
+# DeepARG hits on the VIM-4 (OQ116833.1_2) and aadA1 (OQ116833.1_4) cassettes
+# and on sul1 (OQ116833.1_6), which lies outside the integron's span (7 bp
+# overlap).
+#
+echo "--- arg_contig_level_report.py (IntegronFinder) ---"
+ACI_WORK="${WORK}/arg_contig_level_report_integronfinder"
+mkdir -p "${ACI_WORK}"
+cp "${REPO_DIR}/tests/data/integronfinder/sampleI_filtered_contigs.integrons" \
+   "${REPO_DIR}/tests/data/integronfinder/sampleI.gff.gz" "${ACI_WORK}/"
+{
+    head -n 11 "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" | sed 's/test_sample2/sampleI/g'
+    printf "OQ116833.1\t4966\t0.5600\t0\t12.5000\n"
+} > "${ACI_WORK}/sampleI_Blob_table.sampleI.blobDB.table.txt"
+printf "#is_classified\tname\ttaxID\tquery_length\tscore\te_value\trank\tlineage\ttaxID:match_count\n1\tOQ116833.1\t67825\t4966\t0.91\t1e-07\tspecies\t-_cellular organisms;d_Bacteria;p_Pseudomonadota;c_Gammaproteobacteria;o_Enterobacterales;f_Enterobacteriaceae;g_Citrobacter;s_Citrobacter portucalensis\t\n" \
+    > "${ACI_WORK}/sampleI_classifications.tsv"
+{
+    head -n 1 "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG"
+    printf "VIM-4\t1\t266\tOQ116833.1_2\tbeta-lactam\tX|FEATURES|VIM-4|beta-lactam|VIM-4\t1.0\t100.0\t266\t540.0\t1e-150\t1\n"
+    printf "AADA\t1\t259\tOQ116833.1_4\taminoglycoside\tX|FEATURES|aadA|aminoglycoside|aadA\t1.0\t99.6\t259\t520.0\t1e-140\t1\n"
+    printf "SUL1\t1\t279\tOQ116833.1_6\tsulfonamide\tX|FEATURES|sul1|sulfonamide|sul1\t1.0\t100.0\t279\t560.0\t1e-160\t1\n"
+} > "${ACI_WORK}/sampleI_contigs_deep_arg.out.mapping.ARG"
+NEXT_WORKDIR="${ACI_WORK}"
+expect_pass "arg_contig_level_report: with an IntegronFinder table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: integron columns after the ARG columns" "Contig_tax_and_arg_prediction.tsv" \
+    "	alignment_evalue	counts	integron_id	integron_type$"
+check_grep "arg_contig_level_report: a cassette gene lies in the complete integron (VIM-4)" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_2	.*	VIM-4	.*	integron_01	complete$"
+check_grep "arg_contig_level_report: a cassette gene lies in the complete integron (aadA)" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_4	.*	AADA	.*	integron_01	complete$"
+check_grep "arg_contig_level_report: a gene that only touches the integron is outside it (sul1)" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_6	.*	SUL1	.*		$"
+# an integron table without rows (no integron, or a stub) still gives the columns, empty
+ACIE_WORK="${WORK}/arg_contig_level_report_integronfinder_empty"
+mkdir -p "${ACIE_WORK}"
+cp "${ACI_WORK}"/sampleI_Blob_table* "${ACI_WORK}"/sampleI_classifications.tsv "${ACI_WORK}"/sampleI_contigs_deep_arg.out.mapping.ARG "${ACIE_WORK}/"
+: > "${ACIE_WORK}/sampleI_filtered_contigs.integrons"
+NEXT_WORKDIR="${ACIE_WORK}"
+expect_pass "arg_contig_level_report: empty IntegronFinder table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: empty IntegronFinder table gives empty integron columns" "Contig_tax_and_arg_prediction.tsv" \
+    "^sampleI	OQ116833.1	OQ116833.1_2	.*	VIM-4	.*		$"
+# integrons with ARG genes but no GFF to place them fail
+ACIN_WORK="${WORK}/arg_contig_level_report_integronfinder_nogff"
+mkdir -p "${ACIN_WORK}"
+cp "${ACI_WORK}"/sampleI_Blob_table* "${ACI_WORK}"/sampleI_classifications.tsv "${ACI_WORK}"/sampleI_contigs_deep_arg.out.mapping.ARG \
+   "${ACI_WORK}/sampleI_filtered_contigs.integrons" "${ACIN_WORK}/"
+NEXT_WORKDIR="${ACIN_WORK}"
+expect_err "arg_contig_level_report: integrons without a GFF fail" \
+    "ERROR: IntegronFinder tables for sampleI but no Pyrodigal GFF (sampleI.gff.gz)" arg_contig_level_report.py
+
+# arg_contig_level_report.py with ISEScan (roadmap Phase 32b, CT3): a
+# synthetic ISEScan 1.7.3 table (real column layout) for the base fixtures:
+# on k141_0 a complete IS3 element at 500-1200 (103 bp from ACRA's gene
+# k141_0_1, 1-397) and a partial IS256 at 2000-2900; no element on the other
+# contigs. A zero-byte table (ISEScan found nothing) still gives the columns.
+#
+echo "--- arg_contig_level_report.py (ISEScan) ---"
+ACS_WORK="${WORK}/arg_contig_level_report_isescan"
+mkdir -p "${ACS_WORK}"
+cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_classifications.tsv" \
+   "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG" "${ACS_WORK}/"
+printf "##gff-version  3\nk141_0\tpyrodigal_v3.7.1\tCDS\t1\t397\t50.0\t+\t0\tID=k141_0_1;partial=10;\n" | gzip > "${ACS_WORK}/test_sample2.gff.gz"
+{
+    printf "seqID\tfamily\tcluster\tisBegin\tisEnd\tisLen\tncopy4is\tstart1\tend1\tstart2\tend2\tscore\tirId\tirLen\tnGaps\torfBegin\torfEnd\tstrand\torfLen\tE-value\tE-value4copy\ttype\tov\ttir\n"
+    printf "k141_0\tIS256\tIS256_47\t2000\t2900\t901\t1\t0\t0\t0\t0\t0\t0\t0\t0\t2000\t2900\t+\t901\t8.4e-11\t8.4e-11\tp\t0\t-\n"
+    printf "k141_0\tIS3\tIS3_12\t500\t1200\t701\t2\t500\t520\t1180\t1200\t30\t18\t21\t0\t540\t1160\t-\t621\t2e-60\t2e-60\tc\t0\tTGTAAGGCTTAC:GTAAGCCTTACA\n"
+} > "${ACS_WORK}/test_sample2.isescan.tsv"
+NEXT_WORKDIR="${ACS_WORK}"
+expect_pass "arg_contig_level_report: with an ISEScan table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: IS columns after the ARG columns" "Contig_tax_and_arg_prediction.tsv" \
+    "	alignment_evalue	counts	is_nearest_family	is_nearest_type	is_distance_bp$"
+check_grep "arg_contig_level_report: the nearest IS element and its distance" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	.*	IS3	complete	103$"
+check_grep "arg_contig_level_report: a contig without IS elements has empty IS columns" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_456		.*			$"
+# an overlapping element is at distance 0
+ACSO_WORK="${WORK}/arg_contig_level_report_isescan_overlap"
+mkdir -p "${ACSO_WORK}"
+cp "${ACS_WORK}"/test_sample2_* "${ACS_WORK}/test_sample2.gff.gz" "${ACSO_WORK}/"
+rm -f "${ACSO_WORK}/Contig_tax_and_arg_prediction.tsv"
+sed 's/\t500\t1200\t701\t/\t300\t1200\t901\t/' "${ACS_WORK}/test_sample2.isescan.tsv" > "${ACSO_WORK}/test_sample2.isescan.tsv"
+NEXT_WORKDIR="${ACSO_WORK}"
+expect_pass "arg_contig_level_report: an IS element overlapping an ARG gene" arg_contig_level_report.py
+check_grep "arg_contig_level_report: an overlapping IS element is at distance 0" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	.*	IS3	complete	0$"
+# a zero-byte table (ISEScan found no element) gives the columns, empty
+ACSE_WORK="${WORK}/arg_contig_level_report_isescan_empty"
+mkdir -p "${ACSE_WORK}"
+cp "${ACS_WORK}"/test_sample2_* "${ACSE_WORK}/"
+rm -f "${ACSE_WORK}/Contig_tax_and_arg_prediction.tsv"
+: > "${ACSE_WORK}/test_sample2.isescan.tsv"
+NEXT_WORKDIR="${ACSE_WORK}"
+expect_pass "arg_contig_level_report: empty ISEScan table (none found)" arg_contig_level_report.py
+check_grep "arg_contig_level_report: empty ISEScan table gives empty IS columns" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	.*			$"
 
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="

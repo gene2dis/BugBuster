@@ -43,8 +43,12 @@ mmseqs	MMseqs2	tool	steinegger2017	PMID 29035372	Gene calling and contig-level A
 blobtools	BlobTools	tool	laetsch2017	crossref; F1000Research, not in PubMed	Contig taxonomy and viruses
 metabuli	Metabuli	tool	kim2024	PMID 38769467	Contig taxonomy and viruses
 deeparg	DeepARG	tool	arangoargoty2018	PMID 29391044	Gene calling and contig-level ARG prediction
+amrfinderplus	AMRFinderPlus	tool	feldgarden2021	PMID 34135355	Gene calling and contig-level ARG prediction
+amrfinderplus_database	AMRFinderPlus (database)	database	feldgarden2021	PMID 34135355 (the Reference Gene Catalog); cite the tool	Gene calling and contig-level ARG prediction
 diamond	DIAMOND	tool	buchfink2021	PMID 33828273 (README: v2 paper; 2015 paper only up to v0.9.25)	Gene calling and contig-level ARG prediction
 genomad	geNomad	tool	camargo2024	PMID 37735266	Contig taxonomy and viruses
+integronfinder	IntegronFinder	tool	neron2022	PMID 35456751 (IntegronFinder 2.0)	Contig taxonomy and viruses
+isescan	ISEScan	tool	xie2017	PMID 29077810	Contig taxonomy and viruses
 checkv	CheckV	tool	nayfach2021	PMID 33349699 (Nat Biotechnol 2021)	Contig taxonomy and viruses
 checkv_db	CheckV (database)	database	nayfach2021	PMID 33349699; cite the tool	Contig taxonomy and viruses
 hmmer	HMMER	tool	eddy2011	PMID 22039361 (HMMER3; used by CheckV)	Contig taxonomy and viruses

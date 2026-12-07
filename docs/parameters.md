@@ -182,6 +182,24 @@ Complete reference for all BugBuster pipeline parameters.
 - **Description**: Estimate the quality of geNomad's virus calls with CheckV 1.1.1 (`end_to_end`; DIAMOND 2.1.8, HMMER 3.4) against `--checkv_db`: completeness, host contamination and a quality tier for each assembly's virus contigs and geNomad's provirus regions. Needs `--genomad_prediction` (rejected at launch otherwise). Results in `06_contig_taxonomy/checkv/<sample>/<sample>_checkv/` (co-assembly: `checkv/coassembly/coassembly_checkv/`, or `checkv/coassembly/<group>/<group>_checkv/` with `--coassembly_group_by`); an assembly without virus calls gets a header-only `quality_summary.tsv`. With `--contig_tax_and_arg` too, the contig table gains the `checkv_*` columns and `arg_contig_mobile.tsv` counts ARG genes on virus contigs and in proviruses by tier. CheckV only reads its database. The tiers and the cost (8 CPUs and 8 GB requested): [manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv)
 - **Example**: `--genomad_prediction true --checkv_prediction true --custom_checkv_db /shared/databases/checkv/checkv-db-v1.5`
 
+### `--amrfinderplus_prediction`
+- **Type**: Boolean
+- **Default**: `false`
+- **Description**: Predict ARGs on each assembly's contigs with AMRFinderPlus 4.2.7 against `--amrfinderplus_db`, in combined mode: the contigs together with their Pyrodigal proteins and GFF (`-n -p -g`, the shared gene calling of `07_functional_annotation/gene_calling/`), so allele names and exact matches found in the nucleotide sequence are kept (protein mode alone reports the gene family wherever Pyrodigal's start codon differs from the reference's). `--plus` adds the stress-response and virulence genes to its own table; no `--organism` (a metagenome). Needs an assembly (rejected at launch otherwise). Results in `05_arg_prediction/contig_level/amrfinderplus/<sample>/`: `<sample>.amrfinderplus.tsv` and its argNorm CARD mapping `<sample>.amrfinderplus.argnorm.tsv`. With `--contig_tax_and_arg` too, its AMR rows join `Contig_tax_and_arg_prediction.tsv` (the `amrfinderplus_*` columns, one row per ARG gene of either tool, [manual, section 7.6](manual.md#76-contig-taxonomy-and-arg-table)) and `00_summary/` gains `arg_contig_amrfinderplus` and `arg_contig_method_overlap`. AMRFinderPlus also runs inside Bakta on the MAGs (`--mag_level_functional`); this flag is the contig run. Cost: [manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv) (8 CPUs, about 5 GB and 9 minutes on a 166 Mbp co-assembly)
+- **Example**: `--amrfinderplus_prediction true --custom_amrfinderplus_db /shared/databases/amrfinder/data/2026-10-29.1`
+
+### `--integronfinder_prediction`
+- **Type**: Boolean
+- **Default**: `false`
+- **Description**: Find integrons on each assembly's contigs with IntegronFinder 2.0.5 (nf-core `integronfinder`, default mode; it ships its models, so no database). Needs an assembly (rejected at launch otherwise). Results in `06_contig_taxonomy/integronfinder/<sample>/Results_Integron_Finder_<sample>_filtered_contigs/` (`.integrons`, `.summary`, `integron_finder.out`), and `00_summary/tables/contig_integrons.tsv` counts complete integrons, In0 (an integrase without cassettes) and CALIN (attC clusters without an integrase) per assembly. With `--contig_tax_and_arg` too, the contig table's ARG genes inside an integron get `integron_id` and `integron_type`, and `arg_contig_mobile.tsv` counts them (`arg_genes_in_integron`). IntegronFinder uses one CPU whatever it is given: about 0.2 s per contig, so about 1.5 h for a 28,000-contig co-assembly ([manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv)). Its more sensitive `--local-max` search is not used (it found only weak CALINs that change with the assembly); to add it, put `process { withName: 'NFCORE_INTEGRONFINDER' { ext.args = '--local-max' } }` in a `-c` file
+- **Example**: `--integronfinder_prediction true`
+
+### `--isescan_prediction`
+- **Type**: Boolean
+- **Default**: `false`
+- **Description**: Find insertion sequence (IS) elements with ISEScan 1.7.3 (nf-core `isescan`; it ships its models, so no database) on the contigs of each assembly that carry an ARG gene: a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`). So it needs an ARG tool on the contigs, `--contig_tax_and_arg` or `--arg_bin_clustering` (DeepARG) or `--amrfinderplus_prediction`, and an assembly (rejected at launch otherwise); an assembly without an ARG-bearing contig is skipped. On whole assemblies ISEScan costs about 26 h per Gbp at 8 CPUs; the ARG-bearing contigs were 7-8 % of the bases on the test assemblies (15-32 min). Results in `06_contig_taxonomy/isescan/<sample>/` (`<sample>.isescan.tsv`, `.sum`, `.gff`, the IS and ORF sequences; empty files when no element is found), and `00_summary/tables/arg_contig_is_elements.tsv` counts the elements on those contigs per family, complete and partial. With `--contig_tax_and_arg` too, every ARG gene on a contig with an element gets `is_nearest_family`, `is_nearest_type` and `is_distance_bp` (0 = overlapping) in the contig table, and `arg_contig_mobile.tsv` counts the ARG genes within 5 kb of one (`arg_genes_near_is`). The set of contigs, and so the near-cutoff calls, depend on which ARG tools ran ([manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv))
+- **Example**: `--contig_tax_and_arg true --amrfinderplus_prediction true --isescan_prediction true`
+
 ### `--contig_level_functional`
 - **Type**: Boolean
 - **Default**: `false`
@@ -289,6 +307,14 @@ Complete reference for all BugBuster pipeline parameters.
 - **Description**: CheckV database release for `--checkv_prediction`: the pinned NERSC file (`checkv-db-v1.5.tar.gz`; CheckV's own `download_database` takes whatever release is current). CheckV publishes no checksum: the download's size, the release in its `README.txt` and the files CheckV checks are verified, and the DIAMOND index is built with the image's DIAMOND, as `download_database` does
 - **Size**: 1.68 GB download, 6.4 GB unpacked with its DIAMOND index
 - **Example**: `--checkv_db v1.5`
+
+### `--amrfinderplus_db`
+- **Type**: String
+- **Default**: `2026-10-29.1`
+- **Options**: `2026-10-29.1`, `2025-12-03.1`
+- **Description**: AMRFinderPlus database version for `--amrfinderplus_prediction`: NCBI's folder of that version (`database/4.2/<version>/`), downloaded file by file and indexed with the image's `amrfinder_index`; `amrfinder_update` would fetch whatever version is current. NCBI publishes no checksum: the version in `version.txt` is checked and the database must load in `amrfinder` as that version. AMRFinderPlus 4.2.7 reads database format 4.2
+- **Size**: about 127 MB download, 245 MB indexed
+- **Example**: `--amrfinderplus_db 2026-10-29.1`
 
 ### `--checkm2_db`
 - **Type**: String
@@ -464,6 +490,11 @@ Override automatic downloads by providing custom database paths:
 - **Type**: String (directory path)
 - **Description**: Path to a local CheckV database directory; skips the download. It must hold `genome_db/checkv_reps.dmnd`, `genome_db/checkv_reps.tsv`, `genome_db/checkv_error.tsv`, `hmm_db/checkv_hmms.tsv` and `hmm_db/checkv_hmms/` (CheckV checks these before a run) and the release's `README.txt`, from which the version in `software_versions.yml` is read. A `checkv_reps.dmnd` built by an older DIAMOND 2.x reads fine (format version 3)
 - **Example**: `--custom_checkv_db /shared/databases/checkv/checkv-db-v1.5`
+
+### `--custom_amrfinderplus_db`
+- **Type**: String (directory path)
+- **Description**: Path to a local, indexed AMRFinderPlus database directory (`AMRProt.fa` and its BLAST files, `AMR.LIB` and its HMMER files, `version.txt`, ...); skips the download. A `<version>/` folder written by `amrfinder_update`, or the `amrfinderplus-db/<version>/` folder of a Bakta database, works; both are only read. AMRFinderPlus 4.2.7 takes database format 4.2; the version is recorded in `software_versions.yml`
+- **Example**: `--custom_amrfinderplus_db /shared/databases/amrfinder/data/2026-10-29.1`
 
 ### `--custom_rgi_card_db`
 - **Type**: String (directory path)

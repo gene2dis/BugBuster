@@ -8,6 +8,8 @@ NFCORE_ alias keeps its old name here too (FASTP, BAKTA_BAKTA before roadmap Pha
 earlier releases still count the stage when merged.
 """
 
+from summary_common import IS_NEAR_KB
+
 STAGES = [
     {
         "key": "qc", "title": "Read QC and host/contaminant removal",
@@ -130,6 +132,33 @@ STAGES = [
                    "by CheckV tier; needs --contig_tax_and_arg)",
         # its columns come with the contig stage's table, as geNomad's do
         "needs": "contig_arg",
+    },
+    {
+        "key": "amrfinderplus", "title": "Contig ARGs with AMRFinderPlus",
+        "params": "--amrfinderplus_prediction (needs an assembly; ARG columns with --contig_tax_and_arg), "
+                  "--amrfinderplus_db",
+        "processes": ["NFCORE_AMRFINDERPLUS_RUN", "ARGNORM_AMRFINDERPLUS"],
+        "summary": "arg_contig_amrfinderplus (each AMRFinderPlus AMR gene with argNorm's CARD ARO, gene and tier), "
+                   "arg_contig_method_overlap (genes found by DeepARG, AMRFinderPlus or both; needs "
+                   "--contig_tax_and_arg)",
+        # its tables come from the contig stage's table, as geNomad's do
+        "needs": "contig_arg",
+    },
+    {
+        "key": "integronfinder", "title": "Integrons on the contigs (IntegronFinder)",
+        "params": "--integronfinder_prediction (needs an assembly; ARG columns with --contig_tax_and_arg)",
+        "processes": ["NFCORE_INTEGRONFINDER"],
+        "summary": "contig_integrons (complete integrons, In0 and CALIN per assembly); arg_contig_mobile column "
+                   "arg_genes_in_integron (ARG genes inside an integron; needs --contig_tax_and_arg)",
+    },
+    {
+        "key": "isescan", "title": "IS elements on the ARG-bearing contigs (ISEScan)",
+        "params": "--isescan_prediction (needs an assembly and an ARG tool on the contigs; ARG columns with "
+                  "--contig_tax_and_arg)",
+        "processes": ["ARG_CONTIG_SUBSET", "NFCORE_ISESCAN"],
+        "summary": "arg_contig_is_elements (IS elements on the ARG-bearing contigs per family); arg_contig_mobile "
+                   f"column arg_genes_near_is (ARG genes within {IS_NEAR_KB} of an IS element; needs "
+                   "--contig_tax_and_arg)",
     },
     {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",

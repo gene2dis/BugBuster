@@ -80,6 +80,9 @@ def parseBinners() {
 def argNormCardNeeded() {
     def args_oap = flagOn(params.args_oap_prediction) || flagOn(params.read_arg_prediction)
     def deeparg = (flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering)) && params.assembly_mode != 'none'
+    // the AMRFinderPlus CARD tiers (arg_contig_amrfinderplus) come from the
+    // contig table, so they need --contig_tax_and_arg too (DeepARG already
+    // counts then); --amrfinderplus_prediction alone adds nothing to prepare
     return flagOn(params.results_summary) && (args_oap || deeparg)
 }
 

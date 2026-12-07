@@ -1,0 +1,57 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    ISESCAN Module Test
+
+    nf-core isescan (ISEScan 1.7.3, roadmap Phase 32b, CT3), run for real on
+    the integron fixture tests/data/integronfinder/OQ116833.1.fa (4,966 bp),
+    which holds no IS element: ISEScan then writes no result file and the
+    module writes empty ones, so every output is emitted. The contig report and
+    the summary read that as "ran, none found". Its IS element calls on real
+    assemblies were checked in Phase 32a; the report's IS columns are tested
+    on synthetic ISEScan tables (tests/bin/test_report_scripts.sh).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test ISESCAN Process"
+    script "../../modules/nf-core/isescan/main.nf"
+    process "ISESCAN"
+
+    test("a sequence without IS elements: every output emitted, empty") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleI' ], file("${projectDir}/tests/data/integronfinder/OQ116833.1.fa", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            for (out in ['sum', 'tsv', 'gff', 'is_fna', 'orf_fna', 'orf_faa']) {
+                assert process.out[out].size() == 1
+            }
+            assert file(process.out.tsv[0][1]).name == 'sampleI.tsv'
+            assert path(process.out.tsv[0][1]).text == ''
+        }
+    }
+
+    test("stub writes the output names") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleI' ], file("${projectDir}/tests/data/integronfinder/OQ116833.1.fa", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.sum[0][1]).name == 'sampleI.sum'
+            assert file(process.out.tsv[0][1]).name == 'sampleI.tsv'
+        }
+    }
+}

@@ -42,8 +42,11 @@ KMARVEL_IMG=$(grep -o "'ghcr.io/gene2dis/bugbuster-kmarvel[^']*'" "${REPO_DIR}/m
 # FORMAT_CHECKV_DB runs in the pinned CheckV image (wget + DIAMOND for the index)
 CHECKV_IMG=$(grep -o "'quay.io/biocontainers/checkv:[^']*'" "${REPO_DIR}/modules/local/format_db/main.nf" \
     | tr -d "'" | head -1)
+# FORMAT_AMRFINDERPLUS_DB runs in the AMRFinderPlus image (wget + amrfinder_index)
+AMRFINDERPLUS_IMG=$(grep -o "'community.wave.seqera.io/library/ncbi-amrfinderplus:[^']*'" "${REPO_DIR}/modules/local/format_db/main.nf" \
+    | tr -d "'" | head -1)
 
-if [ -z "${DOWNLOAD_IMG}" ] || [ -z "${BAKTA_IMG}" ] || [ -z "${WOLTKA_IMG}" ] || [ -z "${REPORT_IMG}" ] || [ -z "${SF_IMG}" ] || [ -z "${KMARVEL_IMG}" ] || [ -z "${CHECKV_IMG}" ]; then
+if [ -z "${DOWNLOAD_IMG}" ] || [ -z "${BAKTA_IMG}" ] || [ -z "${WOLTKA_IMG}" ] || [ -z "${REPORT_IMG}" ] || [ -z "${SF_IMG}" ] || [ -z "${KMARVEL_IMG}" ] || [ -z "${CHECKV_IMG}" ] || [ -z "${AMRFINDERPLUS_IMG}" ]; then
     echo "ERROR: could not extract pinned container images from the modules"
     exit 1
 fi
@@ -56,6 +59,7 @@ echo "Report image:   ${REPORT_IMG}"
 echo "SUPER-FOCUS image: ${SF_IMG}"
 echo "K-MARVEL image: ${KMARVEL_IMG}"
 echo "CheckV image:   ${CHECKV_IMG}"
+echo "AMRFinderPlus image: ${AMRFINDERPLUS_IMG}"
 echo ""
 
 TMP_DIR=$(mktemp -d)
@@ -324,6 +328,31 @@ CHECKV_OLD_BYTES=$(stat -c %s "${FIXTURES}/checkv-db-old.tar.gz")
 CHECKV_NOTSV_BYTES=$(stat -c %s "${FIXTURES}/checkv-db-notsv.tar.gz")
 CHECKV_NOREADME_BYTES=$(stat -c %s "${FIXTURES}/checkv-db-noreadme.tar.gz")
 
+# AMRFinderPlus database version folders (NCBI's layout, served as a directory
+# listing): ok/ with its files and a subfolder that must not be fetched, old/
+# with another version in version.txt, nodb/ without AMRProt.fa
+AF="${FIXTURES}/amrfinderplus"
+mkdir -p "${AF}/ok/changelogs" "${AF}/old" "${AF}/nodb"
+printf '2026-10-29.1\n' > "${AF}/ok/version.txt"
+printf '>WP_000027057.1|1|1|blaTEM-1|blaTEM|hydrolase|2|BETA-LACTAM|BETA-LACTAM|class A beta-lactamase TEM-1\nMSIQHFRVALIPFFAAFCLPVFA\n' > "${AF}/ok/AMRProt.fa"
+printf 'HMMER3/f [3.1b2 | February 2015]\nNAME  test\n//\n' > "${AF}/ok/AMR.LIB"
+printf '4.2.0\n' > "${AF}/ok/database_format_version.txt"
+printf 'change\n' > "${AF}/ok/changelogs/2026-10-29.1.txt"
+cp "${AF}/ok/AMRProt.fa" "${AF}/ok/AMR.LIB" "${AF}/old/"
+printf '2026-08-07.1\n' > "${AF}/old/version.txt"
+printf '2026-10-29.1\n' > "${AF}/nodb/version.txt"
+# amrfinder_index and amrfinder are mocked (the real ones would index and load
+# a real database): the index mock writes AMRProt.fa.pin, the amrfinder mock
+# reports the version.txt of the --database folder, or nothing (load failure)
+AF_MOCK_OK="${TMP_DIR}/amrfinderplus_mock_ok"
+AF_MOCK_NOLOAD="${TMP_DIR}/amrfinderplus_mock_noload"
+mkdir -p "${AF_MOCK_OK}" "${AF_MOCK_NOLOAD}"
+printf '#!/bin/bash\ntouch "$1/AMRProt.fa.pin"\n' > "${AF_MOCK_OK}/amrfinder_index"
+printf '#!/bin/bash\n[ "$1" = --database ] && echo "Database version: $(cat "$2/version.txt")"\n' > "${AF_MOCK_OK}/amrfinder"
+cp "${AF_MOCK_OK}/amrfinder_index" "${AF_MOCK_NOLOAD}/"
+printf '#!/bin/bash\necho "ERROR: database cannot be loaded" >&2\n' > "${AF_MOCK_NOLOAD}/amrfinder"
+chmod +x "${AF_MOCK_OK}"/* "${AF_MOCK_NOLOAD}"/*
+
 # GUNC DIAMOND reference: a .dmnd.gz and the md5s of both forms, as the
 # registry records them (the content is not read by the script)
 printf 'gunc test reference\n' | gzip -n > "${FIXTURES}/gunc_db_test.dmnd.gz"
@@ -357,13 +386,15 @@ run_script() {
     # container's real /usr/local/bin/<name> (used to stub out
     # amrfinder_update's NCBI download in the bakta tests; a PATH override
     # does not survive the biocontainer entrypoint's PATH rewriting).
+    # MOCK_TARGET is the image's tool folder (default /usr/local/bin; the
+    # Seqera Wave images keep theirs in /opt/wave/.pixi/envs/default/bin).
     local workdir="$1" script="$2"
     shift 2
     local mock_args=()
     if [ -n "${MOCK_BIN:-}" ]; then
         local mock_file
         for mock_file in "${MOCK_BIN}"/*; do
-            mock_args+=(-v "${mock_file}:/usr/local/bin/$(basename "${mock_file}"):ro")
+            mock_args+=(-v "${mock_file}:${MOCK_TARGET:-/usr/local/bin}/$(basename "${mock_file}"):ro")
         done
     fi
     docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -827,6 +858,36 @@ expect_err "checkv: 404 URL fails" "ERROR 404: File not found." checkv_db_reform
 expect_err "checkv: another release in README.txt fails" "ERROR: CheckV database version 1.4, expected 1.5" checkv_db_reformat.sh "${BASE_URL}/checkv-db-old.tar.gz" "${CHECKV_OLD_BYTES}" 1.5
 expect_err "checkv: missing checkv_reps.tsv fails" "ERROR: CheckV database file genome_db/checkv_reps.tsv missing or empty" checkv_db_reformat.sh "${BASE_URL}/checkv-db-notsv.tar.gz" "${CHECKV_NOTSV_BYTES}" 1.5
 expect_err "checkv: tarball without README.txt fails" "ERROR: no README.txt found after extracting the CheckV database" checkv_db_reformat.sh "${BASE_URL}/checkv-db-noreadme.tar.gz" "${CHECKV_NOREADME_BYTES}" 1.5
+RUN_IMG=""
+
+#
+# amrfinderplus_db_reformat.sh (FORMAT_AMRFINDERPLUS_DB, in the AMRFinderPlus
+# image, amrfinder_index and amrfinder mocked; roadmap Phase 32b, CT1)
+#
+echo "--- amrfinderplus_db_reformat.sh ---"
+RUN_IMG="${AMRFINDERPLUS_IMG}"
+MOCK_TARGET="/opt/wave/.pixi/envs/default/bin"
+MOCK_BIN="${AF_MOCK_OK}"
+expect_pass "amrfinderplus: version folder downloaded and indexed" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/ok/" 2026-10-29.1
+check_file "amrfinderplus: version.txt" "amrfinderplus_db/version.txt"
+check_file "amrfinderplus: AMRProt.fa" "amrfinderplus_db/AMRProt.fa"
+check_file "amrfinderplus: index built" "amrfinderplus_db/AMRProt.fa.pin"
+if [ ! -e "${LAST_WORKDIR}/amrfinderplus_db/changelogs" ] && [ ! -e "${LAST_WORKDIR}/amrfinderplus_db/2026-10-29.1.txt" ] \
+        && [ ! -e "${LAST_WORKDIR}/listing.html" ] && [ ! -e "${LAST_WORKDIR}/files.txt" ]; then
+    echo "✓ amrfinderplus: subfolders not fetched, listing removed"
+    PASS=$((PASS + 1))
+else
+    echo "✗ amrfinderplus: a subfolder was fetched or the listing was left"
+    FAIL=$((FAIL + 1))
+fi
+expect_pass "amrfinderplus: URL without the trailing slash" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/ok" 2026-10-29.1
+expect_err "amrfinderplus: another version in version.txt fails" "ERROR: AMRFinderPlus database version 2026-08-07.1, expected 2026-10-29.1" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/old/" 2026-10-29.1
+expect_err "amrfinderplus: a folder without AMRProt.fa fails" "lists no version.txt / AMRProt.fa: not an AMRFinderPlus database folder" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/nodb/" 2026-10-29.1
+expect_err "amrfinderplus: 404 URL fails" "ERROR 404: File not found." amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/no_such/" 2026-10-29.1
+MOCK_BIN="${AF_MOCK_NOLOAD}"
+expect_err "amrfinderplus: a database amrfinder cannot load fails" "ERROR: amrfinder does not load the database as 2026-10-29.1" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/ok/" 2026-10-29.1
+MOCK_BIN=""
+MOCK_TARGET=""
 RUN_IMG=""
 
 #

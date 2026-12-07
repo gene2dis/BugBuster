@@ -1,0 +1,73 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    AMRFINDERPLUS_RUN Module Test
+
+    nf-core amrfinderplus/run, patched for combined mode (amrfinderplus-run.diff:
+    a proteins and a GFF input; -n contigs -p proteins -g GFF when both are
+    given; roadmap Phase 32b, CT1).
+
+    A real run needs an indexed AMRFinderPlus database (245 MB), which CI does
+    not download. The patched script was checked against the unpatched module's
+    combined-mode copy on two real assemblies (Phase 32b, check 1: identical
+    tables) and runs in the Phase 32b real pipeline run. What is testable here
+    is the stub contract for both input forms: the combined form (proteins and
+    GFF) and the upstream one ([] for both).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test AMRFINDERPLUS_RUN Process"
+    script "../../modules/nf-core/amrfinderplus/run/main.nf"
+    process "AMRFINDERPLUS_RUN"
+
+    test("stub, combined mode: the report under the sample's name") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'sampleA' ],
+                    file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
+                    '', false,
+                    file("${projectDir}/tests/data/functional/empty.faa.gz", checkIfExists: true),
+                    file("${projectDir}/tests/data/functional/sampleA.gff.gz", checkIfExists: true)
+                ]
+                input[1] = file("${projectDir}/tests/data/checkv/db", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.report.size() == 1
+            assert process.out.report.get(0).get(0).id == 'sampleA'
+            assert file(process.out.report.get(0).get(1)).name == 'sampleA.tsv'
+            // no organism: no mutation report
+            assert process.out.mutation_report.size() == 0
+        }
+    }
+
+    test("stub, upstream form ([] for proteins and GFF)") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'sampleB' ],
+                    file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
+                    '', false, [], []
+                ]
+                input[1] = file("${projectDir}/tests/data/checkv/db", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.report.get(0).get(1)).name == 'sampleB.tsv'
+        }
+    }
+}

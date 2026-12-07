@@ -33,6 +33,40 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **IS elements near the contig ARGs** (`--isescan_prediction`, off by default; needs an assembly and an ARG tool on
+  the contigs, `--contig_tax_and_arg`, `--arg_bin_clustering` or `--amrfinderplus_prediction`; roadmap Phases 32a/32b,
+  issue #84). ISEScan 1.7.3 (nf-core `isescan`) runs on the contigs of each assembly that carry a DeepARG hit or an
+  AMRFinderPlus AMR row (new `ARG_CONTIG_SUBSET`), not on whole assemblies (about 26 h per Gbp at 8 CPUs in Phase
+  32a; the ARG-bearing contigs were 7-8 % of the bases, with the same elements). Results in
+  `06_contig_taxonomy/isescan/<sample>/`, and the summary gains `arg_contig_is_elements` (elements on those contigs
+  per family). With `--contig_tax_and_arg`, each ARG gene gets the nearest IS element on its contig
+  (`is_nearest_family`, `is_nearest_type`, `is_distance_bp`), and `arg_contig_mobile` counts the ARG genes within
+  5 kb of one (`arg_genes_near_is`); `arg_contig_amrfinderplus` also carries the integron and IS columns. Runs
+  without the option keep every output as before.
+- **Integrons on the contigs** (`--integronfinder_prediction`, off by default; needs an assembly; roadmap Phases
+  32a/32b, issue #83). IntegronFinder 2.0.5 (nf-core `integronfinder`, default mode, one CPU, 24 h × attempt) runs
+  on each assembly's contigs; results in `06_contig_taxonomy/integronfinder/<sample>/`, and the summary gains
+  `contig_integrons` (complete integrons, In0 and CALIN per assembly). With `--contig_tax_and_arg`, the ARG genes
+  inside an integron get `integron_id` / `integron_type` in `Contig_tax_and_arg_prediction.tsv` and
+  `arg_contig_mobile` counts them (`arg_genes_in_integron`; the table now holds every batch with geNomad or
+  IntegronFinder, each tool's columns blank for a batch without it). `--local-max` is not used (only weak CALINs on
+  the Phase 32a assemblies); the module's `MPLCONFIGDIR` container option is kept. A class 1 integron from NCBI
+  (OQ116833.1) is the test fixture. Runs without the option keep every output as before.
+- **AMRFinderPlus on the contigs** (`--amrfinderplus_prediction`, off by default; needs an assembly; roadmap
+  Phases 32a/32b, issue #82). AMRFinderPlus 4.2.7 (nf-core `amrfinderplus/run`, patched for combined mode,
+  `amrfinderplus-run.diff`) runs on each assembly's contigs together with their Pyrodigal proteins and GFF
+  (`-n -p -g`, `--annotation_format prokka`), with `--plus` and no `--organism`, so allele names and exact
+  matches of the nucleotide sequence are kept. Its table and argNorm's CARD mapping of it (`ARGNORM_AMRFINDERPLUS`;
+  the ARGNORM module now takes `amrfinderplus`) go to `05_arg_prediction/contig_level/amrfinderplus/<sample>/`.
+  With `--contig_tax_and_arg`, its AMR rows join `Contig_tax_and_arg_prediction.tsv` by Pyrodigal gene (the
+  `amrfinderplus_*` columns; a gene only AMRFinderPlus calls adds a row with the DeepARG columns empty), and the
+  summary gains `arg_contig_amrfinderplus` (each AMR gene with its CARD ARO, gene and tier) and
+  `arg_contig_method_overlap` (the genes DeepARG, AMRFinderPlus or both call). The database is a new registry
+  entry, `--amrfinderplus_db` (`2026-10-29.1`, default, or `2025-12-03.1`): `FORMAT_AMRFINDERPLUS_DB` downloads
+  NCBI's folder of that version and indexes it in the AMRFinderPlus image (`amrfinder_update` would fetch the
+  latest), into `<databases_dir>/amrfinderplus/<version>/`; `--custom_amrfinderplus_db` takes an indexed
+  `<version>/` folder, a Bakta database's `amrfinderplus-db/<version>/` included. Runs without the option keep
+  every output as before (the contig table's new `gene_id` column aside, see Changed).
 - `pipeline_info/software_versions.yml` lists the tools that download and format each
   database (`FORMAT_*` / `DOWNLOAD_*`: wget, tar, gzip, xz, bzip2, unzip, DIAMOND,
   makeblastdb, amrfinder, as each process runs them; issue #24). The versions are stored
@@ -632,6 +666,11 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **The contig ARG table names each ARG gene** (roadmap Phase 32b, owner decision): `Contig_tax_and_arg_prediction.tsv`
+  gains a `gene_id` column after `contig_name`, the Pyrodigal gene id `<contig>_<n>` of the ARG gene (DeepARG's
+  `read_id`, which the table dropped until now; empty on the row of a contig without an ARG gene). Rows and every
+  other column are unchanged; readers that select columns by name are unaffected, readers that count positions
+  must shift by one.
 - **HUMAnN counts every mate of a pair** (roadmap Phase 31, RF4): the module now gives
   R1 and R2 reads the IDs `<id>/1` and `<id>/2` before HUMAnN runs. HUMAnN keys reads by
   ID, and with the shared Illumina IDs it merged each pair into one read after the search,
