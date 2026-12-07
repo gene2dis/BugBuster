@@ -8,6 +8,8 @@ NFCORE_ alias keeps its old name here too (FASTP, BAKTA_BAKTA before roadmap Pha
 earlier releases still count the stage when merged.
 """
 
+from summary_common import IS_NEAR_KB
+
 STAGES = [
     {
         "key": "qc", "title": "Read QC and host/contaminant removal",
@@ -155,7 +157,8 @@ STAGES = [
                   "--contig_tax_and_arg)",
         "processes": ["ARG_CONTIG_SUBSET", "NFCORE_ISESCAN"],
         "summary": "arg_contig_is_elements (IS elements on the ARG-bearing contigs per family); arg_contig_mobile "
-                   "column arg_genes_near_is (ARG genes within 5 kb of an IS element; needs --contig_tax_and_arg)",
+                   f"column arg_genes_near_is (ARG genes within {IS_NEAR_KB} of an IS element; needs "
+                   "--contig_tax_and_arg)",
     },
     {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",

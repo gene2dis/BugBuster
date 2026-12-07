@@ -8,7 +8,7 @@ import re
 import pandas as pd
 
 from summary_catalog import STAGES
-from summary_common import generated_date
+from summary_common import IS_NEAR_KB, generated_date
 
 
 # The generated documents name the pipeline's parameters (--summary_min_clean_pairs, ...), the ones a pipeline
@@ -369,8 +369,8 @@ TABLE_DOCS = {
             ("arg_genes_in_integron", "IntegronFinder (--integronfinder_prediction): genes with at least half "
                                       "their length inside an integron (complete, In0 or CALIN); blank for a batch "
                                       "without IntegronFinder"),
-            ("arg_genes_near_is", "ISEScan (--isescan_prediction): genes within 5 kb of an IS element on the same "
-                                  "contig, overlapping ones included; blank for a batch without ISEScan"),
+            ("arg_genes_near_is", f"ISEScan (--isescan_prediction): genes within {IS_NEAR_KB} of an IS element on "
+                                  "the same contig, overlapping ones included; blank for a batch without ISEScan"),
         ],
     },
     "arg_contig_is_elements": {

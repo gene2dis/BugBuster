@@ -12,6 +12,10 @@ NA_NO_AGS = "NA_no_ags"
 # the functional profiles' unit as the documents name it: the columns keep the name cpge (copies per genome
 # equivalent), but the value is reads per kb per genome equivalent, proportional to copies (roadmap Phase 24, RV22)
 CPGE_LABEL = "CPGE (reads per kb per genome equivalent)"
+# an ARG gene within this distance of an ISEScan IS element counts as near it (roadmap Phase 32a: the excess of ARG
+# genes near IS elements over other genes is largest at 5-10 kb on long contigs); its report text reads it from here
+IS_NEAR_BP = 5000
+IS_NEAR_KB = f"{IS_NEAR_BP // 1000} kb"
 # where the genome equivalents come from, said once next to CPGE_LABEL in the methods text
 CPGE_GE_SOURCE = "genome equivalents estimated with MicrobeCensus (bases sequenced / average genome size)"
 GTDB_SUFFIX = re.compile(r"_[A-Z]+$")

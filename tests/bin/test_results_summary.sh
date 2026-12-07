@@ -2114,6 +2114,30 @@ missing = [p for st in STAGES for p in st["processes"] if p not in known]
 assert not missing, missing
 PYEOF
 
+# the "near an IS element" distance in the catalog, the column docs and the report templates follows
+# summary_common.IS_NEAR_BP / IS_NEAR_KB (the arg_genes_near_is count reads IS_NEAR_BP), never a typed "5 kb"
+check "the IS distance in the catalog, column docs and report text follows IS_NEAR_KB" py - "${REPO_DIR}" <<'PYEOF'
+import sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+repo = Path(sys.argv[1])
+sys.path.insert(0, str(repo / "bin"))
+import summary_common
+assert summary_common.IS_NEAR_KB == f"{summary_common.IS_NEAR_BP // 1000} kb"
+summary_common.IS_NEAR_KB = "7 kb"
+import summary_catalog
+import summary_docs
+import summary_contigs
+assert summary_contigs.IS_NEAR_BP is summary_common.IS_NEAR_BP
+isescan = [st for st in summary_catalog.STAGES if st["key"] == "isescan"][0]
+assert "within 7 kb of an IS element" in isescan["summary"], isescan["summary"]
+assert "genes within 7 kb of an IS element" in str(summary_docs.TABLE_DOCS)
+for t in ("html/contig_args.html", "typst/contig_args.typ"):
+    text = (repo / "assets" / "report" / t).read_text()
+    assert "near_is_kb" in text and "5 kb" not in text, t
+assert '"near_is_kb": IS_NEAR_KB' in (repo / "bin" / "summary_report.py").read_text()
+PYEOF
+
 # roadmap Phase 19 (R8-R10): the report text and Methods lines of the Phase 15-18 tools appear only when the tool
 # ran, and change no table. BBNorm and multi-sample binning have no table of their own: a software_versions.yml
 # block is how the summary knows they ran

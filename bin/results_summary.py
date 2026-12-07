@@ -84,8 +84,8 @@ import pandas as pd
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from id_columns import read_table  # noqa: E402
-from summary_common import (CPGE_GE_SOURCE, CPGE_LABEL, NA_NOT_RUN, die, first_value, natural_key, norm_taxon,  # noqa: E402
-                            parse_versions, sample_status, sort_natural, strip_gtdb, warn)
+from summary_common import (CPGE_GE_SOURCE, CPGE_LABEL, IS_NEAR_KB, NA_NOT_RUN, die, first_value,  # noqa: E402
+                            natural_key, norm_taxon, parse_versions, sample_status, sort_natural, strip_gtdb, warn)
 from summary_taxonomy import (build_taxonomy, load_taxonomy, load_watchlist, mark_low_depth,  # noqa: E402
                               prevalence_table, species_rank, watchlist_table)
 from summary_args import (METHOD_LABELS, annotate_args, annotate_rgi, arg_tables,  # noqa: E402
@@ -105,7 +105,7 @@ from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_contig_
                              arg_contig_method_overlap_table, arg_deeparg_card_table, arg_sarg_card_table,
                              card_catalog, load_argnorm, load_argnorm_amrfinderplus, sarg_calls, unmapped_warning)
 from summary_nonpareil import load_nonpareil, low_coverage, merge_nonpareil, sample_columns  # noqa: E402
-from summary_contigs import (IS_NEAR_BP, arg_contig_hosts_table, arg_contig_is_elements_table,  # noqa: E402
+from summary_contigs import (arg_contig_hosts_table, arg_contig_is_elements_table,  # noqa: E402
                              arg_contig_long_table, arg_rows, contig_integrons_table, contig_mobile_table,
                              has_amrfinderplus, has_checkv, has_genomad, has_integron, has_isescan,
                              load_arg_gene_abundance, load_contig_table, load_integrons, load_is_elements)
@@ -524,7 +524,7 @@ def method_notes(ctx):
         notes.append(f"IS elements: ISEScan{where('isescan')} on the contigs that carry an ARG gene (DeepARG or "
                      "AMRFinderPlus), not on whole assemblies (arg_contig_is_elements); each ARG gene's nearest IS "
                      "element on its contig and the distance are in the contig table, and arg_contig_mobile counts "
-                     f"the ARG genes within {IS_NEAR_BP // 1000} kb of one (arg_genes_near_is). ISEScan's E-value "
+                     f"the ARG genes within {IS_NEAR_KB} of one (arg_genes_near_is). ISEScan's E-value "
                      "cutoffs depend on how much sequence it searches, so elements near the cutoff, and its "
                      "complete / partial call, can change with the set of contigs.")
     if "arg_contig_amrfinderplus" in t:

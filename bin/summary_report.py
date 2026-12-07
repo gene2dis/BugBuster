@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from summary_args import METHOD_LABELS
-from summary_common import CPGE_LABEL, NA_LOW_DEPTH, die, first_value, generated_date, warn
+from summary_common import CPGE_LABEL, IS_NEAR_KB, NA_LOW_DEPTH, die, first_value, generated_date, warn
 from summary_contigs import CHECKV_COUNTS, CHECKV_TIER_ORDER
 from summary_docs import TIER_MEANING, stage_pitfalls, table_doc, tier_basis, tier_categories
 from summary_figures import short_count
@@ -636,7 +636,7 @@ def build(ctx, assets):
             if "arg_genes_near_is" in mob.columns:
                 nm = pd.to_numeric(mob["arg_genes_near_is"], errors="coerce").notna()
                 ca.facts.update({"is_arg_genes": int(mob.loc[nm, "arg_genes"].sum()),
-                                 "near_is": num("arg_genes_near_is"),
+                                 "near_is": num("arg_genes_near_is"), "near_is_kb": IS_NEAR_KB,
                                  "is_partial": ctx.get("partial", {}).get("isescan", False)})
             if "arg_genes_in_integron" in mob.columns:
                 im = pd.to_numeric(mob["arg_genes_in_integron"], errors="coerce").notna()

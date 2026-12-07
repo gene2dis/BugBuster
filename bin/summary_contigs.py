@@ -12,7 +12,7 @@ import io
 import pandas as pd
 
 from id_columns import read_table
-from summary_common import die, load_coassembly_groups, sort_natural
+from summary_common import IS_NEAR_BP, die, load_coassembly_groups, sort_natural
 
 CONTIG_TABLE = ("05_arg_prediction", "contig_level", "summary", "Contig_tax_and_arg_prediction.tsv")
 NEEDED = {"Sample", "contig_name", "ARG_gene", "predicted_ARG_class"}
@@ -24,9 +24,6 @@ GENOMAD_COUNTS = ["arg_genes_on_plasmid", "arg_genes_on_virus", "arg_genes_in_pr
 INTEGRON_COUNTS = ["arg_genes_in_integron"]
 IS = {"is_nearest_family", "is_distance_bp"}
 IS_COUNTS = ["arg_genes_near_is"]
-# an ARG gene within this distance of an IS element counts as near it (roadmap Phase 32a: the excess of ARG genes
-# near IS elements over other genes is largest at 5-10 kb on long contigs)
-IS_NEAR_BP = 5000
 ISESCAN_DIR = ("06_contig_taxonomy", "isescan")
 ISESCAN_SUFFIX = ".isescan.tsv"
 INTEGRONFINDER_DIR = ("06_contig_taxonomy", "integronfinder")

@@ -18,7 +18,7 @@
 ]
 
 #if "is_elements" in f or "near_is" in f [
-  ISEScan#if f.at("is_partial", default: false) [, in the results directories where it ran,] searched the contigs that carry an ARG gene (not whole assemblies)#if "is_elements" in f [ and found #f.is_elements IS elements of #f.is_families famil#if f.is_families == 1 [y] else [ies] on them, #f.is_complete complete#refs(s, tabs: ("is_elements",))].#if "near_is" in f [ Of the #f.is_arg_genes DeepARG genes in those assemblies, #f.near_is lie within 5 kb of an IS element#refs(s, tabs: ("mobile",)).] Its calls near the E-value cutoff can change with the set of contigs searched.
+  ISEScan#if f.at("is_partial", default: false) [, in the results directories where it ran,] searched the contigs that carry an ARG gene (not whole assemblies)#if "is_elements" in f [ and found #f.is_elements IS elements of #f.is_families famil#if f.is_families == 1 [y] else [ies] on them, #f.is_complete complete#refs(s, tabs: ("is_elements",))].#if "near_is" in f [ Of the #f.is_arg_genes DeepARG genes in those assemblies, #f.near_is lie within #f.near_is_kb of an IS element#refs(s, tabs: ("mobile",)).] Its calls near the E-value cutoff can change with the set of contigs searched.
 ]
 
 #if "amr_genes" in f [
