@@ -86,7 +86,7 @@ nextflow_pipeline {
         }
     }
 
-    test("AMRFinderPlus alone: Pyrodigal and AMRFinderPlus, no contig report") {
+    test("AMRFinderPlus alone: Pyrodigal, AMRFinderPlus and argNorm, no contig report, argNorm not staged for the summary") {
         options "-stub"
 
         when {
@@ -100,7 +100,7 @@ nextflow_pipeline {
                 taxonomic_profiler       = "none"
                 amrfinderplus_prediction = true
                 microbecensus            = false
-                results_summary          = false
+                results_summary          = true
                 max_cpus   = 4
                 max_memory = "8.GB"
             }
@@ -114,6 +114,13 @@ nextflow_pipeline {
             assert count("DEEPARG_CONTIGS") == 0
             assert count("ARG_CONTIG_LEVEL_REPORT") == 0
             assert path("${outputDir}/05_arg_prediction/contig_level/amrfinderplus/test_sample1/test_sample1.amrfinderplus.tsv").exists()
+            // argNorm's CARD table is published, but without the contig table the summary has no use for it
+            assert count("CONTIG_AMR_MOBILE:ARGNORM_AMRFINDERPLUS (") == 2
+            assert path("${outputDir}/05_arg_prediction/contig_level/amrfinderplus/test_sample1/test_sample1.amrfinderplus.argnorm.tsv").exists()
+            def tasks = new File("${outputDir}/../work").listFiles().collectMany { a -> (a.listFiles() ?: []) as List }
+            def summary = tasks.findAll { d -> new File(d, 'in_reports').isDirectory() }
+            assert summary.size() == 1
+            assert !(new File(summary[0], 'in_reports').list() as List).any { n -> n.endsWith('.amrfinderplus.argnorm.tsv') }
         }
     }
 

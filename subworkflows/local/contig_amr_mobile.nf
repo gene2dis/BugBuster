@@ -39,8 +39,9 @@
         amrfinderplus:   [meta, AMRFinderPlus table]
         integrons:       IntegronFinder .integrons tables
         is_tables:       ISEScan .tsv tables
-        summary_reports: the tables RESULTS_SUMMARY reads (argNorm's,
-                         IntegronFinder's .summary, ISEScan's .tsv)
+        summary_reports: the tables RESULTS_SUMMARY reads (argNorm's, with
+                         --contig_tax_and_arg; IntegronFinder's .summary,
+                         ISEScan's .tsv)
         versions:        Tool version information
 ----------------------------------------------------------------------------------------
 */
@@ -100,7 +101,11 @@ workflow CONTIG_AMR_MOBILE {
         ch_amrfinderplus = NFCORE_AMRFINDERPLUS_RUN.out.report
         ARGNORM_AMRFINDERPLUS(ch_amrfinderplus, 'amrfinderplus')
         ch_versions = ch_versions.mix(ARGNORM_AMRFINDERPLUS.out.versions.first())
-        ch_reports = ch_reports.mix(ARGNORM_AMRFINDERPLUS.out.tsv.map { _meta, tsv -> tsv })
+        // argNorm's table is published either way; the summary reads it only for arg_contig_amrfinderplus,
+        // built from the contig table's AMRFinderPlus columns (--contig_tax_and_arg)
+        if ( flagOn(params.contig_tax_and_arg) ) {
+            ch_reports = ch_reports.mix(ARGNORM_AMRFINDERPLUS.out.tsv.map { _meta, tsv -> tsv })
+        }
     }
 
     if ( flagOn(params.integronfinder_prediction) ) {
