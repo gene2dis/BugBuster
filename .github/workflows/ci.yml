@@ -141,9 +141,47 @@ jobs:
           sudo mv nf-test /usr/local/bin/
           nf-test version
 
+      # Below the job's limit, so a hung test leaves time for the next step
+      # (the suite takes about 1 h 45 min on CI with either Nextflow)
       - name: Run nf-test
+        timeout-minutes: 180
         run: |
           nf-test test
+
+      # A hung or failed run: each test's Nextflow log and trace, and for every
+      # task that started without an exit code its .command.* files, plus the
+      # containers, processes and a thread dump of every JVM still running
+      - name: Collect the logs of the nf-test runs
+        if: failure()
+        run: |
+          out=nf-test-diagnostics
+          mkdir -p "${out}"
+          docker ps -a > "${out}/docker_ps.txt" 2>&1 || true
+          ps -eo pid,ppid,etime,pcpu,rss,args --forest > "${out}/ps.txt" 2>&1 || true
+          { df -h; free -m; } > "${out}/resources.txt" 2>&1 || true
+          for pid in $(pgrep java || true); do
+            jstack "${pid}" > "${out}/jstack_${pid}.txt" 2>&1 || true
+          done
+          for meta in .nf-test/tests/*/meta; do
+            test_dir=$(dirname "${meta}")
+            mkdir -p "${out}/${test_dir#.nf-test/tests/}"
+            cp -r "${meta}" "${out}/${test_dir#.nf-test/tests/}/" 2>/dev/null || true
+            find "${test_dir}/work" -name .command.begin 2>/dev/null | while read -r begin; do
+              task=$(dirname "${begin}")
+              [ -e "${task}/.exitcode" ] && continue
+              dest="${out}/${test_dir#.nf-test/tests/}/unfinished/${task#"${test_dir}/work/"}"
+              mkdir -p "${dest}"
+              cp "${task}"/.command.* "${dest}/" 2>/dev/null || true
+            done
+          done
+
+      - name: Upload the logs of the nf-test runs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nf-test-diagnostics-${{ matrix.NXF_VER }}
+          path: nf-test-diagnostics/
+          retention-days: 14
 
   db-scripts:
     name: Test DB reformat scripts and pinned containers
