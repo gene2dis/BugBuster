@@ -69,11 +69,18 @@ process RGI_MAIN {
         # removes the temporary files; the JSON is not kept
         # matplotlib (imported by rgi) wants a writable config directory
         export MPLCONFIGDIR="\$PWD/mplconfig"
+        # rgi main rejects a thread count above the cores it sees (a task
+        # given more CPUs than the node has, as a small CI runner does)
+        threads=${task.cpus}
+        cores=\$(nproc 2>/dev/null || echo ${task.cpus})
+        if [ "\$cores" -ge 1 ] && [ "\$cores" -lt "\$threads" ]; then
+            threads=\$cores
+        fi
         rgi main \\
             -i rgi_main_input.faa \\
             -o ${prefix} \\
             -t protein \\
-            -n ${task.cpus} \\
+            -n \$threads \\
             --local --clean \\
             ${args} \\
             > ${prefix}.log 2>&1 || {
