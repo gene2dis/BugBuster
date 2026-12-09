@@ -47,10 +47,12 @@ flowchart TD
     BINNING -->|gunc_prediction| GUNC_RUN["GUNC_RUN<br/>chimerism of the refined MAGs"]
     BINNING -->|"dereplicate_mags<br/>(≥ 2 binners)"| Derep["GALAH_CLUSTER → COVERM_GENOME<br/>run-level MAG clusters and<br/>their abundance per sample"]
     Clean -->|dereplicate_mags| Derep
-    ASSEMBLY -->|"contig_tax_and_arg or<br/>arg_bin_clustering or<br/>contig_level_functional or<br/>amrfinderplus_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>shared gene calling"]
+    ASSEMBLY -->|"contig_tax_and_arg or<br/>arg_bin_clustering or<br/>contig_level_functional or<br/>amrfinderplus_prediction or<br/>rgi_contig_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>shared gene calling"]
     NFCORE_PYRODIGAL -->|"contig_tax_and_arg or<br/>arg_bin_clustering"| DEEPARG_CONTIGS
     NFCORE_PYRODIGAL -->|amrfinderplus_prediction| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>combined mode, --plus"]
     NFCORE_AMRFINDERPLUS_RUN -->|with contig_tax_and_arg| ContigTax
+    NFCORE_PYRODIGAL -->|rgi_contig_prediction| RGI_MAIN["RGI_MAIN<br/>rgi main on the proteins (CARD)"]
+    RGI_MAIN -->|with contig_tax_and_arg| ContigTax
     ASSEMBLY -->|integronfinder_prediction| NFCORE_INTEGRONFINDER["NFCORE_INTEGRONFINDER<br/>integrons"]
     NFCORE_INTEGRONFINDER -->|with contig_tax_and_arg| ContigTax
     DEEPARG_CONTIGS & NFCORE_AMRFINDERPLUS_RUN -->|isescan_prediction| ISEScanSteps["ARG_CONTIG_SUBSET → NFCORE_ISESCAN<br/>IS elements on the ARG-bearing contigs"]
@@ -94,7 +96,7 @@ flowchart TD
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     classDef data fill:#FFF8E6,stroke:#E69F00,stroke-width:1.5px,color:#111
     class INPUT_CHECK,PREPARE_DATABASES,QC,NONPAREIL,TAXONOMY,ASSEMBLY,SOFTWARE_VERSIONS,RESULTS_SUMMARY on
-    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,NFCORE_INTEGRONFINDER,ISEScanSteps,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
+    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,RGI_MAIN,NFCORE_INTEGRONFINDER,ISEScanSteps,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
     class Input,Clean,Versions data
 ```
 
@@ -131,12 +133,13 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `MULTISAMPLE_COVERAGE` | `multisample_binning` and `include_binning` (groups of ≥ 2 samples; by `multisample_group_by`, else the whole run) | needs `assembly_mode == 'assembly'`, `include_binning`, `metabat2` in `binners`, `read_aligner == 'bwamem3'`; `multisample_group_by` needs `multisample_binning` and `sample_metadata`, with the group rules of `coassembly_group_by` (label not `multisample`); warning above 20 samples per group |
 | `GUNC_RUN` | `gunc_prediction` and `include_binning` (assemblies without refined bins skipped) | `gunc_prediction` needs `include_binning` |
 | `GALAH_CLUSTER`, `COVERM_GENOME` | `dereplicate_mags` and `include_binning` (assemblies without refined bins left out; no task without any); either assembly mode, with or without `multisample_binning` | `dereplicate_mags` needs `include_binning` and ≥ 2 `binners`; `dereplicate_ani` 80-100 |
-| `NFCORE_PYRODIGAL` | (`contig_tax_and_arg` or `arg_bin_clustering` or `contig_level_functional` or `amrfinderplus_prediction`) and an assembly | — |
+| `NFCORE_PYRODIGAL` | (`contig_tax_and_arg` or `arg_bin_clustering` or `contig_level_functional` or `amrfinderplus_prediction` or `rgi_contig_prediction`) and an assembly | — |
 | `DEEPARG_CONTIGS` | (`contig_tax_and_arg` or `arg_bin_clustering`) and an assembly | — |
 | `ARGNORM_DEEPARG` | `DEEPARG_CONTIGS` runs | — |
 | `ARG_CONTIG_SUBSET`, `NFCORE_ISESCAN` | `isescan_prediction` and an assembly; on the contigs with a DeepARG hit or an AMRFinderPlus AMR row (assemblies without one skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly and `contig_tax_and_arg`, `arg_bin_clustering` or `amrfinderplus_prediction` |
 | `NFCORE_INTEGRONFINDER` | `integronfinder_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
 | `NFCORE_AMRFINDERPLUS_RUN`, `ARGNORM_AMRFINDERPLUS` | `amrfinderplus_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
+| `RGI_MAIN` | `rgi_contig_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg`; its hits do not select contigs for ISEScan | needs an assembly |
 | K-MARVEL CARD database for the summary (`FORMAT_KMARVEL_DB` or `custom_kmarvel_db`) | `kmarvel_prediction`, or `results_summary` with `ARGNORM_SARG` or `ARGNORM_DEEPARG` (the CARD families and tiers of their hits) | — |
 | `BIN_CONTIG_LABELS` | `include_binning` and (`contig_tax_and_arg` or `arg_bin_clustering`) | — |
 | `NFCORE_GENOMAD_ENDTOEND` | `genomad_prediction` and an assembly (assemblies without contigs skipped) | needs an assembly |
@@ -180,7 +183,7 @@ flowchart LR
         FORMAT_SYLPH_DB["FORMAT_SYLPH_DB + FORMAT_SYLPH_TAXONOMY<br/>taxonomic_profiler sylph (default)"]
         FORMAT_KRAKEN_DB["FORMAT_KRAKEN_DB<br/>taxonomic_profiler kraken2"]
         SOURMASH_TAX_PREPARE["SOURMASH_TAX_PREPARE<br/>taxonomic_profiler sourmash"]
-        RGI_LOAD["RGI_LOAD<br/>rgi_prediction (RGI_LOAD_WILDCARD with<br/>custom_rgi_card_db + custom_rgi_wildcard)"]
+        RGI_LOAD["RGI_LOAD<br/>rgi_prediction or rgi_contig_prediction<br/>(RGI_LOAD_WILDCARD with rgi_prediction,<br/>custom_rgi_card_db + custom_rgi_wildcard)"]
         FORMAT_KMARVEL_DB["FORMAT_KMARVEL_DB<br/>kmarvel_prediction"]
     end
     subgraph Asm["Assembly-side stages"]
@@ -408,10 +411,12 @@ split by bin, the bin-level ARGs.
 
 ```mermaid
 flowchart TD
-    Contigs(["contigs + BAM"]) -->|"contig_tax_and_arg or arg_bin_clustering<br/>or contig_level_functional<br/>or amrfinderplus_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>proteins + GFF"]
+    Contigs(["contigs + BAM"]) -->|"contig_tax_and_arg or arg_bin_clustering<br/>or contig_level_functional<br/>or amrfinderplus_prediction<br/>or rgi_contig_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>proteins + GFF"]
     NFCORE_PYRODIGAL -->|"contig_tax_and_arg or<br/>arg_bin_clustering"| DEEPARG_CONTIGS["DEEPARG_CONTIGS<br/>one run per assembly"]
     NFCORE_PYRODIGAL -->|"amrfinderplus_prediction:<br/>proteins + GFF + contigs"| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>AMRFinderPlus 4.2.7, combined, --plus"]
     NFCORE_AMRFINDERPLUS_RUN -->|"amrfinderplus_* columns,<br/>one row per ARG gene"| ARG_CONTIG_LEVEL_REPORT
+    NFCORE_PYRODIGAL -->|"rgi_contig_prediction:<br/>proteins"| RGI_MAIN["RGI_MAIN<br/>RGI 6.0.8, rgi main, protein mode, BLAST"]
+    RGI_MAIN -->|"rgi_* columns,<br/>one row per ARG gene"| ARG_CONTIG_LEVEL_REPORT
     Contigs -->|integronfinder_prediction| NFCORE_INTEGRONFINDER["NFCORE_INTEGRONFINDER<br/>IntegronFinder 2.0.5"]
     NFCORE_INTEGRONFINDER -->|"integron_* columns<br/>(+ Pyrodigal GFF)"| ARG_CONTIG_LEVEL_REPORT
     NFCORE_INTEGRONFINDER -.->|".summary (contig_integrons)"| RESULTS_SUMMARY
@@ -446,7 +451,7 @@ flowchart TD
     ARGNORM_DEEPARG -.-> RESULTS_SUMMARY
 
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
-    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,NFCORE_AMRFINDERPLUS_RUN,ARGNORM_AMRFINDERPLUS,NFCORE_INTEGRONFINDER,ARG_CONTIG_SUBSET,NFCORE_ISESCAN,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
+    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,NFCORE_AMRFINDERPLUS_RUN,ARGNORM_AMRFINDERPLUS,RGI_MAIN,NFCORE_INTEGRONFINDER,ARG_CONTIG_SUBSET,NFCORE_ISESCAN,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
 ```
 
 `METABULI_CLASSIFY` through `ARG_BLOBPLOT` need `contig_tax_and_arg`; geNomad runs on its own
@@ -456,7 +461,9 @@ runs on geNomad's virus contigs and proviruses; its quality columns reach the co
 with `contig_tax_and_arg`. `bin/blobtools_nodes_fix.sh` renames NCBI's `domain` rank to
 `superkingdom` for BlobTools. AMRFinderPlus (`amrfinderplus_prediction`) runs on its own on the
 contigs and their Pyrodigal proteins and GFF; with `contig_tax_and_arg` its AMR rows join the
-contig table by gene, next to DeepARG's. IntegronFinder (`integronfinder_prediction`) runs
+contig table by gene, next to DeepARG's. RGI (`rgi_contig_prediction`) runs on its own on the
+Pyrodigal proteins against CARD; with `contig_tax_and_arg` its hits join the contig table by
+gene too, but they do not select contigs for ISEScan. IntegronFinder (`integronfinder_prediction`) runs
 on its own on the contigs; its integron counts go to the summary, and with
 `contig_tax_and_arg` its integrons add columns to the ARG genes inside them. ISEScan
 (`isescan_prediction`) runs on the contigs with a DeepARG or AMRFinderPlus ARG gene only;
@@ -556,7 +563,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `ASSEMBLY` | MEGAHIT per sample or co-assembly, BBMap filter, reads → contigs alignment |
 | `BINNING` | SemiBin2 / MetaBAT2 / COMEBin, Binette, CheckM2, GTDB-Tk, mode-specific reports |
 | `MULTISAMPLE_COVERAGE` | Multi-sample depth columns for MetaBAT2: each sample aligned to its group's concatenated assemblies (`multisample_binning`) |
-| `CONTIG_AMR_MOBILE` | AMRFinderPlus (+ argNorm), IntegronFinder and ISEScan on the contigs, each with its flag (`amrfinderplus_prediction`, `integronfinder_prediction`, `isescan_prediction`) |
+| `CONTIG_AMR_MOBILE` | AMRFinderPlus (+ argNorm), RGI, IntegronFinder and ISEScan on the contigs or their genes, each with its flag (`amrfinderplus_prediction`, `rgi_contig_prediction`, `integronfinder_prediction`, `isescan_prediction`) |
 | `FUNCTIONAL_ANNOTATION` | Contig branch (eggNOG-mapper v3, run_dbcan, featureCounts, TPM/CPGE tables) and MAG branch (Bakta per refined bin) |
 | `READ_FUNCTIONAL` | Read-level functional profiling, one backend per run (Woltka, SUPER-FOCUS or HUMAnN) |
 | `SOFTWARE_VERSIONS` | `pipeline_info/software_versions.yml` from `versions.yml` files and topic tuples |
@@ -568,7 +575,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `FORMAT_SYLPH_DB` / `FORMAT_SYLPH_TAXONOMY` | sylph database and sylph-tax metadata of the same release (`sylph_db`, default `gtdb_r232`) |
 | `FORMAT_KRAKEN_DB` | Kraken2 database (`kraken2_db`, default `standard-8`) |
 | `SOURMASH_TAX_PREPARE` | sourmash lineages → `taxonomy.sqldb` |
-| `RGI_LOAD` / `RGI_LOAD_WILDCARD` | CARD (+ WildCARD k-mers) for RGI |
+| `RGI_LOAD` / `RGI_LOAD_WILDCARD` | CARD (+ WildCARD k-mers) for RGI on the reads; CARD alone for RGI on the contigs |
 | `FORMAT_KMARVEL_DB` | CARD protein models and BLAST index for K-MARVEL |
 | `FORMAT_CHECKM2_DB` / `DOWNLOAD_GTDBTK_DB` | CheckM2 and GTDB-Tk databases |
 | `FORMAT_GUNC_DB` | GUNC reference (`gunc_db`, default `progenomes_2.1`) |
@@ -647,6 +654,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `ARGNORM_DEEPARG` | argNorm: each DeepARG hit's best hit mapped to a CARD ARO (with the RGI cut-off and drug classes) |
 | `NFCORE_AMRFINDERPLUS_RUN` | AMRFinderPlus 4.2.7 on an assembly's contigs, proteins and GFF (nf-core, patched for combined mode; `--plus`) |
 | `ARGNORM_AMRFINDERPLUS` | argNorm: each AMRFinderPlus row mapped to a CARD ARO |
+| `RGI_MAIN` | RGI 6.0.8 (`rgi main`, protein mode, BLAST) on an assembly's Pyrodigal proteins against CARD: Perfect and Strict hits |
 | `NFCORE_INTEGRONFINDER` | IntegronFinder 2.0.5 on an assembly's contigs (nf-core; default mode, one CPU) |
 | `ARG_CONTIG_SUBSET` | The contigs of an assembly with a DeepARG hit or an AMRFinderPlus AMR row (ISEScan's input) |
 | `NFCORE_ISESCAN` | ISEScan 1.7.3 on an assembly's ARG-bearing contigs (nf-core) |

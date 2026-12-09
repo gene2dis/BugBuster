@@ -99,6 +99,18 @@ AMRFINDERPLUS_SOURCE = {'Element symbol': 'amrfinderplus_symbol', 'Element name'
                         'Closest reference accession': 'amrfinderplus_accession',
                         'Start': 'amrfinderplus_start', 'Stop': 'amrfinderplus_stop'}
 
+# RGI on the contig proteins (RGI_MAIN, ext.prefix <sample>.rgi_main): rgi
+# main's table in protein mode, where ORF_ID is the protein's FASTA header
+# (the Pyrodigal gene id, then Pyrodigal's description) and Contig, Start and
+# Stop are empty
+RGI_SUFFIX = '.rgi_main.txt'
+RGI_COLS = ['rgi_aro_name', 'rgi_aro_id', 'rgi_cut_off', 'rgi_identity', 'rgi_coverage', 'rgi_model_type',
+            'rgi_snps', 'rgi_drug_class', 'rgi_resistance_mechanism', 'rgi_gene_family']
+RGI_SOURCE = {'Best_Hit_ARO': 'rgi_aro_name', 'ARO': 'rgi_aro_id', 'Cut_Off': 'rgi_cut_off',
+              'Best_Identities': 'rgi_identity', 'Percentage Length of Reference Sequence': 'rgi_coverage',
+              'Model_type': 'rgi_model_type', 'SNPs_in_Best_Hit_ARO': 'rgi_snps', 'Drug Class': 'rgi_drug_class',
+              'Resistance Mechanism': 'rgi_resistance_mechanism', 'AMR Gene Family': 'rgi_gene_family'}
+
 
 def read_tsv(path):
     """A TSV as strings; a missing file (geNomad's aggregated classification is an optional output) or an empty
@@ -330,6 +342,37 @@ def amrfinderplus_tables():
     return out
 
 
+def rgi_tables():
+    """{sample: frame of its rgi main hits, one per Pyrodigal gene: Sample, contig_name, gene_id and RGI_COLS}.
+    The gene id is the first word of ORF_ID and the contig the gene id without its gene number; rgi_aro_id is
+    written as ARO:<accession>; rgi_snps holds the resistance mutations RGI found (variant models), blank for
+    its 'n/a'. Two hits on one gene keep the one with the higher bit score."""
+    out = {}
+    for path in sorted(glob.glob(f'*{RGI_SUFFIX}')):
+        sample = path[:-len(RGI_SUFFIX)]
+        df = read_tsv(path)
+        frame = pd.DataFrame(columns=['Sample', 'contig_name', 'gene_id'] + RGI_COLS)
+        if not df.empty:
+            missing = ({'ORF_ID', 'Best_Hit_Bitscore'} | set(RGI_SOURCE)) - set(df.columns)
+            if missing:
+                sys.exit(f"ERROR: {path} is not an rgi main table (no {', '.join(sorted(missing))})")
+            genes = df['ORF_ID'].str.split().str[0].fillna('')
+            if (genes == '').any() or not genes.str.contains('_').all():
+                sys.exit(f"ERROR: {path} has ORF_ID values that are not Pyrodigal gene ids (<contig>_<n>): "
+                         "the contig report reads rgi main's protein-mode table")
+            frame = df.rename(columns=RGI_SOURCE)[RGI_COLS].copy()
+            frame.insert(0, 'gene_id', genes)
+            frame.insert(0, 'contig_name', genes.str.rsplit('_', n=1).str[0])
+            frame.insert(0, 'Sample', sample)
+            frame['rgi_aro_id'] = frame['rgi_aro_id'].map(lambda a: a if not a or a.startswith('ARO:') else f'ARO:{a}')
+            frame['rgi_snps'] = frame['rgi_snps'].map(lambda v: '' if v.strip().lower() == 'n/a' else v.strip())
+            frame['_score'] = df['Best_Hit_Bitscore'].map(to_float)
+            frame = (frame.sort_values('_score', ascending=False, kind='stable')
+                     .drop_duplicates(['Sample', 'gene_id']).sort_index().drop(columns='_score'))
+        out[sample] = frame
+    return out
+
+
 def main():
     """Main function to generate contig-level ARG and taxonomy report."""
 
@@ -450,6 +493,14 @@ def main():
         all_arg_reports = all_arg_reports.merge(amr, on=['Sample', 'contig_name', 'gene_id'], how='outer')
         amrfinderplus_cols = AMRFINDERPLUS_COLS
 
+    # RGI on the contig proteins: its genes join the others' by gene id
+    rgi = rgi_tables()
+    rgi_cols = []
+    if rgi:
+        all_arg_reports = all_arg_reports.merge(pd.concat(list(rgi.values()), ignore_index=True),
+                                                on=['Sample', 'contig_name', 'gene_id'], how='outer')
+        rgi_cols = RGI_COLS
+
     # Left join blob reports with ARG reports
     all_data = all_blob_reports.merge(
         all_arg_reports,
@@ -529,6 +580,8 @@ def main():
         is_arg = all_data['ARG_gene'].notna()
         if amrfinderplus_cols:
             is_arg |= all_data['amrfinderplus_symbol'].notna()
+        if rgi_cols:
+            is_arg |= all_data['rgi_aro_name'].notna()
         for sample, by_contig in integrons.items():
             rows = all_data.index[(all_data['Sample'] == sample) & is_arg & all_data['contig_name'].isin(list(by_contig))]
             if not len(rows):
@@ -543,7 +596,10 @@ def main():
         integron_cols = INTEGRON_COLS
 
     # ISEScan: the nearest IS element on the same contig of each ARG gene (0
-    # when they overlap; the first in contig order on a tie)
+    # when they overlap; the first in contig order on a tie). DeepARG and
+    # AMRFinderPlus genes only: ISEScan runs on the contigs those two select,
+    # so a gene only RGI calls has no IS columns (its contig may not have been
+    # scanned)
     is_elements = is_tables()
     is_cols = []
     if is_elements:
@@ -574,7 +630,7 @@ def main():
     ] + bin_cols + genomad_cols + checkv_cols + [
         'ARG_gene', 'predicted_ARG_class', 'best_hit', 'probability',
         'identity', 'alignment_evalue', 'counts'
-    ] + amrfinderplus_cols + integron_cols + is_cols]
+    ] + amrfinderplus_cols + rgi_cols + integron_cols + is_cols]
 
     # Write output (tab-separated, as the file name says)
     all_data.to_csv('Contig_tax_and_arg_prediction.tsv', sep='\t', index=False)
@@ -583,6 +639,8 @@ def main():
     print(f"  - Contigs with ARG predictions: {all_data['ARG_gene'].notna().sum()}")
     if amrfinderplus_cols:
         print(f"  - Rows with an AMRFinderPlus AMR call: {all_data['amrfinderplus_symbol'].notna().sum()}")
+    if rgi_cols:
+        print(f"  - Rows with an RGI hit: {all_data['rgi_aro_name'].notna().sum()}")
 
 
 if __name__ == '__main__':

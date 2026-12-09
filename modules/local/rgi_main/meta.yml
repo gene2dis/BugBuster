@@ -1,0 +1,38 @@
+name: rgi_main
+description: Contig-level AMR gene detection with rgi main in protein mode on the Pyrodigal proteins of one assembly, against the loaded CARD database (Perfect and Strict hits; no Loose hits, no nudge). The proteins are decompressed and their trailing stop characters removed; an assembly without proteins gets a header-only table. The aligner is set in ext.args (BLAST by default, since DIAMOND's masking misses exact matches)
+keywords:
+  - antimicrobial resistance
+  - card
+  - contigs
+  - metagenomics
+tools:
+  - rgi:
+      description: Resistance Gene Identifier, predicts resistomes from protein or nucleotide data against CARD (RGI 6.0.8)
+      homepage: https://github.com/arpcard/rgi
+      documentation: https://github.com/arpcard/rgi/blob/master/README.rst
+      doi: "10.1093/nar/gkac920"
+
+input:
+  - meta:
+      type: map
+      description: Assembly metadata (meta.id is the sample name, or the co-assembly label)
+  - proteins:
+      type: file
+      description: Pyrodigal proteins of the assembly's contigs (gzipped or plain FASTA)
+      pattern: "*.{faa,faa.gz}"
+  - card_db:
+      type: directory
+      description: Database directory prepared by 'rgi load --local' (must contain localDB/); its localDB files are symlinked into the task directory rather than copied. WildCARD is not needed
+
+output:
+  - txt:
+      type: file
+      description: Tuple of meta and rgi main's tab-separated table, one row per protein with a Perfect or Strict hit (header only without hits or proteins); ORF_ID starts with the Pyrodigal gene id
+      pattern: "*.rgi_main.txt"
+  - versions:
+      type: file
+      description: Software versions (rgi)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

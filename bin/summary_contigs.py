@@ -23,6 +23,7 @@ INTEGRON = {"integron_id", "integron_type"}
 GENOMAD_COUNTS = ["arg_genes_on_plasmid", "arg_genes_on_virus", "arg_genes_in_provirus"]
 INTEGRON_COUNTS = ["arg_genes_in_integron"]
 IS = {"is_nearest_family", "is_distance_bp"}
+RGI_CONTIG = {"rgi_aro_name", "rgi_aro_id", "rgi_cut_off"}
 IS_COUNTS = ["arg_genes_near_is"]
 ISESCAN_DIR = ("06_contig_taxonomy", "isescan")
 ISESCAN_SUFFIX = ".isescan.tsv"
@@ -83,6 +84,11 @@ def has_integron(df):
 def has_isescan(df):
     """The contig table carries ISEScan's columns (--isescan_prediction)."""
     return df is not None and IS <= set(df.columns)
+
+
+def has_rgi_contig(df):
+    """The contig table carries the columns of RGI on the contig genes (--rgi_contig_prediction)."""
+    return df is not None and RGI_CONTIG <= set(df.columns)
 
 
 def has_amrfinderplus(df):

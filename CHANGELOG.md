@@ -33,6 +33,22 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **RGI on the contig genes** (`--rgi_contig_prediction`, off by default; needs an assembly; roadmap Phases
+  34a/34b). RGI 6.0.8 (`rgi main`, protein mode; new local module `RGI_MAIN`) runs on each assembly's Pyrodigal
+  proteins against CARD with BLAST as the aligner: Perfect and Strict hits, no Loose hits and no nudge. Protein
+  mode on the shared gene calling found the genes of RGI's contig mode (to within 0-3 per assembly in Phase 34a)
+  for less time, and BLAST the 1-32 genes per assembly DIAMOND's sequence masking misses. Its table goes to
+  `05_arg_prediction/contig_level/rgi/<sample>/<sample>.rgi_main.txt`. With `--contig_tax_and_arg` its hits join
+  `Contig_tax_and_arg_prediction.tsv` by Pyrodigal gene (the `rgi_*` columns after AMRFinderPlus'; a gene only RGI
+  calls adds a row), and the summary gains `arg_contig_rgi` (each hit with its CARD ARO, identity, and the gene
+  and tier of the read-level calls); `arg_contig_method_overlap` then names the tools that call each gene joined
+  by `+` (`deeparg+amrfinderplus+rgi`, `deeparg+rgi`, `rgi`, ...) with `rgi_drug_class`, and exists for DeepARG
+  and RGI without AMRFinderPlus; `arg_contig_amrfinderplus` gains `found_by_rgi`. Results directories without RGI
+  on the contigs keep `both` / `deeparg_only` / `amrfinderplus_only`. Most genes only RGI reports are Strict hits
+  at low identity (median 40 % in Phase 34a, against 98 % for genes another tool also calls), so its hits do not
+  select contigs for ISEScan, and the report says so. It reads the CARD database of `--rgi_prediction`
+  (`--rgi_card_version`, `--custom_rgi_card_db`); about 0.016 CPU-hours per Mbp, under 2 GB. Runs without the
+  option keep every output as before.
 - **IS elements near the contig ARGs** (`--isescan_prediction`, off by default; needs an assembly and an ARG tool on
   the contigs, `--contig_tax_and_arg`, `--arg_bin_clustering` or `--amrfinderplus_prediction`; roadmap Phases 32a/32b,
   issue #84). ISEScan 1.7.3 (nf-core `isescan`) runs on the contigs of each assembly that carry a DeepARG hit or an
@@ -666,6 +682,10 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **CARD database for RGI on the contigs alone**: with `--rgi_contig_prediction` and without `--rgi_prediction`,
+  `RGI_LOAD` loads CARD without WildCARD (`rgi main` does not read it) and stores it under
+  `<databases_dir>/rgi/<version>/`, whatever `--rgi_include_wildcard` says; with `--rgi_prediction` on, both stages
+  share the read-level database (`<version>_wildcard_k<k>/` by default), as before.
 - **The contig ARG table names each ARG gene** (roadmap Phase 32b, owner decision): `Contig_tax_and_arg_prediction.tsv`
   gains a `gene_id` column after `contig_name`, the Pyrodigal gene id `<contig>_<n>` of the ARG gene (DeepARG's
   `read_id`, which the table dropped until now; empty on the row of a contig without an ARG gene). Rows and every

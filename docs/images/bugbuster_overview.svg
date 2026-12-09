@@ -241,8 +241,8 @@
   <path class="step" d="M592,588 H606" marker-end="url(#arrow)"/>
   <g class="box" transform="translate(608,570)">
     <rect width="180" height="36" rx="6"/>
-    <text class="n" x="90" y="15">DeepARG, AMRFinderPlus</text>
-    <text class="d" x="90" y="28">ARGs on contigs</text>
+    <text class="n" x="90" y="15">ARGs on contigs</text>
+    <text class="d" x="90" y="28">DeepARG, AMRFinderPlus, RGI</text>
   </g>
   <path class="step" d="M788,588 H802" marker-end="url(#arrow)"/>
   <g class="box" transform="translate(804,570)">

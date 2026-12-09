@@ -1,0 +1,119 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    RGI_MAIN Module Test (roadmap Phase 34b, CT4: --rgi_contig_prediction)
+
+    rgi main in protein mode on Pyrodigal proteins. The real process runs in
+    the RGI image against a localDB that RGI_LOAD_WILDCARD builds in `setup`
+    from the synthetic CARD of tests/data/rgi/wildcard_mini/ (no CARD data).
+    The query (contig_proteins.faa.gz) holds three proteins as Pyrodigal
+    writes them, gzipped and ending in '*': testGeneA's reference (Perfect),
+    a variant of testGeneB (Strict) and an unrelated protein (no hit).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test RGI_MAIN Process"
+    script "../../modules/local/rgi_main/main.nf"
+    process "RGI_MAIN"
+    config "./rgi_main.config"
+
+    test("Perfect and Strict hits on gzipped Pyrodigal proteins, gene ids kept") {
+        setup {
+            run("RGI_LOAD_WILDCARD") {
+                script "../../modules/local/rgi_load_wildcard/main.nf"
+                process {
+                    """
+                    input[0] = file("${projectDir}/tests/data/rgi/wildcard_mini/card", checkIfExists: true)
+                    input[1] = file("${projectDir}/tests/data/rgi/wildcard_mini/wildcard", checkIfExists: true)
+                    """
+                }
+            }
+        }
+
+        when {
+            process {
+                """
+                input[0] = [[id: 'asm1'], file("${projectDir}/tests/data/rgi/wildcard_mini/contig_proteins.faa.gz", checkIfExists: true)]
+                input[1] = RGI_LOAD_WILDCARD.out.card_db
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def table = path(process.out.txt.get(0)[1])
+            assert table.fileName.toString() == "asm1.rgi_main.txt"
+            def lines = table.readLines()
+            def header = lines[0].split('\t') as List
+            assert header[0] == "ORF_ID" && header.contains("Best_Hit_ARO") && header.contains("Percentage Length of Reference Sequence")
+            def rows = lines.drop(1).collect { l -> [header, l.split('\t', -1) as List].transpose().collectEntries() }
+            def by = rows.collectEntries { r -> [r["ORF_ID"].tokenize(' ')[0], r] }
+            assert by.keySet() == ["k141_1_1", "k141_1_2"] as Set
+            assert by["k141_1_1"]["Cut_Off"] == "Perfect" && by["k141_1_1"]["Best_Hit_ARO"] == "testGeneA"
+            assert by["k141_1_1"]["ARO"] == "9900001"
+            assert by["k141_1_2"]["Cut_Off"] == "Strict" && by["k141_1_2"]["Best_Hit_ARO"] == "testGeneB"
+            // the task's own files only: no JSON, no decompressed input, and the database not written to
+            def task = table.parent
+            assert !task.resolve("asm1.rgi_main.json").exists() && !task.resolve("rgi_main_input.faa").exists()
+            def versions = path(process.out.versions.get(0)).text
+            assert versions.startsWith('"RGI_MAIN":')
+            assert new groovy.yaml.YamlSlurper().parseText(versions)["RGI_MAIN"]["rgi"].toString() == "6.0.8"
+        }
+    }
+
+    test("an assembly without proteins gets a header-only table and RGI does not run") {
+        when {
+            process {
+                """
+                input[0] = [[id: 'empty'], file("${projectDir}/tests/data/functional/empty.faa.gz", checkIfExists: true)]
+                input[1] = file("${projectDir}/tests/data/rgi/card_db_no_kmers", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out.txt.get(0)[1]).readLines()
+            assert lines.size() == 1
+            assert lines[0].startsWith("ORF_ID\tContig\tStart\tStop\tOrientation\tCut_Off\t") && lines[0].endsWith("\tAntibiotic\tAST_Source")
+            assert (process.stdout + process.stderr).any { line -> line.contains("has no predicted protein") }
+                || path(process.out.txt.get(0)[1]).parent.resolve(".command.err").text.contains("has no predicted protein")
+        }
+    }
+
+    test("a database directory without localDB stops with the explicit message") {
+        when {
+            process {
+                """
+                input[0] = [[id: 'asm1'], file("${projectDir}/tests/data/rgi/wildcard_mini/contig_proteins.faa.gz", checkIfExists: true)]
+                input[1] = file("${projectDir}/tests/data/rgi/wildcard_mini/card_unannotated", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).any { line -> line.contains("does not contain a localDB directory") }
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [[id: 'asm1'], file("${projectDir}/tests/data/rgi/wildcard_mini/contig_proteins.faa.gz", checkIfExists: true)]
+                input[1] = file("${projectDir}/tests/data/rgi/card_db_no_kmers", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.txt.get(0)[1]).readLines().size() == 1
+            assert path(process.out.versions.get(0)).text.contains("rgi: 6.0.8")
+        }
+    }
+}

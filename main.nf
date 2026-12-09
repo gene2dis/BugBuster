@@ -79,6 +79,7 @@ def printHelp() {
       --genomad_prediction          Classify contigs as chromosome / plasmid / virus with geNomad (default: ${params.genomad_prediction})
       --checkv_prediction           CheckV quality of geNomad's viruses and proviruses; needs --genomad_prediction (default: ${params.checkv_prediction})
       --amrfinderplus_prediction    AMRFinderPlus (combined mode, --plus) on the contigs and their genes (default: ${params.amrfinderplus_prediction})
+      --rgi_contig_prediction       RGI (rgi main, protein mode, CARD) on the genes of the contigs (default: ${params.rgi_contig_prediction})
       --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
       --isescan_prediction          IS elements on the ARG-bearing contigs with ISEScan; needs an ARG tool on the contigs (default: ${params.isescan_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
@@ -234,6 +235,7 @@ def printRunConfiguration(binners_list, coassembly_groups, multisample_groups, r
     log.info "  Contig tax and ARG   : ${params.contig_tax_and_arg}"
     log.info "  geNomad (mobile)     : ${params.genomad_prediction}"
     log.info "  CheckV (viruses)     : ${params.checkv_prediction}"
+    log.info "  RGI on the contigs   : ${params.rgi_contig_prediction}"
     log.info "  IntegronFinder       : ${params.integronfinder_prediction}"
     log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
     log.info "  AMRFinderPlus contigs: ${params.amrfinderplus_prediction}${flagOn(params.amrfinderplus_prediction) ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})" : ''}"
@@ -352,7 +354,7 @@ workflow {
     if (flagOn(params.genomad_prediction) && params.assembly_mode == 'none') {
         error("--genomad_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
     }
-    ['amrfinderplus', 'integronfinder', 'isescan'].each { tool ->
+    ['amrfinderplus', 'rgi_contig', 'integronfinder', 'isescan'].each { tool ->
         if (flagOn(params["${tool}_prediction"]) && params.assembly_mode == 'none') {
             error("--${tool}_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
         }
@@ -453,6 +455,9 @@ workflow {
     // database, and takes a pre-built decontamination index instead of FASTAs
     if (flagOn(params.rgi_prediction) && params.custom_rgi_wildcard && !params.custom_rgi_card_db) {
         log.warn "--custom_rgi_wildcard is ignored without --custom_rgi_card_db: the pipeline downloads CARD (--rgi_card_version ${params.rgi_card_version}) and, with --rgi_include_wildcard, the latest WildCARD itself. Pass the CARD database the WildCARD directory belongs to with --custom_rgi_card_db"
+    }
+    if (flagOn(params.rgi_contig_prediction) && !flagOn(params.rgi_prediction) && params.custom_rgi_wildcard) {
+        log.warn "--custom_rgi_wildcard is ignored: --rgi_contig_prediction (rgi main on the contig genes) reads CARD alone, and --rgi_prediction is off"
     }
     if (flagOn(params.quality_control) && params.custom_decontamination_index && (params.custom_host_fasta || params.custom_phiX_fasta)) {
         def fasta_opts = [params.custom_host_fasta ? '--custom_host_fasta' : null, params.custom_phiX_fasta ? '--custom_phiX_fasta' : null].findAll { o -> o }
@@ -883,7 +888,8 @@ workflow {
     def run_contig_deeparg    = (flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering)) && params.assembly_mode != "none"
     def run_contig_functional = flagOn(params.contig_level_functional) && params.assembly_mode != "none"
     def run_contig_amrfinderplus = flagOn(params.amrfinderplus_prediction) && params.assembly_mode != "none"
-    if ( run_contig_deeparg || run_contig_functional || run_contig_amrfinderplus ) {
+    def run_contig_rgi = flagOn(params.rgi_contig_prediction) && params.assembly_mode != "none"
+    if ( run_contig_deeparg || run_contig_functional || run_contig_amrfinderplus || run_contig_rgi ) {
         //
         // Run nf-core pyrodigal (NFCORE_PYRODIGAL) for contig ORF prediction
         // nf-core pyrodigal signature:
@@ -1038,14 +1044,16 @@ workflow {
     // (roadmap Phase 32b, CT1-CT3), each with its flag
     //
     ch_contig_amrfinderplus = channel.empty()   // [meta, AMRFinderPlus table]
+    ch_contig_rgi           = channel.empty()   // rgi main tables, for the contig report
     ch_contig_integrons     = channel.empty()   // .integrons tables, for the contig report
     ch_contig_is            = channel.empty()   // ISEScan .tsv tables, for the contig report
     def run_contig_integronfinder = flagOn(params.integronfinder_prediction) && params.assembly_mode != "none"
     def run_contig_isescan        = flagOn(params.isescan_prediction) && params.assembly_mode != "none"
-    if ( run_contig_amrfinderplus || run_contig_integronfinder || run_contig_isescan ) {
+    if ( run_contig_amrfinderplus || run_contig_rgi || run_contig_integronfinder || run_contig_isescan ) {
         CONTIG_AMR_MOBILE(ch_contigs_meta, ch_contig_proteins, ch_contig_genes_gff, ch_contig_deeparg,
-            PREPARE_DATABASES.out.amrfinderplus_db, run_contig_deeparg)
+            PREPARE_DATABASES.out.amrfinderplus_db, PREPARE_DATABASES.out.rgi_card_db, run_contig_deeparg)
         ch_contig_amrfinderplus = CONTIG_AMR_MOBILE.out.amrfinderplus
+        ch_contig_rgi           = CONTIG_AMR_MOBILE.out.rgi
         ch_contig_integrons     = CONTIG_AMR_MOBILE.out.integrons
         ch_contig_is            = CONTIG_AMR_MOBILE.out.is_tables
         ch_summary_reports = ch_summary_reports.mix(CONTIG_AMR_MOBILE.out.summary_reports)
@@ -1150,6 +1158,7 @@ workflow {
                     // AMRFinderPlus rows called from the contig sequence)
                     ch_genomad_tables,
                     ch_contig_amrfinderplus.map { _meta, table -> table },
+                    ch_contig_rgi,
                     ch_contig_integrons,
                     ch_contig_is,
                     flagOn(params.genomad_prediction) || run_contig_amrfinderplus || run_contig_integronfinder || run_contig_isescan

@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from summary_argnorm import found_by_tools
 from summary_args import METHOD_LABELS
 from summary_common import CPGE_LABEL, IS_NEAR_KB, NA_LOW_DEPTH, die, first_value, generated_date, warn
 from summary_contigs import CHECKV_COUNTS, CHECKV_TIER_ORDER
@@ -610,8 +611,8 @@ def build(ctx, assets):
                      "comparable with mag_abundance's depths.", html_rows=1000)
         secs.append(mg)
 
-    if any(k in t for k in ("arg_contig_long", "arg_contig_mobile", "arg_contig_amrfinderplus", "contig_integrons",
-                            "arg_contig_is_elements")):
+    if any(k in t for k in ("arg_contig_long", "arg_contig_mobile", "arg_contig_amrfinderplus", "arg_contig_rgi",
+                            "contig_integrons", "arg_contig_is_elements")):
         ca = Section("contig_args", nums, records)
         cl = t["arg_contig_long"][0] if "arg_contig_long" in t else None
         ca.facts = {"n_genes": len(cl) if cl is not None else 0,
@@ -683,7 +684,17 @@ def build(ctx, assets):
             # AMRFinderPlus on the contigs (roadmap Phase 32b, CT1)
             am = t["arg_contig_amrfinderplus"][0]
             ov = t["arg_contig_method_overlap"][0] if "arg_contig_method_overlap" in t else None
-            by = ov.groupby("found_by")["arg_genes"].sum() if ov is not None else pd.Series(dtype=int)
+            by = {"both": 0, "amrfinderplus_only": 0, "deeparg_only": 0}
+            if ov is not None:
+                # DeepARG against AMRFinderPlus, whatever RGI says (found_by lists the tools where RGI ran), in
+                # the results directories where AMRFinderPlus ran (the table also holds those with RGI alone)
+                ran = {b["label"] for b in ctx["batches"] if "amrfinderplus" in b["found"]}
+                for batch, found, n in zip(ov["batch"], ov["found_by"], ov["arg_genes"]):
+                    if batch not in ran:
+                        continue
+                    tools = found_by_tools(found) & {"deeparg", "amrfinderplus"}
+                    if tools:
+                        by["both" if len(tools) == 2 else f"{min(tools)}_only"] += int(n)
             ca.facts.update({"amr_genes": len(am), "amr_assemblies": int(am["assembly"].nunique()),
                              "amr_partial": ctx.get("partial", {}).get("amrfinderplus", False),
                              "amr_alleles": int(am["method"].str.startswith("ALLELE").sum()),
@@ -693,9 +704,28 @@ def build(ctx, assets):
                      "the CARD gene and tier of argNorm's mapping.", html_rows=1000,
                      pdf_columns=[c for c in ("assembly", "contig", "element_symbol", "amr_class", "method", "gene",
                                               "tier", "found_by_deeparg") if c in am.columns])
-            if ov is not None:
-                ca.table("overlap", ov, "arg_contig_method_overlap", "Contig ARG genes found by DeepARG, "
-                         "AMRFinderPlus or both, with each tool's class.")
+        if "arg_contig_rgi" in t:
+            # RGI on the contig genes (roadmap Phase 34b, CT4)
+            rg = t["arg_contig_rgi"][0]
+            by_amr = (rg["found_by_amrfinderplus"].fillna(False).astype(bool) if "found_by_amrfinderplus" in rg
+                      else pd.Series(False, index=rg.index))
+            alone = rg[~rg["found_by_deeparg"].astype(bool) & ~by_amr]
+            ident = pd.to_numeric(alone["identity_pct"], errors="coerce").dropna()
+            ca.facts.update({"rgi_genes": len(rg), "rgi_assemblies": int(rg["assembly"].nunique()),
+                             "rgi_partial": ctx.get("partial", {}).get("rgi_contig", False),
+                             "rgi_perfect": int((rg["cut_off"] == "Perfect").sum()),
+                             "rgi_alone": len(alone),
+                             "rgi_alone_identity": f"{ident.median():.0f}" if len(ident) else ""})
+            ca.table("rgi", rg, "arg_contig_rgi", "RGI hits (Perfect and Strict) on the genes of the contigs, with "
+                     "the CARD gene and tier.", html_rows=1000,
+                     pdf_columns=[c for c in ("assembly", "contig", "aro_name", "cut_off", "identity_pct", "gene",
+                                              "tier", "found_by_deeparg", "found_by_amrfinderplus")
+                                  if c in rg.columns])
+        if "arg_contig_method_overlap" in t:
+            ov = t["arg_contig_method_overlap"][0]
+            ca.table("overlap", ov, "arg_contig_method_overlap", "Contig ARG genes found by DeepARG, "
+                     "AMRFinderPlus or both, with each tool's class." if "rgi_drug_class" not in ov.columns
+                     else "Contig ARG genes by the tools that find them, with each tool's class.")
         if cl is not None:
             ca.table("long", cl, "arg_contig_long", "Every ARG gene on a contig, with the contig's taxon, bin and "
                      "geNomad class.", html_rows=1000,
