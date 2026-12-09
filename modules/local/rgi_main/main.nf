@@ -58,6 +58,10 @@ process RGI_MAIN {
             exit 1
         fi
         cp -rsL "\$(readlink -f ${card_db}/localDB)" localDB
+        # A database that already holds rgi main's protein FASTA or its
+        # index (one rgi main was run on): drop those links, so this task
+        # builds its own and never rewrites a file of the shared database
+        find localDB -maxdepth 1 -type l \\( -name 'proteindb.fsa' -o -name 'protein.db.*' -o -name 'rnadb.fsa' \\) -delete
 
         # Protein mode on the shared Pyrodigal genes (roadmap Phase 34a: the
         # same genes as contig mode, at a fraction of its cost). Perfect and
@@ -81,6 +85,15 @@ process RGI_MAIN {
 
         if [ ! -s ${prefix}.txt ]; then
             echo "ERROR: rgi main wrote no ${prefix}.txt; the end of its log:" >&2
+            tail -n 50 ${prefix}.log >&2
+            exit 1
+        fi
+        # rgi main ignores the aligner's exit status and only logs the
+        # exception of a model worker that could not read its output (a
+        # killed or truncated BLAST): it then exits 0 with a table that
+        # lacks those hits. A clean run logs no such line
+        if grep -q -E 'Filter\\.py::worker.*Exception|Traceback \\(most recent call last\\)' ${prefix}.log; then
+            echo "ERROR: rgi main logged an exception while reading the alignments; its table may lack hits. The end of its log:" >&2
             tail -n 50 ${prefix}.log >&2
             exit 1
         fi

@@ -1,5 +1,6 @@
 """ARG loading, tier assignment and ARG matrices for bin/results_summary.py."""
 
+import functools
 import re
 from pathlib import Path
 
@@ -111,8 +112,10 @@ def parse_kmer_prediction(text):
             out[m.group(1)] = out.get(m.group(1), 0) + int(m.group(2))
     return out
 
+@functools.lru_cache(maxsize=None)
 def load_snps(kmarvel_db):
-    """CARD snps.txt -> {aro_number: [set of required mutations, ...]} (single, multiple, co-dependent variants)."""
+    """CARD snps.txt -> {aro_number: [set of required mutations, ...]} (single, multiple, co-dependent variants).
+    Read once per run (the read-level, argNorm and contig RGI sections share it, never change it)."""
     if not kmarvel_db:
         return None
     path = Path(kmarvel_db) / "snps.txt"

@@ -22,10 +22,13 @@
 ]
 
 #if "amr_genes" in f [
-  AMRFinderPlus#if f.amr_partial [, in the results directories where it ran,] called #f.amr_genes ARG genes on the contigs of #f.amr_assemblies assembl#if f.amr_assemblies == 1 [y] else [ies]#if f.amr_alleles > 0 [, #f.amr_alleles of them named to the allele from the nucleotide sequence]#refs(s, tabs: ("amrfinderplus",)). Gene by gene, #f.amr_both are called by both tools, #f.amr_only by AMRFinderPlus only and #f.deeparg_only by DeepARG only (DeepARG's database also covers broad efflux and housekeeping families that AMRFinderPlus does not report as resistance genes)#refs(s, tabs: ("overlap",)).
+  AMRFinderPlus#if f.amr_partial [, in the results directories where it ran,] called #f.amr_genes ARG genes on the contigs of #f.amr_assemblies assembl#if f.amr_assemblies == 1 [y] else [ies]#if f.amr_alleles > 0 [, #f.amr_alleles of them named to the allele from the nucleotide sequence]#refs(s, tabs: ("amrfinderplus",)). Gene by gene, #f.amr_both are called by both tools, #if f.at("amr_with_rgi", default: false) [#f.amr_only by AMRFinderPlus and not DeepARG, and #f.deeparg_only by DeepARG and not AMRFinderPlus (RGI's calls aside; ] else [#f.amr_only by AMRFinderPlus only and #f.deeparg_only by DeepARG only (]DeepARG's database also covers broad efflux and housekeeping families that AMRFinderPlus does not report as resistance genes)#refs(s, tabs: ("overlap",)).
 ]
 
-#if "rgi_genes" in f [
+#if "rgi_genes" in f and f.rgi_genes == 0 [
+  RGI#if f.rgi_partial [, in the results directories where it ran,] (rgi main on the predicted proteins, CARD) reported no Perfect or Strict hit on the genes of the contigs.
+]
+#if "rgi_genes" in f and f.rgi_genes > 0 [
   RGI#if f.rgi_partial [, in the results directories where it ran,] (rgi main on the predicted proteins, CARD) reported #f.rgi_genes gene#if f.rgi_genes != 1 [s] on the contigs of #f.rgi_assemblies assembl#if f.rgi_assemblies == 1 [y] else [ies], #f.rgi_perfect as Perfect hits and the rest as Strict hits#refs(s, tabs: ("rgi",)).#if f.rgi_alone > 0 [ #f.rgi_alone of them are called by no other contig ARG tool#if f.rgi_alone_identity != "" [; their median identity to the CARD reference is #f.rgi_alone_identity %]#refs(s, tabs: ("overlap",)).] A Strict hit passes the model's bit-score cutoff whatever its identity, so a low-identity hit is a distant homolog of the named gene.
 ]
 

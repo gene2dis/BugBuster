@@ -615,8 +615,12 @@ def build(ctx, assets):
                             "contig_integrons", "arg_contig_is_elements")):
         ca = Section("contig_args", nums, records)
         cl = t["arg_contig_long"][0] if "arg_contig_long" in t else None
+        def n_asm(df):
+            # per results directory: every ungrouped co-assembly is named 'coassembly'
+            return len(df[[c for c in ("batch", "assembly") if c in df.columns]].drop_duplicates())
+
         ca.facts = {"n_genes": len(cl) if cl is not None else 0,
-                    "n_assemblies": int(cl["assembly"].nunique()) if cl is not None else 0,
+                    "n_assemblies": n_asm(cl) if cl is not None else 0,
                     # IntegronFinder runs without the contig table too (contig_integrons only)
                     "deeparg": cl is not None}
         ca.fig("arg_contig_hosts")
@@ -695,11 +699,14 @@ def build(ctx, assets):
                     tools = found_by_tools(found) & {"deeparg", "amrfinderplus"}
                     if tools:
                         by["both" if len(tools) == 2 else f"{min(tools)}_only"] += int(n)
-            ca.facts.update({"amr_genes": len(am), "amr_assemblies": int(am["assembly"].nunique()),
+            ca.facts.update({"amr_genes": len(am), "amr_assemblies": n_asm(am),
                              "amr_partial": ctx.get("partial", {}).get("amrfinderplus", False),
                              "amr_alleles": int(am["method"].str.startswith("ALLELE").sum()),
                              "amr_both": int(by.get("both", 0)), "amr_only": int(by.get("amrfinderplus_only", 0)),
-                             "deeparg_only": int(by.get("deeparg_only", 0))})
+                             "deeparg_only": int(by.get("deeparg_only", 0)),
+                             # found_by also lists RGI there: "only" would be wrong for a gene RGI calls too
+                             "amr_with_rgi": any("rgi_contig" in b["found"] for b in ctx["batches"]
+                                                 if "amrfinderplus" in b["found"])})
             ca.table("amrfinderplus", am, "arg_contig_amrfinderplus", "AMRFinderPlus ARG genes on the contigs, with "
                      "the CARD gene and tier of argNorm's mapping.", html_rows=1000,
                      pdf_columns=[c for c in ("assembly", "contig", "element_symbol", "amr_class", "method", "gene",
@@ -711,7 +718,7 @@ def build(ctx, assets):
                       else pd.Series(False, index=rg.index))
             alone = rg[~rg["found_by_deeparg"].astype(bool) & ~by_amr]
             ident = pd.to_numeric(alone["identity_pct"], errors="coerce").dropna()
-            ca.facts.update({"rgi_genes": len(rg), "rgi_assemblies": int(rg["assembly"].nunique()),
+            ca.facts.update({"rgi_genes": len(rg), "rgi_assemblies": n_asm(rg),
                              "rgi_partial": ctx.get("partial", {}).get("rgi_contig", False),
                              "rgi_perfect": int((rg["cut_off"] == "Perfect").sum()),
                              "rgi_alone": len(alone),
@@ -721,6 +728,9 @@ def build(ctx, assets):
                      pdf_columns=[c for c in ("assembly", "contig", "aro_name", "cut_off", "identity_pct", "gene",
                                               "tier", "found_by_deeparg", "found_by_amrfinderplus")
                                   if c in rg.columns])
+        elif any("rgi_contig" in b["found"] for b in ctx["batches"]):
+            # it ran and reported nothing: no table, but the page says so
+            ca.facts.update({"rgi_genes": 0, "rgi_partial": ctx.get("partial", {}).get("rgi_contig", False)})
         if "arg_contig_method_overlap" in t:
             ov = t["arg_contig_method_overlap"][0]
             ca.table("overlap", ov, "arg_contig_method_overlap", "Contig ARG genes found by DeepARG, "

@@ -53,9 +53,12 @@ nextflow_process {
             assert by["k141_1_1"]["Cut_Off"] == "Perfect" && by["k141_1_1"]["Best_Hit_ARO"] == "testGeneA"
             assert by["k141_1_1"]["ARO"] == "9900001"
             assert by["k141_1_2"]["Cut_Off"] == "Strict" && by["k141_1_2"]["Best_Hit_ARO"] == "testGeneB"
-            // the task's own files only: no JSON, no decompressed input, and the database not written to
+            // the task's own files only: no JSON, no decompressed input; the protein FASTA and BLAST index
+            // rgi main builds are real files of the task, the database's own files are links to it
             def task = table.parent
             assert !task.resolve("asm1.rgi_main.json").exists() && !task.resolve("rgi_main_input.faa").exists()
+            assert java.nio.file.Files.isSymbolicLink(task.resolve("localDB/card.json"))
+            assert task.resolve("localDB/proteindb.fsa").exists() && !java.nio.file.Files.isSymbolicLink(task.resolve("localDB/proteindb.fsa"))
             def versions = path(process.out.versions.get(0)).text
             assert versions.startsWith('"RGI_MAIN":')
             assert new groovy.yaml.YamlSlurper().parseText(versions)["RGI_MAIN"]["rgi"].toString() == "6.0.8"

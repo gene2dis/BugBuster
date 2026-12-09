@@ -728,8 +728,28 @@ assert "Contig ARGs with RGI: rgi main in protein mode" in open("rgic_out/report
 page = open("rgic_out/report/contig_args.html").read()
 assert "reported 4 genes on the contigs of 1 assembly, 1 as Perfect hits" in page, "RGI sentence"
 assert "1 of them are called by no other contig ARG tool; their median identity to the CARD reference is 33 %" in page
-# DeepARG against AMRFinderPlus is counted as without RGI
-assert "Gene by gene, 1 are called by both tools, 1 by AMRFinderPlus only and 3 by DeepARG only" in page
+# DeepARG against AMRFinderPlus is counted as without RGI, and not worded "only" (RGI also calls tet(W))
+assert ("Gene by gene, 1 are called by both tools, 1 by AMRFinderPlus and not DeepARG, and 3 by DeepARG and not "
+        "AMRFinderPlus (RGI's calls aside; DeepARG's database") in page
+PYEOF
+# RGI ran and reported nothing (rgi_* columns present, all empty): no table, and the report says so
+cp -r run1_amr_rgi run1_rgi_none
+py - <<'PYEOF'
+import pandas as pd
+p = "run1_rgi_none/results/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+t.loc[:, [c for c in t.columns if c.startswith("rgi_")]] = ""
+t.to_csv(p, sep="\t", index=False)
+PYEOF
+check "RGI on the contigs with no hit: every column documented" \
+    documented rgic_none_out --results run1_rgi_none/results --batch-labels run1 --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "RGI on the contigs with no hit: no table, the report says it found nothing" py - <<'PYEOF'
+import os
+assert not os.path.exists("rgic_none_out/tables/arg_contig_rgi.tsv")
+page = open("rgic_none_out/report/contig_args.html").read()
+assert "RGI (rgi main on the predicted proteins, CARD) reported no Perfect or Strict hit on the genes of the contigs." in page
+row = next(l for l in open("rgic_none_out/README.md").read().splitlines() if l.startswith("| Contig ARGs with RGI"))
+assert "| ran |" in row, row
 PYEOF
 # RGI on the contigs without AMRFinderPlus: the overlap table exists for DeepARG and RGI, without AMRFinderPlus'
 # class column; without the CARD metadata the tiers still come from RGI's own annotation

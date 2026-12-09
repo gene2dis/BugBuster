@@ -18,7 +18,11 @@ completeness, contamination and its own provirus call. With AMRFinderPlus
 (--amrfinderplus_prediction, combined mode), its AMR rows are placed on the
 Pyrodigal genes and add the amrfinderplus_* columns: a gene both tools call is
 one row, a gene only AMRFinderPlus calls adds a row with the DeepARG columns
-empty. With IntegronFinder (--integronfinder_prediction), each ARG gene with at
+empty. With RGI on the contigs (--rgi_contig_prediction, rgi main in protein
+mode), its Perfect and Strict hits join by the Pyrodigal gene id (the first
+word of ORF_ID) and add the rgi_* columns the same way; a gene only RGI calls
+gets the provirus and integron columns but no IS columns, because its contig
+is not in the set ISEScan reads. With IntegronFinder (--integronfinder_prediction), each ARG gene with at
 least half its length inside an integron (the span of the integron's elements)
 gets the integron's id and type (complete, In0 or CALIN). With ISEScan
 (--isescan_prediction, on the ARG-bearing contigs), each ARG gene on a contig

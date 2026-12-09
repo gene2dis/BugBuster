@@ -675,8 +675,9 @@ TABLE_DOCS = {
                                "else its lowest tier among AMRFinderPlus' hits"),
             ("drug_classes", "CARD drug classes the ARO confers resistance to (argNorm), ';'-separated"),
             ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
-            ("found_by_rgi", "RGI calls the same Pyrodigal gene (--rgi_contig_prediction); absent when it ran in "
-                             "no results directory, blank for a results directory where it did not run"),
+            ("found_by_rgi", "RGI calls the same Pyrodigal gene (--rgi_contig_prediction); absent unless it ran in "
+                             "a results directory that has rows in this table, blank for a results directory "
+                             "where it did not run"),
             ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),
             ("integron_id, integron_type", "the integron the gene lies in (--integronfinder_prediction), as in the "
                                            "contig table; absent otherwise"),
@@ -710,8 +711,8 @@ TABLE_DOCS = {
                                "on the contigs never changes theirs), else its lowest tier among these hits"),
             ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
             ("found_by_amrfinderplus", "AMRFinderPlus calls the same Pyrodigal gene (--amrfinderplus_prediction); "
-                                       "absent when it ran in no results directory, blank for a results directory "
-                                       "where it did not run"),
+                                       "absent unless it ran in a results directory that has rows in this table, blank "
+                                       "for a results directory where it did not run"),
             ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),
             ("integron_id, integron_type", "the integron the gene lies in (--integronfinder_prediction), as in the "
                                            "contig table; absent otherwise"),
