@@ -18,16 +18,16 @@ tools:
       licence: ["MIT"]
 
 input:
+  - profiler:
+      type: value
+      description: Taxonomic profiler of this item ('kraken2', 'sourmash' or 'sylph'); one item, and one task, per profiler listed in --taxonomic_profiler
+  - db_name:
+      type: value
+      description: Database name for labeling outputs
   - input_files:
       type: file
       description: Input files - kraken-style Bracken reports for Kraken2, gather CSV files with lineages for Sourmash, or sylph-tax .sylphmpa profiles plus the SYLPH_PROFILE per-sample report TSVs (for the read-pair counts) for Sylph
       pattern: "*.{txt,csv,sylphmpa,tsv}"
-  - profiler:
-      type: value
-      description: Taxonomic profiler used ('kraken2', 'sourmash' or 'sylph')
-  - db_name:
-      type: value
-      description: Database name for labeling outputs
   - plot_levels:
       type: value
       description: Comma-separated taxonomic levels to plot (e.g., 'Phylum,Family,Genus,Species')
@@ -52,6 +52,10 @@ output:
       type: file
       description: Sample metadata table in TSV format
       pattern: "*_sample_metadata.tsv"
+  - phyloseq_tables:
+      type: file
+      description: The OTU, taxonomy and sample metadata tables of one profiler as one tuple (profiler, db_name, otu_table, tax_table, sample_metadata), the input of PHYLOSEQ_CONVERTER
+      pattern: "*_{otu_table,tax_table,sample_metadata}.tsv"
   - phyloseq_h5:
       type: file
       description: Phyloseq data in HDF5 format for Python analysis

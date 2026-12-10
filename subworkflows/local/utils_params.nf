@@ -60,6 +60,115 @@ def sourmashCustomFiles() {
     return entries.collect { e -> e.toString().trim().replaceAll(/^["']|["']$/, '').trim() }.findAll { e -> e }
 }
 
+// The profilers --taxonomic_profiler accepts, besides 'none' (roadmap Phase
+// 34c: the option is a comma-separated list)
+def taxonomyProfilerNames() {
+    return ['kraken2', 'sourmash', 'sylph']
+}
+
+// The entries of --taxonomic_profiler as written, trimmed and lower-cased; an
+// empty entry (sylph,,kraken2 or a trailing comma) is kept, for the check
+def taxonomicProfilerEntries(value) {
+    def entries = value instanceof List ? value : (value.toString().split(',', -1) as List)
+    return entries.collect { p -> p.toString().trim().toLowerCase() }
+}
+
+// --taxonomic_profiler as the list of profilers to run, in the order given:
+// [] for 'none'. The first one is the primary profiler of the run summary
+// (samples_qc, read fate, overview); every profiler keeps its own outputs,
+// summary tables and report section, and nothing is combined (owner
+// 2026-12-08). main.nf, TAXONOMY and PREPARE_DATABASES all read it here
+def taxonomicProfilers(value) {
+    def entries = taxonomicProfilerEntries(value).findAll { p -> p }
+    return entries == ['none'] ? [] : entries
+}
+
+// The launch error for a --taxonomic_profiler list the schema pattern lets
+// through or a config sets (a repeated name, 'none' next to a profiler, an
+// empty or unknown entry), or null when the list is fine
+def taxonomicProfilersError(value) {
+    def valid = taxonomyProfilerNames()
+    def entries = taxonomicProfilerEntries(value)
+    def usage = "Give 'none' or a comma-separated list of ${valid.join(', ')} (for example sylph,kraken2; the first listed is the primary profiler of the summary)"
+    if (entries.any { p -> !p }) {
+        return "Invalid --taxonomic_profiler '${value}': it has an empty entry. ${usage}".toString()
+    }
+    def unknown = entries.findAll { p -> p != 'none' && !(p in valid) }.unique()
+    if (unknown) {
+        return "Invalid --taxonomic_profiler '${value}': unknown profiler${unknown.size() > 1 ? 's' : ''} ${unknown.join(', ')}. ${usage}".toString()
+    }
+    if ('none' in entries && entries.size() > 1) {
+        return "Invalid --taxonomic_profiler '${value}': 'none' turns taxonomic profiling off and cannot be listed with a profiler. ${usage}".toString()
+    }
+    def repeated = entries.countBy { p -> p }.findAll { _p, n -> n > 1 }.keySet()
+    if (repeated) {
+        return "Invalid --taxonomic_profiler '${value}': ${repeated.join(', ')} listed more than once. ${usage}".toString()
+    }
+    return null
+}
+
+// Database label of each listed profiler (file names, DB columns, the summary)
+def taxonomyDbLabels(profilers) {
+    def labels = [kraken2: { kraken2DbLabel() }, sourmash: { sourmashDbLabel() }, sylph: { sylphDbLabel() }]
+    return profilers.collectEntries { p -> [(p): labels[p]()] }
+}
+
+// The launch error of the listed profilers' custom databases, or null:
+// sylph's database and sylph-tax metadata must come together, sourmash's
+// custom database is a pair of files, and with --create_phyloseq_rds two
+// profilers cannot share a database label (<label>_phyloseq.RDS)
+def taxonomyDatabaseError(profilers) {
+    // A sylph database and its sylph-tax metadata must come from the same
+    // release: a custom database with the registry's metadata (or the reverse)
+    // would get wrong or default lineages from sylph-tax without failing
+    if ('sylph' in profilers && (params.custom_sylph_db as boolean) != (params.custom_sylph_taxonomy as boolean)) {
+        return "--custom_sylph_db and --custom_sylph_taxonomy must be given together: a sylph database and the sylph-tax metadata of the same release (e.g. gtdb-r232-c200-dbv2.syl2db with gtdb_r232_metadata.tsv.gz). Pass both, or neither to download the --sylph_db entry"
+    }
+    // --custom_sourmash_db is a [k-mer file, lineages file] pair; a list from a
+    // params file, or on the command line a JSON-style list or a comma-separated
+    // pair (sourmashCustomFiles). One entry would leave the lineages unset
+    if ('sourmash' in profilers && params.custom_sourmash_db && sourmashCustomFiles().size() != 2) {
+        return "--custom_sourmash_db needs exactly two files, the sourmash k-mer database and its lineages CSV, got ${sourmashCustomFiles().size()}: ${sourmashCustomFiles().join(', ') ?: '(none)'}. On the command line: --custom_sourmash_db 'kmers.zip,lineages.csv' (or '[\"kmers.zip\",\"lineages.csv\"]'); in a params file, a list of two paths".toString()
+    }
+    if (flagOn(params.create_phyloseq_rds)) {
+        def shared = taxonomyDbLabels(profilers).groupBy { _p, label -> label }.findAll { _label, group -> group.size() > 1 }
+        if (shared) {
+            def (label, group) = [shared.keySet().first(), shared.values().first().keySet()]
+            return "--create_phyloseq_rds writes one <database>_phyloseq.RDS per profiler, and ${group.join(' and ')} have the same database label '${label}': rename one of the custom databases, or run without --create_phyloseq_rds".toString()
+        }
+    }
+    return null
+}
+
+// The launch warning for a custom database of a profiler that is not in
+// --taxonomic_profiler while a listed profiler has none of its own, or null.
+// The default profiler is sylph since 2.0.0 (before, sourmash): a command
+// that names only another profiler's database would download the sylph
+// database and ignore its own, so say so before the downloads start
+def taxonomyDatabaseWarning(profilers) {
+    def custom_tax_dbs = [kraken2: params.custom_kraken_db, sourmash: params.custom_sourmash_db, sylph: params.custom_sylph_db]
+    def other_tax_dbs = custom_tax_dbs.findAll { profiler, db -> db && !(profiler in profilers) }.keySet()
+    def without_custom = profilers.findAll { p -> !custom_tax_dbs[p] }
+    if (!profilers || !without_custom || !other_tax_dbs) {
+        return null
+    }
+    def ignored = "the custom ${other_tax_dbs.join(' and ')} database${other_tax_dbs.size() > 1 ? 's' : ''} given"
+    if (profilers.size() == 1) {
+        def default_note = profilers[0] == 'sylph' ? ' (the default since 2.0.0; before, sourmash)' : ''
+        return "--taxonomic_profiler is ${profilers[0]}${default_note}: it ignores ${ignored} and downloads its own registry database. To use a custom one, set --taxonomic_profiler ${other_tax_dbs.join(' or ')}".toString()
+    }
+    return "--taxonomic_profiler is ${profilers.join(',')}: ${ignored} ${other_tax_dbs.size() > 1 ? 'are' : 'is'} ignored, and ${without_custom.join(' and ')} download${without_custom.size() > 1 ? '' : 's'} ${without_custom.size() > 1 ? 'their' : 'its'} registry database. To use a custom database, add its profiler to --taxonomic_profiler".toString()
+}
+
+// The banner text of the profilers: the list as given; sylph with its database
+// label; with several, which one the summary treats as the primary
+def taxonomyBannerText() {
+    def profilers = taxonomicProfilers(params.taxonomic_profiler)
+    def sylph_note = 'sylph' in profilers ? " (${profilers.size() > 1 ? 'sylph: ' : ''}${params.custom_sylph_db ? 'custom database: ' : ''}${sylphDbLabel()})" : ''
+    def primary_note = profilers.size() > 1 ? "; primary in the summary: ${profilers[0]}" : ''
+    return "${params.taxonomic_profiler}${sylph_note}${primary_note}".toString()
+}
+
 // --binners as a list of binner names, trimmed and lower-cased, each once:
 // main.nf validates it and BINNING runs from it, so both read it the same way
 // (roadmap Phase 20, RV4). A repeated name (metabat2,metabat2) counted as two

@@ -8,10 +8,8 @@ process PHYLOSEQ_CONVERTER {
     container 'quay.io/biocontainers/bioconductor-phyloseq:1.54.0--r45hdfd78af_0'
     
     input:
-    path(otu_table)
-    path(tax_table)
-    path(sample_metadata)
-    val(db_name)
+    // TAXONOMY_PHYLOSEQ's phyloseq_tables: one item per profiler
+    tuple val(profiler), val(db_name), path(otu_table), path(tax_table), path(sample_metadata)
     
     output:
     path("*.RDS"), emit: phyloseq_rds

@@ -33,6 +33,22 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **Several taxonomic profilers in one run** (`--taxonomic_profiler sylph,kraken2`; roadmap Phase 34c). The
+  option takes a comma-separated list of `sylph`, `kraken2` and `sourmash`: every listed profiler runs on the
+  same clean reads and keeps its own files under `02_taxonomy/`, its own summary tables and its own report
+  section. Nothing is combined across profilers. The first listed is the primary one and keeps every name of a
+  one-profiler run; each further profiler gets `02_taxonomy/tables/Reads_report_taxonomy_<profiler>.csv`, the
+  summary tables `taxonomy_<profiler>_long`, `taxonomy_<profiler>_<rank>_wide`,
+  `taxonomy_<profiler>_species_prevalence` and `watchlist_<profiler>`, the `samples_qc` columns
+  `n_species_<profiler>`, `shannon_<profiler>`, `classified_fraction_<profiler>` and `taxonomy_db_<profiler>`,
+  its figures (`taxonomy_<profiler>_*`, `watchlist_<profiler>`) and a report section and page
+  "Taxonomy (<profiler>)". A list writes `pipeline_info/taxonomic_profilers.tsv` (profiler, database, primary).
+  The read-fate figure, the overview's classified fraction and the candidate hosts use the primary profiler.
+  Launch stops on a name listed twice, an unknown name, `none` in a list and, with `--create_phyloseq_rds`, two
+  listed profilers with the same database label. Merging results directories into one summary still needs the
+  same primary profiler and database in all of them; a further profiler run against different databases is
+  left out of the merged summary with an Attention item. A run with one profiler publishes the same paths,
+  tables and report pages as before.
 - **RGI on the contig genes** (`--rgi_contig_prediction`, off by default; needs an assembly; roadmap Phases
   34a/34b). RGI 6.0.8 (`rgi main`, protein mode; new local module `RGI_MAIN`) runs on each assembly's Pyrodigal
   proteins against CARD with BLAST as the aligner: Perfect and Strict hits, no Loose hits and no nudge. Protein
@@ -682,6 +698,11 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **`--taxonomic_profiler` is validated by a pattern** instead of a list of four values in
+  `nextflow_schema.json`, so that it takes a list; a wrong value is still a launch error, now naming the
+  unknown or repeated profiler. `TAXONOMY_REPORT`, `TAXONOMY_PHYLOSEQ` and `PHYLOSEQ_CONVERTER` take the
+  profiler and database label with their files as one tuple (one task per profiler); their outputs and task
+  names with one profiler are unchanged.
 - **CARD database for RGI on the contigs alone**: with `--rgi_contig_prediction` and without `--rgi_prediction`,
   `RGI_LOAD` loads CARD without WildCARD (`rgi main` does not read it) and stores it under
   `<databases_dir>/rgi/<version>/`, whatever `--rgi_include_wildcard` says; with `--rgi_prediction` on, both stages

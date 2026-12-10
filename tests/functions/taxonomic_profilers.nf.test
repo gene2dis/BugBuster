@@ -1,0 +1,109 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    taxonomicProfilers() / taxonomicProfilersError(): --taxonomic_profiler as
+    a list (roadmap Phase 34c, TP1)
+
+    main.nf, TAXONOMY and PREPARE_DATABASES read the option through
+    taxonomicProfilers(), so all three see the same list: trimmed, lower-cased,
+    in the order given (the first is the summary's primary profiler), and
+    empty for 'none'. The schema pattern stops most bad values at launch; the
+    error function covers what it lets through (a repeated name) and values a
+    config file sets (a list, upper case, spaces).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_function {
+
+    name "Taxonomic profiler list"
+    script "subworkflows/local/utils_params.nf"
+
+    test("one profiler gives a one-entry list") {
+        function "taxonomicProfilers"
+        when { function { """input[0] = 'sylph'""" } }
+        then {
+            assert function.success
+            assert function.result == ['sylph']
+        }
+    }
+
+    test("'none' gives an empty list") {
+        function "taxonomicProfilers"
+        when { function { """input[0] = 'none'""" } }
+        then {
+            assert function.success
+            assert function.result == []
+        }
+    }
+
+    test("a list keeps its order, trimmed and lower-cased") {
+        function "taxonomicProfilers"
+        when { function { """input[0] = ' Kraken2 , sylph'""" } }
+        then {
+            assert function.success
+            assert function.result == ['kraken2', 'sylph']
+        }
+    }
+
+    test("a config list is read like the comma form") {
+        function "taxonomicProfilers"
+        when { function { """input[0] = ['sourmash', 'sylph']""" } }
+        then {
+            assert function.success
+            assert function.result == ['sourmash', 'sylph']
+        }
+    }
+
+    test("valid values have no error") {
+        function "taxonomicProfilersError"
+        when { function { """input[0] = 'sylph,kraken2,sourmash'""" } }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("'none' alone has no error") {
+        function "taxonomicProfilersError"
+        when { function { """input[0] = 'none'""" } }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("a repeated profiler is an error") {
+        function "taxonomicProfilersError"
+        when { function { """input[0] = 'sylph,kraken2,sylph'""" } }
+        then {
+            assert function.success
+            assert function.result.contains("sylph listed more than once")
+        }
+    }
+
+    test("'none' with a profiler is an error") {
+        function "taxonomicProfilersError"
+        when { function { """input[0] = 'none,sylph'""" } }
+        then {
+            assert function.success
+            assert function.result.contains("'none' turns taxonomic profiling off")
+        }
+    }
+
+    test("an unknown profiler is named") {
+        function "taxonomicProfilersError"
+        when { function { """input[0] = 'sylph,metaphlan'""" } }
+        then {
+            assert function.success
+            assert function.result.contains("unknown profiler metaphlan")
+        }
+    }
+
+    test("an empty entry is an error") {
+        function "taxonomicProfilersError"
+        when { function { """input[0] = 'sylph,,kraken2'""" } }
+        then {
+            assert function.success
+            assert function.result.contains("empty entry")
+        }
+    }
+}

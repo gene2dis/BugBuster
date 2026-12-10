@@ -63,7 +63,7 @@ def printHelp() {
       --assembly_read_reduction     Reduce the assembler input only: 'none', 'normalize' (BBNorm) (default: ${params.assembly_read_reduction})
       --megahit_k_list              MEGAHIT --k-list, e.g. 21,41,61,81,101,121,141 (default: MEGAHIT's own list)
       --megahit_min_count           MEGAHIT --min-count (default: ${params.megahit_min_count})
-      --taxonomic_profiler          Profiler: 'kraken2', 'sourmash', 'sylph', 'none' (default: ${params.taxonomic_profiler})
+      --taxonomic_profiler          Profilers, comma-separated: kraken2, sourmash, sylph; or 'none'. The first is the summary's primary (default: ${params.taxonomic_profiler})
       --include_binning             Enable binning and refinement (default: ${params.include_binning})
       --binners                     Comma-separated binners: comebin, semibin, metabat2 (default: ${params.binners})
       --multisample_binning         MetaBAT2 depth columns from every sample of the group (per-sample assembly; needs metabat2, bwamem3) (default: ${params.multisample_binning})
@@ -195,7 +195,7 @@ include { COVERM_GENOME            } from './modules/local/coverm_genome/main'
 include { CHECKV_ENDTOEND          } from './modules/local/checkv_endtoend/main'
 include { BIN_ARG_SPLIT            } from './modules/local/bin_arg_split/main'
 include { CLUSTERING               } from './modules/local/clustering/main'
-include { flagOn; sylphDbLabel; parseBinners; hasFastaRecord; sourmashCustomFiles; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
+include { flagOn; taxonomicProfilers; taxonomicProfilersError; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
 include { coassemblyGroups; multisampleGroups } from './subworkflows/local/utils_coassembly'
 include { ARG_BLOBPLOT             } from './modules/local/arg_blobplot/main'
 
@@ -220,7 +220,7 @@ def printRunConfiguration(binners_list, coassembly_groups, multisample_groups, r
         def members = coassembly_groups.groupBy { _sample, label -> label }
         log.info "  Co-assembly groups   : ${members.size()} by ${params.coassembly_group_by} (${members.collect { label, samples -> "${label}: ${samples.size()}" }.sort().join(', ')})"
     }
-    log.info "  Taxonomic profiler   : ${params.taxonomic_profiler}${params.taxonomic_profiler == 'sylph' ? " (${params.custom_sylph_db ? 'custom database: ' : ''}${sylphDbLabel()})" : ''}"
+    log.info "  Taxonomic profiler   : ${taxonomyBannerText()}"
     log.info "  Include binning      : ${params.include_binning}"
     log.info "  Binners              : ${binners_list.join(', ')}${binners_list.size() >= 2 ? ' (+ Binette refinement)' : ''}"
     if (multisample_groups) {
@@ -270,8 +270,8 @@ workflow {
     }
 
     // Validate all parameters against nextflow_schema.json (nf-schema plugin):
-    // required params (--input/--output), types, enums (assembly_mode,
-    // taxonomic_profiler, ...). Cross-parameter rules the schema cannot express
+    // required params (--input/--output), types, enums (assembly_mode, ...)
+    // and patterns (taxonomic_profiler). Cross-parameter rules the schema cannot express
     // are checked by hand below.
     validateParameters()
 
@@ -444,11 +444,15 @@ workflow {
     if (flagOn(params.results_summary) && (params.summary_group_by || params.summary_order_by) && !params.sample_metadata) {
         error("--summary_group_by and --summary_order_by name columns of --sample_metadata: pass a metadata table (TSV/CSV with a 'sample' column) as well")
     }
-    // A sylph database and its sylph-tax metadata must come from the same
-    // release: a custom database with the registry's metadata (or the reverse)
-    // would get wrong or default lineages from sylph-tax without failing
-    if (params.taxonomic_profiler == 'sylph' && (params.custom_sylph_db as boolean) != (params.custom_sylph_taxonomy as boolean)) {
-        error("--custom_sylph_db and --custom_sylph_taxonomy must be given together: a sylph database and the sylph-tax metadata of the same release (e.g. gtdb-r232-c200-dbv2.syl2db with gtdb_r232_metadata.tsv.gz). Pass both, or neither to download the --sylph_db entry")
+    // --taxonomic_profiler as a list and its custom databases (utils_params.nf)
+    def profilers = taxonomicProfilers(params.taxonomic_profiler)
+    def profilers_error = taxonomicProfilersError(params.taxonomic_profiler) ?: taxonomyDatabaseError(profilers)
+    if (profilers_error) {
+        error(profilers_error)
+    }
+    def profilers_warning = taxonomyDatabaseWarning(profilers)
+    if (profilers_warning) {
+        log.warn profilers_warning
     }
     // Custom database options that are ignored in these combinations (review
     // R1-04): PREPARE_DATABASES adds a WildCARD directory only to a custom CARD
@@ -462,21 +466,6 @@ workflow {
     if (flagOn(params.quality_control) && params.custom_decontamination_index && (params.custom_host_fasta || params.custom_phiX_fasta)) {
         def fasta_opts = [params.custom_host_fasta ? '--custom_host_fasta' : null, params.custom_phiX_fasta ? '--custom_phiX_fasta' : null].findAll { o -> o }
         log.warn "${fasta_opts.join(' and ')} ${fasta_opts.size() > 1 ? 'are' : 'is'} ignored: --custom_decontamination_index is a pre-built index and is used as it is, so reads are not decontaminated against ${fasta_opts.size() > 1 ? 'these FASTAs' : 'this FASTA'} unless the index was built from ${fasta_opts.size() > 1 ? 'them' : 'it'}. Drop --custom_decontamination_index to build a new index from the FASTAs"
-    }
-    // --custom_sourmash_db is a [k-mer file, lineages file] pair; a list from a
-    // params file, or on the command line a JSON-style list or a comma-separated
-    // pair (sourmashCustomFiles). One entry would leave the lineages unset
-    if (params.taxonomic_profiler == 'sourmash' && params.custom_sourmash_db && sourmashCustomFiles().size() != 2) {
-        error("--custom_sourmash_db needs exactly two files, the sourmash k-mer database and its lineages CSV, got ${sourmashCustomFiles().size()}: ${sourmashCustomFiles().join(', ') ?: '(none)'}. On the command line: --custom_sourmash_db 'kmers.zip,lineages.csv' (or '[\"kmers.zip\",\"lineages.csv\"]'); in a params file, a list of two paths")
-    }
-    // The default profiler is sylph since 2.0.0 (before, sourmash): a command
-    // that names only another profiler's database would now download the
-    // sylph database and ignore its own, so say so before the downloads start
-    def custom_tax_dbs = [kraken2: params.custom_kraken_db, sourmash: params.custom_sourmash_db, sylph: params.custom_sylph_db]
-    def other_tax_dbs = custom_tax_dbs.findAll { profiler, db -> db && profiler != params.taxonomic_profiler }.keySet()
-    if (params.taxonomic_profiler != 'none' && !custom_tax_dbs[params.taxonomic_profiler] && other_tax_dbs) {
-        def default_note = params.taxonomic_profiler == 'sylph' ? ' (the default since 2.0.0; before, sourmash)' : ''
-        log.warn "--taxonomic_profiler is ${params.taxonomic_profiler}${default_note}: it ignores the custom ${other_tax_dbs.join(' and ')} database${other_tax_dbs.size() > 1 ? 's' : ''} given and downloads its own registry database. To use a custom one, set --taxonomic_profiler ${other_tax_dbs.join(' or ')}"
     }
     def valid_superfocus_aligners = ['diamond', 'mmseqs2']
     if (!(params.superfocus_aligner in valid_superfocus_aligners)) {
@@ -589,6 +578,7 @@ workflow {
     // Inputs of the run-level summary; each stays empty when its stage is off
     ch_summary_tax_report = channel.empty()
     ch_summary_tax_tables = channel.empty()
+    ch_summary_tax_other  = channel.empty()
     ch_summary_sylph      = channel.empty()
     ch_summary_kmarvel    = channel.empty()
     ch_summary_kmarvel_db = channel.empty()
@@ -598,7 +588,7 @@ workflow {
     // (Nonpareil's per-sample tables come from QC; empty without --nonpareil)
     ch_summary_reports    = QC.out.nonpareil
 
-    if ( params.taxonomic_profiler != "none" ) {
+    if ( profilers ) {
         TAXONOMY(
             ch_clean_reads,
             ch_reads_report,
@@ -611,6 +601,8 @@ workflow {
         ch_summary_tax_report = TAXONOMY.out.reads_report
         ch_summary_tax_tables = TAXONOMY.out.tables
         ch_summary_sylph      = TAXONOMY.out.sylph_profiles
+        ch_summary_tax_other  = TAXONOMY.out.other_reports
+        ch_summary_reports    = ch_summary_reports.mix(TAXONOMY.out.profilers_tsv)
     }
 
     //
@@ -1244,9 +1236,9 @@ workflow {
         if ( !flagOn(params.kmarvel_prediction) && argNormCardNeeded() ) {
             ch_summary_kmarvel_db = PREPARE_DATABASES.out.kmarvel_db
         }
-        // the profiler's Reads_report.csv adds the classified fraction
-        // (TAXONOMY_REPORT's output is already a value channel)
-        ch_summary_reads_report = params.taxonomic_profiler != 'none'
+        // the primary profiler's Reads_report.csv adds the classified fraction
+        // (a value channel)
+        ch_summary_reads_report = profilers
             ? ch_summary_tax_report
             : ch_reads_report.flatten().filter { report -> report.name.endsWith('.csv') }.first()
         // assets/report goes in with a hash of its files' contents: a directory input is cached by its own path,
@@ -1272,7 +1264,8 @@ workflow {
             file(params.arg_priority_table, checkIfExists: true),
             file(params.summary_watchlist, checkIfExists: true),
             [report_assets, report_assets_hash],
-            ch_summary_reports.toSortedList { a, b -> a.name <=> b.name }
+            ch_summary_reports.toSortedList { a, b -> a.name <=> b.name },
+            ch_summary_tax_other.toSortedList { a, b -> a.toString() <=> b.toString() }
         )
     }
 

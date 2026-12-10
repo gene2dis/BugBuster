@@ -17,6 +17,12 @@ tools:
       licence: ["MIT"]
 
 input:
+  - profiler:
+      type: value
+      description: Taxonomic profiler of this item ('kraken2', 'sourmash' or 'sylph'); one item, and one task, per profiler listed in --taxonomic_profiler
+  - db_name:
+      type: value
+      description: Database name for labeling outputs
   - reports:
       type: file
       description: Taxonomy report files - raw Kraken2 reports, or the per-sample report TSVs of the SOURMASH / SYLPH_PROFILE modules (Id, <Tool> DB, Unclassified, Classified; extra columns are dropped)
@@ -25,12 +31,6 @@ input:
       type: file
       description: Existing reads report CSV file to merge with taxonomy data
       pattern: "*.csv"
-  - profiler:
-      type: value
-      description: Taxonomic profiler used ('kraken2', 'sourmash' or 'sylph')
-  - db_name:
-      type: value
-      description: Database name for labeling outputs
 
 output:
   - versions:
@@ -39,7 +39,7 @@ output:
       pattern: "versions.yml"
   - report:
       type: file
-      description: Updated reads report with taxonomy statistics
+      description: Updated reads report with taxonomy statistics, emitted with its profiler (tuple profiler, file)
       pattern: "Reads_report.csv"
   - plots:
       type: file
