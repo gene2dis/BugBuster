@@ -44,14 +44,6 @@ nextflow_function {
         }
     }
 
-    test("a config list is read like the comma form") {
-        function "taxonomicProfilers"
-        when { function { """input[0] = ['sourmash', 'sylph']""" } }
-        then {
-            assert function.success
-            assert function.result == ['sourmash', 'sylph']
-        }
-    }
 
     test("valid values have no error") {
         function "taxonomicProfilersError"

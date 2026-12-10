@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from id_columns import read_table
-from summary_common import ACCESSION, NA_LOW_DEPTH, die, norm_taxon
+from summary_common import ACCESSION, NA_LOW_DEPTH, die, norm_taxon, warn
 
 
 # profilers of --taxonomic_profiler: a table label is <profiler>_<database>
@@ -22,31 +22,45 @@ def profiler_of(label):
 def load_taxonomy(root):
     """(primary, others): the first listed profiler's tables, and {profiler: tables} of the further ones.
 
-    One *_otu_table.tsv: that profiler is the primary, as before --taxonomic_profiler took a list. Several:
-    pipeline_info/taxonomic_profilers.tsv names the primary and gives the order; without it (a results directory
-    put together by hand) the profiler whose database column is in the reads report is the primary."""
+    pipeline_info/taxonomic_profilers.tsv (written by a run with two or more profilers) names the primary and
+    gives the order; tables of a profiler it does not list were left by an earlier run and are not read. Without
+    the file the directory is a one-profiler run's: its one *_otu_table.tsv is the primary, and several stop the
+    summary, as before --taxonomic_profiler took a list (nothing says which run each belongs to)."""
     tables = root / "02_taxonomy" / "tables"
     otus = sorted(tables.glob("*_otu_table.tsv"))
     if not otus:
         return None, {}
-    entries = {}
-    for path in otus:
-        entry = load_profiler_tables(root, path)
-        if entry["profiler"] in entries:
-            die(f"{tables} holds more than one *_otu_table.tsv of {entry['profiler']}: "
-                f"{[p.name for p in otus]}")
-        entries[entry["profiler"]] = entry
-    if len(entries) == 1:
-        return next(iter(entries.values())), {}
     listed = listed_profilers(root)
-    primary = next((p for p, is_primary in listed if is_primary and p in entries), None)
-    if primary is None:
-        primary = reads_report_profiler(root, entries)
-    if primary is None:
-        die(f"{tables} holds the tables of several profilers ({sorted(entries)}) and nothing says which is the "
-            f"primary one: pipeline_info/{PROFILERS_FILE} is missing and the reads report names none of them")
-    order = [p for p, _ in listed if p in entries] + sorted(p for p in entries if p not in dict(listed))
-    return entries[primary], {p: entries[p] for p in order if p != primary}
+    by_profiler = {}
+    for path in otus:
+        by_profiler.setdefault(profiler_of(path.name[: -len("_otu_table.tsv")]), []).append(path)
+    if listed:
+        stale = sorted(p.name for prof, paths in by_profiler.items() if prof not in dict(listed) for p in paths)
+        if stale:
+            warn(f"{tables}: {', '.join(stale)} not read: pipeline_info/{PROFILERS_FILE} does not list that "
+                 "profiler (tables left by an earlier run)")
+        by_profiler = {prof: paths for prof, paths in by_profiler.items() if prof in dict(listed)}
+    elif len(otus) > 1:
+        die(f"{tables} holds more than one *_otu_table.tsv ({[p.name for p in otus]}) and no "
+            f"pipeline_info/{PROFILERS_FILE}: a run with several profilers writes that file, so these are the "
+            "tables of different runs. Keep one run's tables, or give each run its own results directory")
+    entries = {}
+    for prof, paths in by_profiler.items():
+        if len(paths) > 1:
+            die(f"{tables} holds more than one *_otu_table.tsv of {prof}: {[p.name for p in paths]}")
+        entries[prof] = load_profiler_tables(root, paths[0])
+    if not listed:
+        only = next(iter(entries))
+        named = reads_report_profiler(root)
+        if named is not None and named != only:
+            die(f"{tables} holds the tables of {only}, but the reads report is {named}'s: they are from "
+                "different runs")
+        return entries[only], {}
+    primary = next((p for p, is_primary in listed if is_primary), None)
+    if primary not in entries:
+        die(f"pipeline_info/{PROFILERS_FILE} of {root} names {primary} as the primary profiler, but "
+            f"{tables} holds no {primary} tables (its TAXONOMY_PHYLOSEQ task failed, or the run did not finish)")
+    return entries[primary], {p: entries[p] for p, _ in listed if p in entries and p != primary}
 
 
 def load_profiler_tables(root, otu_path):
@@ -79,13 +93,13 @@ def listed_profilers(root):
     return [(p, flag.strip().lower() == "true") for p, flag in zip(df["profiler"], df["primary"])]
 
 
-def reads_report_profiler(root, entries):
+def reads_report_profiler(root):
     """The profiler whose database column is in the primary reads report, or None."""
     for path in (root / "02_taxonomy" / "tables" / "Reads_report_taxonomy.csv",
                  root / "01_quality_control" / "summary" / "Reads_report.csv"):
         if path.exists():
             header = set(pd.read_csv(path, nrows=0).columns)
-            named = [p for p in entries if DB_COLUMNS.get(p) in header]
+            named = [p for p in PROFILERS if DB_COLUMNS.get(p) in header]
             return named[0] if len(named) == 1 else None
     return None
 

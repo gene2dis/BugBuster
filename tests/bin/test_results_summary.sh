@@ -2779,22 +2779,49 @@ assert "taxonomy_sylph.html" in os.listdir("k2first_out/report")
 # sylph's caveat is kept when sylph is a further profiler
 assert "The sylph classified fraction is skewed upward" in open("k2first_out/report/methods.html").read()
 PYEOF
-# without taxonomic_profilers.tsv the reads report's database column names the primary
+# without taxonomic_profilers.tsv two profilers' tables are the tables of different runs (an earlier run with
+# another profiler into the same --output): the summary stops, as before the option took a list
 cp -r two/results two_notsv
 rm two_notsv/pipeline_info/taxonomic_profilers.tsv
-cp "${FIX}/Reads_report.csv" two_notsv/02_taxonomy/tables/Reads_report_taxonomy.csv
-check "no taxonomic_profilers.tsv: the profiler of the reads report's database column is the primary" py - "${SUMMARY}" <<'PYEOF'
+check "several profilers' tables without taxonomic_profilers.tsv stop the summary, with the reason" py - "${SUMMARY}" <<'PYEOF'
 import subprocess, sys
-import pandas as pd
-subprocess.run([sys.executable, sys.argv[1], "--results", "two_notsv", "--outdir", "notsv_out", "--no-excel",
-                "--no-pdf", "--min-clean-pairs", "10000"], check=True, capture_output=True)
-qc = pd.read_csv("notsv_out/tables/samples_qc.tsv", sep="\t")
-assert set(qc["taxonomy_db"].dropna()) == {"sylph_gtdb"} and set(qc["taxonomy_db_kraken2"]) == {"kraken2_std8"}
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_notsv", "--outdir", "bad_notsv", "--no-excel",
+                    "--no-pdf"], capture_output=True, text=True)
+assert r.returncode != 0 and "tables of different runs" in r.stdout + r.stderr, r.stdout + r.stderr
 PYEOF
-rm two_notsv/02_taxonomy/tables/Reads_report_taxonomy.csv
-sed -i 's/Sylph DB/Profiler/' two_notsv/01_quality_control/summary/Reads_report.csv
-check "several profilers and nothing naming the primary stops the summary" \
-    fails py "${SUMMARY}" --results two_notsv --outdir bad_notsv --no-excel --no-pdf
+# ... and tables of a profiler the file does not list are not read (sylph,kraken2 after a sourmash run)
+cp -r two/results two_stale
+for t in otu_table tax_table; do
+    cp "two_stale/02_taxonomy/tables/kraken2_std8_${t}.tsv" "two_stale/02_taxonomy/tables/sourmash_old_${t}.tsv"
+done
+check "tables of a profiler taxonomic_profilers.tsv does not list are left out, with a warning" py - "${SUMMARY}" <<'PYEOF'
+import os, subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_stale", "--outdir", "stale_out", "--no-excel",
+                    "--no-pdf", "--min-clean-pairs", "10000"], capture_output=True, text=True)
+assert r.returncode == 0, r.stdout + r.stderr
+assert "sourmash_old_otu_table.tsv not read" in r.stdout + r.stderr, r.stdout + r.stderr
+assert not [f for f in os.listdir("stale_out/tables") if "sourmash" in f]
+tax = lambda d: sorted(f for f in os.listdir(d) if f.startswith(("taxonomy_", "watchlist")))  # noqa: E731
+assert tax("stale_out/tables") == tax("two_out/tables")
+PYEOF
+# the primary's tables are missing (its TAXONOMY_PHYLOSEQ task failed): no other profiler takes its place, which
+# would pair its tables with the primary's classified fraction
+cp -r two/results two_noprimary
+rm two_noprimary/02_taxonomy/tables/sylph_gtdb_*.tsv
+check "a primary profiler without tables stops the summary" py - "${SUMMARY}" <<'PYEOF'
+import subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_noprimary", "--outdir", "bad_noprimary",
+                    "--no-excel", "--no-pdf"], capture_output=True, text=True)
+assert r.returncode != 0 and "names sylph as the primary profiler" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+# one profiler's tables next to another profiler's reads report (no taxonomic_profilers.tsv)
+rm two_noprimary/pipeline_info/taxonomic_profilers.tsv
+check "one profiler's tables with another profiler's reads report stop the summary" py - "${SUMMARY}" <<'PYEOF'
+import subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_noprimary", "--outdir", "bad_mixed",
+                    "--no-excel", "--no-pdf"], capture_output=True, text=True)
+assert r.returncode != 0 and "they are from different runs" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
 # two tables of one profiler in a directory cannot be told apart
 cp -r two/results two_dup
 cp two_dup/02_taxonomy/tables/kraken2_std8_otu_table.tsv two_dup/02_taxonomy/tables/kraken2_other_otu_table.tsv
@@ -2845,7 +2872,8 @@ PYEOF
 # merging: directories whose primary profiler differs cannot be merged
 make_results mergeD/results sampleB
 add_kraken2 mergeD/results std8 sampleB
-rm mergeD/results/pipeline_info/taxonomic_profilers.tsv mergeD/results/02_taxonomy/tables/Reads_report_taxonomy_kraken2.csv
+rm mergeD/results/pipeline_info/taxonomic_profilers.tsv
+mv mergeD/results/02_taxonomy/tables/Reads_report_taxonomy_kraken2.csv mergeD/results/02_taxonomy/tables/Reads_report_taxonomy.csv
 check "merge: a different primary profiler stops the merge, with the message" py - "${SUMMARY}" <<'PYEOF'
 import subprocess, sys
 r = subprocess.run([sys.executable, sys.argv[1], "--results", "mergeA/results", "mergeD/results", "--outdir",

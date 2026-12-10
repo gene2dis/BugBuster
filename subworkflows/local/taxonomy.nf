@@ -188,15 +188,12 @@ workflow TAXONOMY {
 
         // pipeline_info/taxonomic_profilers.tsv: the list and the primary, only
         // with two or more profilers (a one-profiler run publishes what it did
-        // before the option took a list); a file left by an earlier run with
-        // more profilers in the same output directory is removed
-        def profilers_file = file("${params.output}/pipeline_info/taxonomic_profilers.tsv")
+        // before the option took a list; main.nf removes a file left by an
+        // earlier run, removeStaleProfilersFile())
         if ( profilers.size() > 1 ) {
             ch_profilers_tsv = channel
                 .of("profiler\tdatabase\tprimary\n" + profilers.collect { p -> "${p}\t${db_labels[p]}\t${p == primary}\n" }.join(''))
                 .collectFile(name: 'taxonomic_profilers.tsv', storeDir: "${params.output}/pipeline_info")
-        } else if ( profilers_file.exists() ) {
-            profilers_file.delete()
         }
     }
 

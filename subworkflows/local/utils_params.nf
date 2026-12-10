@@ -69,8 +69,7 @@ def taxonomyProfilerNames() {
 // The entries of --taxonomic_profiler as written, trimmed and lower-cased; an
 // empty entry (sylph,,kraken2 or a trailing comma) is kept, for the check
 def taxonomicProfilerEntries(value) {
-    def entries = value instanceof List ? value : (value.toString().split(',', -1) as List)
-    return entries.collect { p -> p.toString().trim().toLowerCase() }
+    return (value.toString().split(',', -1) as List).collect { p -> p.trim().toLowerCase() }
 }
 
 // --taxonomic_profiler as the list of profilers to run, in the order given:
@@ -81,6 +80,17 @@ def taxonomicProfilerEntries(value) {
 def taxonomicProfilers(value) {
     def entries = taxonomicProfilerEntries(value).findAll { p -> p }
     return entries == ['none'] ? [] : entries
+}
+
+// Removes pipeline_info/taxonomic_profilers.tsv of an earlier run into the
+// same --output when this run lists fewer than two profilers (the file is
+// written only with two or more, and names the primary for the summary).
+// Called from main.nf for every value, 'none' included, and not under -preview
+def removeStaleProfilersFile(profilers) {
+    def profilers_file = file("${params.output}/pipeline_info/taxonomic_profilers.tsv")
+    if (profilers.size() < 2 && profilers_file.exists()) {
+        profilers_file.delete()
+    }
 }
 
 // The launch error for a --taxonomic_profiler list the schema pattern lets

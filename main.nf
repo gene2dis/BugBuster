@@ -195,7 +195,7 @@ include { COVERM_GENOME            } from './modules/local/coverm_genome/main'
 include { CHECKV_ENDTOEND          } from './modules/local/checkv_endtoend/main'
 include { BIN_ARG_SPLIT            } from './modules/local/bin_arg_split/main'
 include { CLUSTERING               } from './modules/local/clustering/main'
-include { flagOn; taxonomicProfilers; taxonomicProfilersError; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
+include { flagOn; taxonomicProfilers; taxonomicProfilersError; removeStaleProfilersFile; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
 include { coassemblyGroups; multisampleGroups } from './subworkflows/local/utils_coassembly'
 include { ARG_BLOBPLOT             } from './modules/local/arg_blobplot/main'
 
@@ -449,6 +449,9 @@ workflow {
     def profilers_error = taxonomicProfilersError(params.taxonomic_profiler) ?: taxonomyDatabaseError(profilers)
     if (profilers_error) {
         error(profilers_error)
+    }
+    if ( !workflow.preview ) {
+        removeStaleProfilersFile(profilers)
     }
     def profilers_warning = taxonomyDatabaseWarning(profilers)
     if (profilers_warning) {

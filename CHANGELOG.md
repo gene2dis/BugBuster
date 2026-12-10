@@ -699,8 +699,8 @@ bold label names the full entry below (search for it).
 ### Changed
 
 - **`--taxonomic_profiler` is validated by a pattern** instead of a list of four values in
-  `nextflow_schema.json`, so that it takes a list; a wrong value is still a launch error, now naming the
-  unknown or repeated profiler. `TAXONOMY_REPORT`, `TAXONOMY_PHYLOSEQ` and `PHYLOSEQ_CONVERTER` take the
+  `nextflow_schema.json`, so that it takes a list; a wrong value is still a launch error that lists
+  the accepted values, and a repeated profiler is named. `TAXONOMY_REPORT`, `TAXONOMY_PHYLOSEQ` and `PHYLOSEQ_CONVERTER` take the
   profiler and database label with their files as one tuple (one task per profiler); their outputs and task
   names with one profiler are unchanged.
 - **CARD database for RGI on the contigs alone**: with `--rgi_contig_prediction` and without `--rgi_prediction`,
