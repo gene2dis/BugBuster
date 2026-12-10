@@ -25,14 +25,12 @@ nextflow_process {
             }
             process {
                 """
-                input[0] = [
+                input[0] = [ 'kraken2', 'standard-8', [
                     file("${projectDir}/tests/data/taxonomy/sample1.kraken2.report_bracken.txt", checkIfExists: true),
                     file("${projectDir}/tests/data/taxonomy/sample2.kraken2.report_bracken.txt", checkIfExists: true)
-                ]
-                input[1] = 'kraken2'
-                input[2] = 'standard-8'
-                input[3] = 'Phylum,Family,Genus,Species'
-                input[4] = 10
+                ] ]
+                input[1] = 'Phylum,Family,Genus,Species'
+                input[2] = 10
                 """
             }
         }
@@ -69,14 +67,12 @@ nextflow_process {
             }
             process {
                 """
-                input[0] = [
+                input[0] = [ 'sourmash', 'gtdb', [
                     file("${projectDir}/tests/data/taxonomy/sampleA_smgather_gtdb.with-lineages.csv", checkIfExists: true),
                     file("${projectDir}/tests/data/taxonomy/sampleB_smgather_gtdb.with-lineages.csv", checkIfExists: true)
-                ]
-                input[1] = 'sourmash'
-                input[2] = 'gtdb'
-                input[3] = 'Phylum,Species'
-                input[4] = 10
+                ] ]
+                input[1] = 'Phylum,Species'
+                input[2] = 10
                 """
             }
         }
@@ -101,13 +97,11 @@ nextflow_process {
             }
             process {
                 """
-                input[0] = [
+                input[0] = [ 'sourmash', 'gtdb', [
                     file("${projectDir}/tests/data/taxonomy/sampleB_smgather_gtdb.with-lineages.csv", checkIfExists: true)
-                ]
-                input[1] = 'sourmash'
-                input[2] = 'gtdb'
-                input[3] = 'Phylum,Species'
-                input[4] = 10
+                ] ]
+                input[1] = 'Phylum,Species'
+                input[2] = 10
                 """
             }
         }
@@ -124,16 +118,14 @@ nextflow_process {
             }
             process {
                 """
-                input[0] = [
+                input[0] = [ 'sylph', 'gtdb', [
                     file("${projectDir}/tests/data/taxonomy/sampleA_sylph_gtdb.sylphmpa", checkIfExists: true),
                     file("${projectDir}/tests/data/taxonomy/sampleA_sylph_gtdb_report.tsv", checkIfExists: true),
                     file("${projectDir}/tests/data/taxonomy/sampleB_sylph_gtdb.sylphmpa", checkIfExists: true),
                     file("${projectDir}/tests/data/taxonomy/sampleB_sylph_gtdb_report.tsv", checkIfExists: true)
-                ]
-                input[1] = 'sylph'
-                input[2] = 'gtdb'
-                input[3] = 'Phylum,Species'
-                input[4] = 10
+                ] ]
+                input[1] = 'Phylum,Species'
+                input[2] = 10
                 """
             }
         }
@@ -169,13 +161,11 @@ nextflow_process {
             }
             process {
                 """
-                input[0] = [
+                input[0] = [ 'kraken2', 'standard-8', [
                     file("${projectDir}/tests/data/taxonomy/sample1.kraken2.report_bracken.txt", checkIfExists: true)
-                ]
-                input[1] = 'kraken2'
-                input[2] = 'standard-8'
-                input[3] = 'Phylum,Family,Genus,Species'
-                input[4] = 10
+                ] ]
+                input[1] = 'Phylum,Family,Genus,Species'
+                input[2] = 10
                 """
             }
         }

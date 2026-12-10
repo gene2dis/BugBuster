@@ -73,14 +73,10 @@
                 "taxonomic_profiler": {
                     "type": "string",
                     "default": "sylph",
-                    "enum": [
-                        "kraken2",
-                        "sourmash",
-                        "sylph",
-                        "none"
-                    ],
-                    "description": "Software for taxonomic profiling at read level.",
-                    "help_text": "Default 'sylph' (since 2.0.0; before, 'sourmash'): sylph profile + sylph-tax against GTDB r232 (--sylph_db; the default database is a 19 GB download, or pass --custom_sylph_db with --custom_sylph_taxonomy). Results from different profilers or databases are not comparable; set --taxonomic_profiler sourmash to continue a series of sourmash runs.",
+                    "pattern": "^(none|(kraken2|sourmash|sylph)(,(kraken2|sourmash|sylph))*)$",
+                    "errorMessage": "must be kraken2, sourmash or sylph, a comma-separated list of them without spaces (sylph,kraken2), or 'none' on its own",
+                    "description": "Taxonomic profiler(s) at read level: kraken2, sourmash or sylph, several as a comma-separated list without spaces (sylph,kraken2), or 'none'.",
+                    "help_text": "Every listed profiler runs and keeps its own outputs under 02_taxonomy, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: the summary's samples_qc taxonomy columns, read fate and overview use it, and its tables keep the taxonomy_* names (the others get taxonomy_<profiler>_*). A profiler listed twice stops the launch. Default 'sylph' (since 2.0.0; before, 'sourmash'): sylph profile + sylph-tax against GTDB r232 (--sylph_db; the default database is a 19 GB download, or pass --custom_sylph_db with --custom_sylph_taxonomy). Results from different profilers or databases are not comparable; set --taxonomic_profiler sourmash to continue a series of sourmash runs.",
                     "fa_icon": "fas fa-sitemap"
                 },
                 "include_binning": {

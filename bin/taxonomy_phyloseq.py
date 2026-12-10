@@ -232,7 +232,7 @@ class PhyloseqTableGenerator:
                 "No sourmash matches in any sample; phyloseq tables cannot be built. "
                 "Check the sourmash database and k-mer settings (the classification "
                 "report from TAXONOMY_REPORT shows per-sample classified fractions), "
-                "or rerun with --taxonomic_profiler none."
+                "or rerun without sourmash in --taxonomic_profiler (none when it is the only one)."
             )
 
         combined = pd.concat(all_data, ignore_index=True)
@@ -388,7 +388,7 @@ class PhyloseqTableGenerator:
                 "No sylph genomes in any sample; phyloseq tables cannot be built. "
                 "Check the sylph database (the classification report from "
                 "TAXONOMY_REPORT shows per-sample classified fractions), "
-                "or rerun with --taxonomic_profiler none."
+                "or rerun without sylph in --taxonomic_profiler (none when it is the only one)."
             )
 
         combined = pd.concat(all_data, ignore_index=True)

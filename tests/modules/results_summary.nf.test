@@ -66,6 +66,7 @@ nextflow_process {
                     file("\${fix}/functional/read_sample_summary.tsv", checkIfExists: true),
                     file("\${fix}/functional/sampleA.ags.tsv", checkIfExists: true)
                 ]
+                input[15] = []
                 """
             }
         }
@@ -170,6 +171,7 @@ nextflow_process {
                 def staged = files("\${fix}/stages/assembly/**", type: 'file') +
                     files("\${fix}/argnorm/deeparg/*.deeparg.argnorm.tsv")
                 input[14] = staged.sort { f -> f.name }
+                input[15] = []
                 """
             }
         }
@@ -236,6 +238,7 @@ nextflow_process {
                 input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
                 input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
                 input[14] = (files("\${fix}/stages/assembly/**", type: 'file') + files("${outputDir}/derep/*")).sort { f -> f.name }
+                input[15] = []
                 """
             }
         }
@@ -281,6 +284,7 @@ nextflow_process {
                 input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
                 input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
                 input[14] = files("\${fix}/stages/coassembly/**", type: 'file').sort { f -> f.name }
+                input[15] = []
                 """
             }
         }
@@ -325,6 +329,7 @@ nextflow_process {
                 input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
                 input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
                 input[14] = files("\${fix}/stages/coassembly_groups/**", type: 'file').sort { f -> f.name }
+                input[15] = []
                 """
             }
         }
@@ -362,6 +367,7 @@ nextflow_process {
                 input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
                 input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
                 input[14] = []
+                input[15] = []
                 """
             }
         }
@@ -374,4 +380,67 @@ nextflow_process {
             assert process.out.versions.size() == 1
         }
     }
+    test("lays out a further profiler's reads report and tables (--taxonomic_profiler sylph,kraken2)") {
+        when {
+            params {
+                output = "${outputDir}"
+                summary_min_clean_pairs = 10000
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = [
+                    file("\${fix}/sylph_gtdb_otu_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_tax_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_read_counts.tsv", checkIfExists: true),
+                    file("\${fix}/kraken2/kraken2_std8_otu_table.tsv", checkIfExists: true),
+                    file("\${fix}/kraken2/kraken2_std8_tax_table.tsv", checkIfExists: true)
+                ]
+                input[3]  = [ file("\${fix}/sampleA_sylph_gtdb.tsv", checkIfExists: true) ]
+                input[4]  = []
+                input[5]  = []
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = [ file("\${fix}/kraken2/taxonomic_profilers.tsv", checkIfExists: true) ]
+                // TAXONOMY_REPORT names every profiler's report Reads_report.csv
+                def other = file("${outputDir}/k2_report/Reads_report.csv")
+                other.parent.mkdirs()
+                file("\${fix}/kraken2/Reads_report_taxonomy_kraken2.csv", checkIfExists: true).copyTo(other)
+                input[15] = [ other ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables.keySet().containsAll([
+                "taxonomy_long.tsv", "taxonomy_species_wide.tsv", "watchlist.tsv",
+                "taxonomy_kraken2_long.tsv", "taxonomy_kraken2_species_wide.tsv", "watchlist_kraken2.tsv"
+            ])
+            def qc = tables["samples_qc.tsv"]
+            def header = qc[0].split("\t") as List
+            def rows = qc.drop(1).collectEntries { line -> def c = line.split("\t", -1); [ (c[0]): c ] }
+            // the primary profiler is the first of taxonomic_profilers.tsv; Kraken2's percentage becomes a fraction
+            assert rows["sampleA"][header.indexOf("taxonomy_db")] == "sylph_gtdb"
+            assert rows["sampleA"][header.indexOf("taxonomy_db_kraken2")] == "kraken2_std8"
+            assert rows["sampleA"][header.indexOf("classified_fraction")] == "1.0"
+            assert rows["sampleA"][header.indexOf("classified_fraction_kraken2")] == "0.375"
+
+            def site = file(process.out.site.get(0))
+            assert path("${site}/taxonomy.html").text.contains("Taxonomy (sylph)")
+            assert path("${site}/taxonomy_kraken2.html").text.contains("Taxonomy (kraken2)")
+            assert process.out.figures.get(0).any { f -> file(f).name == "taxonomy_kraken2_species_heatmap.svg" }
+        }
+    }
+
 }

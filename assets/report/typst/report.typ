@@ -7,6 +7,8 @@
 #outline(depth: 2, indent: 1em)
 
 // one file per section present, in the order Python gives; the data dictionary is in the HTML report only
+// (a further profiler's taxonomy section, taxonomy_<profiler>, has no file of its own: the taxonomy template)
+#import "taxonomy_section.typ": taxonomy-section
 #for s in d.sections {
-  if s.id != "dictionary" { include (s.id + ".typ") }
+  if s.id == "dictionary" { } else if s.template == "taxonomy" and s.id != "taxonomy" { taxonomy-section(s) } else { include (s.id + ".typ") }
 }

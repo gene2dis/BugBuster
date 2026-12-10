@@ -130,10 +130,13 @@ def figure_entry(nums, fw_records, key):
 
 
 class Section:
-    def __init__(self, sid, nums, records):
+    def __init__(self, sid, nums, records, title=None, page=None, template=None):
+        """title, page, template: for a section that is not in SECTIONS, a further profiler's taxonomy section
+        (id taxonomy_<profiler>), which is rendered with the taxonomy templates."""
         self.id = sid
-        self.title = dict((s, t) for s, t, _ in SECTIONS)[sid]
-        self.page = PAGE[sid]
+        self.title = title or dict((s, t) for s, t, _ in SECTIONS)[sid]
+        self.page = page or PAGE[sid]
+        self.template = template or sid
         self.nums, self.records = nums, records
         self.facts, self.figures, self.tables, self.lists = {}, {}, {}, {}
 
@@ -151,8 +154,8 @@ class Section:
         return e
 
     def as_dict(self):
-        return {"id": self.id, "title": self.title, "page": self.page, "facts": self.facts, "figures": self.figures,
-                "tables": self.tables, "lists": self.lists}
+        return {"id": self.id, "title": self.title, "page": self.page, "template": self.template,
+                "facts": self.facts, "figures": self.figures, "tables": self.tables, "lists": self.lists}
 
 
 # ---- text shared by both documents (lists, captions, notes): one copy here
@@ -229,6 +232,9 @@ def caveats(ctx):
     am = s.get("arg_methods", [])
     qc = (ctx["tables"].get("samples_qc") or (None,))[0]
     profiler = first_value(qc, "taxonomy_db") if qc is not None else ""
+    # with several profilers the sylph caveat applies when any of them is sylph
+    if any(e["profiler"] == "sylph" for e in s.get("taxonomy_profilers") or []):
+        profiler = "sylph"
     arg_long = (ctx["tables"].get("arg_long") or (None,))[0]
     out = [
         "Counts are read pairs (Reads_report.csv counts single reads, so its numbers are twice those here), except "
@@ -290,8 +296,10 @@ def caveats(ctx):
 
 FLAG_TITLES = {"tier1": "Tier 1 genes", "single": "Tier 1 genes found by one method only",
                "homolog": "Tier 1 calls that may be commensal relatives", "low_depth": "Depth",
-               "low_coverage": "Sequencing coverage (Nonpareil)", "empty_assembly": "Assemblies without contigs"}
-FLAG_SECTION = {"args": "args", "compare": "compare", "qc": "overview", "assembly": "assembly"}
+               "low_coverage": "Sequencing coverage (Nonpareil)", "empty_assembly": "Assemblies without contigs",
+               "profiler_left_out": "Taxonomic profilers left out"}
+FLAG_SECTION = {"args": "args", "compare": "compare", "qc": "overview", "assembly": "assembly",
+                "taxonomy": "taxonomy"}
 
 
 # ---- references
@@ -411,11 +419,15 @@ def build(ctx, assets):
                                           f"{s.get('arg_primary', '')} did not run)", True))
     if s.get("n_tier1_genes_all_methods") is not None:
         cards.append((s["n_tier1_genes_all_methods"], "tier 1 genes found by every ARG method", False))
-    if s.get("n_species") is not None:
+    if s.get("taxonomy_profilers"):
+        # several profilers: one card each, never a combined count
+        cards += [(e["n_species"], f"species detected (any sample; {e['profiler']})", False)
+                  for e in s["taxonomy_profilers"]]
+    elif s.get("n_species") is not None:
         cards.append((s["n_species"], "species detected (any sample)", False))
     ov.lists["cards"] = [{"value": fmt(v), "label": lab, "warn": bool(w)} for v, lab, w in cards]
     att = []
-    for kind in ("tier1", "single", "homolog", "low_depth", "low_coverage", "empty_assembly"):
+    for kind in ("tier1", "single", "homolog", "low_depth", "low_coverage", "empty_assembly", "profiler_left_out"):
         sub = [f for f in s.get("attention", []) if f[0] == kind]
         if sub:
             att.append({"kind": kind, "title": FLAG_TITLES[kind],
@@ -444,19 +456,37 @@ def build(ctx, assets):
              "and ARG counts (samples_qc; every column is described in the data dictionary).", pdf_columns=pdf_qc)
     secs.append(ov)
 
-    if "taxonomy_long" in t:
-        tx = Section("taxonomy", nums, records)
-        tx.facts = {"db": first_value(qc, "taxonomy_db"),
-                    "n_species": s.get("n_species")}
-        for k in ("taxonomy_species_heatmap", "taxonomy_genus_heatmap", "taxonomy_genus_bars", "watchlist"):
+    # one taxonomy section per profiler of --taxonomic_profiler, the primary (first listed) first. With one
+    # profiler: the section "Taxonomy" on taxonomy.html, as before the option took a list
+    several = s.get("taxonomy_profilers") or []
+    primary_name = next((e["profiler"] for e in several if e["primary"]), "")
+    for entry in (several or ([{"primary": True}] if "taxonomy_long" in t else [])):
+        other = None if entry["primary"] else entry["profiler"]
+        stem = f"taxonomy_{other}_" if other else "taxonomy_"
+        watch_name = f"watchlist_{other}" if other else "watchlist"
+        if f"{stem}long" not in t:
+            continue
+        tx = Section(f"taxonomy_{other}" if other else "taxonomy", nums, records,
+                     title=f"Taxonomy ({entry['profiler']})" if several else None,
+                     page=f"taxonomy_{other}.html" if other else None, template="taxonomy")
+        # keys: the section's figure names, which carry a further profiler's name
+        tx.facts = {"db": entry["label"] if several else first_value(qc, "taxonomy_db"),
+                    "n_species": entry["n_species"] if several else s.get("n_species"),
+                    "keys": {"species": f"{stem}species_heatmap", "genus": f"{stem}genus_heatmap",
+                             "bars": f"{stem}genus_bars", "watchlist": watch_name},
+                    "profiler": entry.get("profiler", ""), "several": bool(several),
+                    "primary": bool(entry["primary"]), "primary_profiler": primary_name,
+                    "table_stem": stem}
+        for k in tx.facts["keys"].values():
             tx.fig(k)
-        if "watchlist" in t:
-            wl = t["watchlist"][0]
-            tx.table("watchlist", wl[wl["n_samples_detected"] > 0], "watchlist",
-                     "Watchlist taxa detected in at least one sample (relative abundance, %); the full list and "
-                     "each taxon's source are in Methods.")
-        tx.table("prevalence", t["taxonomy_species_prevalence"][0].head(100), "taxonomy_species_prevalence",
-                 "Species prevalence, the 100 most prevalent species.", index=True)
+        of = f" ({entry['profiler']})" if several else ""
+        if watch_name in t:
+            wl = t[watch_name][0]
+            tx.table("watchlist", wl[wl["n_samples_detected"] > 0], watch_name,
+                     f"Watchlist taxa detected in at least one sample{of} (relative abundance, %); the full list "
+                     "and each taxon's source are in Methods.")
+        tx.table("prevalence", t[f"{stem}species_prevalence"][0].head(100), f"{stem}species_prevalence",
+                 f"Species prevalence{of}, the 100 most prevalent species.", index=True)
         secs.append(tx)
 
     if "arg_long" in t:

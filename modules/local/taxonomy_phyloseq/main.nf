@@ -8,9 +8,8 @@ process TAXONOMY_PHYLOSEQ {
         'community.wave.seqera.io/library/python_pandas_numpy_matplotlib-base_pruned:6bff5ca407ba1454' }"
     
     input:
-    path(input_files)
-    val(profiler)
-    val(db_name)
+    // one item per profiler of --taxonomic_profiler (roadmap Phase 34c)
+    tuple val(profiler), val(db_name), path(input_files)
     val(plot_levels)
     val(top_n)
     
@@ -18,6 +17,8 @@ process TAXONOMY_PHYLOSEQ {
     path("*_otu_table.tsv"), emit: otu_table
     path("*_tax_table.tsv"), emit: tax_table
     path("*_sample_metadata.tsv"), emit: sample_metadata
+    // the three tables of one profiler together, for PHYLOSEQ_CONVERTER
+    tuple val(profiler), val(db_name), path("*_otu_table.tsv"), path("*_tax_table.tsv"), path("*_sample_metadata.tsv"), emit: phyloseq_tables
     path("*_phyloseq_data.h5"), emit: phyloseq_h5, optional: true
     path("*_read_counts.tsv"), emit: read_counts, optional: true  // sylph: estimated read pairs per genome
     path("*_bar.{pdf,svg,png,csv}"), emit: plots, optional: true  // with their plotted values

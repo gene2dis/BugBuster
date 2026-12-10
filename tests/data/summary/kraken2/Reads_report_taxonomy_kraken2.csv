@@ -1,0 +1,3 @@
+Id,Raw reads,Fastp,Clean reads (contaminants removed),Kraken DB,Unclassified,Classified
+sampleA,130000,124000,120000,std8,62.5,37.5
+sampleB,5000,4400,4000,std8,90.0,10.0

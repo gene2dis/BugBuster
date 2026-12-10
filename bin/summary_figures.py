@@ -262,9 +262,13 @@ def lineage_order(taxa, tx, rank):
     return ordered, [ph[t] for t in ordered], phylum or "phylum"
 
 
-def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label):
+def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
+    """profiler: a further profiler of --taxonomic_profiler, whose figures and section carry its name
+    (taxonomy_<profiler>_species_heatmap, section taxonomy_<profiler>); None for the primary one."""
     sp, ge = species_rank(tx), genus_rank(tx)
-    for rank, key in ((sp, "taxonomy_species_heatmap"), (ge, "taxonomy_genus_heatmap")):
+    stem = f"taxonomy_{profiler}_" if profiler else "taxonomy_"
+    section = f"taxonomy_{profiler}" if profiler else "taxonomy"
+    for rank, key in ((sp, f"{stem}species_heatmap"), (ge, f"{stem}genus_heatmap")):
         wide = tx["wide"][rank].reindex(columns=cols).fillna(0)
         taxa = pick_taxa(wide, per_sample)
         if not taxa:
@@ -277,7 +281,7 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label):
                 f"log10 relative abundance (%); grey: not detected; {fs.DAGGER} and vermillion labels: low-depth "
                 "samples.",
                 wide.loc[taxa], display_names(taxa), cols, groups, low, set(), "log10 relative abundance (%)",
-                "taxonomy", vmin=-2, vmax=2, row_groups=phyla, row_group_title=phylum_label,
+                section, vmin=-2, vmax=2, row_groups=phyla, row_group_title=phylum_label,
                 feature_name=rank.lower(), value_name="relative_abundance_pct", italic=True)
     wide = tx["wide"][ge].reindex(columns=cols).fillna(0)
     taxa = pick_taxa(wide, 3, 12)
@@ -321,14 +325,14 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label):
                                                          value_name="relative_abundance_pct")
     src.insert(2, "group", src["sample"].map(dict(zip(cols, groups))))
     rest = "everything else is 'Other'" if has_other else "together they make up every sample"
-    fw.save(fig, "taxonomy_genus_bars", f"{ge} composition ({label})",
+    fw.save(fig, f"{stem}genus_bars", f"{ge} composition ({label})",
             f"Stacked {ge.lower()} abundance on a linear scale: the {len(taxa)} {ge.lower()} taxa are the union of "
             f"each sample's 3 most abundant (at most 12, by maximum abundance), each with one colour; {rest}. "
             f"Unlike the log-scale heatmap, the bars show proportions: which {ge.lower()} dominates a "
-            "sample and how much of the community the named taxa cover.", src, "taxonomy")
+            "sample and how much of the community the named taxa cover.", src, section)
 
 
-def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, source="", ani_interval=True):
+def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, source="", ani_interval=True, profiler=None):
     if wl_wide is None or wl_wide.empty:
         return
     det = wl_wide[wl_wide["n_samples_detected"] > 0]
@@ -379,14 +383,16 @@ def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, source="", ani_interv
         handles.append(Line2D([], [], ls="", marker="o", markersize=3, markerfacecolor="none", color=fs.DETECTED,
                               label="species call uncertain"))
     fig.legend(handles=handles, title="relative abundance", loc="outside lower center", ncol=4, columnspacing=1.0)
-    fw.save(fig, "watchlist", "Watchlist taxa",
+    fw.save(fig, f"watchlist_{profiler}" if profiler else "watchlist",
+            f"Watchlist taxa ({profiler})" if profiler else "Watchlist taxa",
             f"Watchlist taxa found in at least one sample ({len(det)} of the {len(wl_wide)} listed in "
             f"{source or 'the watchlist'}; the default list holds the ESKAPE pathogens and other WHO and CDC priority "
             "bacteria, see Methods for each taxon's source). Dot area scales with log abundance."
             + (" Hollow dots: sylph's ANI interval reaches below 95 %, so the species-level call is uncertain."
                if ani_interval else "")
             + " Detection is not culture: low "
-            "abundance can be index hopping or a related strain.", pd.DataFrame(rows), "taxonomy")
+            "abundance can be index hopping or a related strain.", pd.DataFrame(rows),
+            f"taxonomy_{profiler}" if profiler else "taxonomy")
 
 
 def fig_args(fw, arg, tables, samples, cols, groups, low, status, top_n, method="K-MARVEL"):

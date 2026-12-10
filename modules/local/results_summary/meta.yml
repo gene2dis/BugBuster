@@ -84,6 +84,10 @@ input:
       type: file
       description: Run-level tables of other stages, laid out at their published paths by file name - ARGS_OAP_REPORT's args_oap_long.tsv and args_oap_cells.tsv, AGGREGATE_READ_FUNCTIONS' read_function_abundance.tsv, read_annotated_fraction.tsv and read_sample_summary.tsv, MicrobeCensus <sample>.ags.tsv, NONPAREIL's <sample>_nonpareil.tsv and <sample>_nonpareil_curve.tsv, and ARG_CONTIG_LEVEL_REPORT's Contig_tax_and_arg_prediction.tsv (arg_contig_mobile); [] when none ran
       pattern: "{args_oap_*.tsv,read_*.tsv,*.ags.tsv,*_nonpareil*.tsv,Contig_tax_and_arg_prediction.tsv}"
+  - other_tax_reports:
+      type: file
+      description: TAXONOMY_REPORT's Reads_report.csv of each profiler after the first of --taxonomic_profiler (the first one's is reads_report), staged in numbered folders because they share a name and laid out as 02_taxonomy/tables/Reads_report_taxonomy_<profiler>.csv; [] with one profiler or none
+      pattern: "Reads_report.csv"
 
 output:
   - html:

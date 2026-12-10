@@ -2634,6 +2634,205 @@ nextflow_pipeline {
         }
     }
 
+    test("Stub run with two profilers (sylph,kraken2) runs both and keeps their outputs apart") {
+        // roadmap Phase 34c (TP1): --taxonomic_profiler is a list. Every listed
+        // profiler runs; TAXONOMY_REPORT and TAXONOMY_PHYLOSEQ run one task per
+        // profiler; the first listed keeps Reads_report_taxonomy.csv
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "sylph,kraken2"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_kraken_db      = "${projectDir}/tests/data/kraken2/stub_db"
+                create_phyloseq_rds   = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_PROFILE (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_TAXPROF (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("KRAKEN2 (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("BRACKEN (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH") } == 0
+            // one task per profiler, under the process names of a one-profiler run
+            def names = workflow.trace.tasks().collect { task -> task.name }
+            assert names.count { n -> n.contains("TAXONOMY_REPORT (") } == 2
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (sylph-sylph_test_db)") }
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (kraken2-stub_db)") }
+            assert names.count { n -> n.contains("TAXONOMY_PHYLOSEQ (") } == 2
+            assert names.count { n -> n.contains("PHYLOSEQ_CONVERTER (") } == 2
+            assert names.count { n -> n.contains("RESULTS_SUMMARY") } == 1
+
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/tables/sylph_sylph_test_db_otu_table.tsv").exists()
+            assert path("${tax}/tables/sylph_sylph_test_db_read_counts.tsv").exists()
+            assert path("${tax}/tables/kraken2_stub_db_otu_table.tsv").exists()
+            assert path("${tax}/tables/kraken2_stub_db_tax_table.tsv").exists()
+            assert !path("${tax}/tables/kraken2_stub_db_read_counts.tsv").exists()
+            // the primary's reads report keeps its name; the further profiler adds its own
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy_kraken2.csv").exists()
+            assert !path("${tax}/tables/Reads_report_taxonomy_sylph.csv").exists()
+            assert path("${tax}/phyloseq/sylph_test_db_phyloseq.RDS").exists()
+            assert path("${tax}/phyloseq/stub_db_phyloseq.RDS").exists()
+            assert path("${tax}/sylph/test_sample1_sylph_sylph_test_db.tsv").exists()
+            assert path("${tax}/kraken2").exists()
+
+            // the list and the primary, in the order given
+            assert path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").text ==
+                "profiler\tdatabase\tprimary\nsylph\tsylph_test_db\ttrue\nkraken2\tstub_db\tfalse\n"
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("sylph_db: sylph_test_db.syldb")
+            assert vtext.contains("kraken2_db: custom (stub_db)")
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("primary in the summary: sylph")
+        }
+    }
+
+    test("The first listed profiler is the primary one (kraken2,sylph)") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "kraken2,sylph"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_kraken_db      = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy_sylph.csv").exists()
+            assert !path("${tax}/tables/Reads_report_taxonomy_kraken2.csv").exists()
+            assert path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").text ==
+                "profiler\tdatabase\tprimary\nkraken2\tstub_db\ttrue\nsylph\tsylph_test_db\tfalse\n"
+        }
+    }
+
+    test("A one-profiler run publishes no taxonomic_profilers.tsv and removes a stale one") {
+        options "-stub"
+
+        setup {
+            // a file left in the same output directory by an earlier two-profiler run
+            def info = new File("${outputDir}/pipeline_info")
+            info.mkdirs()
+            new File(info, "taxonomic_profilers.tsv").text = "profiler\tdatabase\tprimary\nsylph\told\ttrue\nkraken2\told\tfalse\n"
+        }
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "kraken2"
+                custom_kraken_db   = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("TAXONOMY_REPORT (") } == 1
+            assert !path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").exists()
+            def tables = new File("${outputDir}/02_taxonomy/tables").list().toList()
+            assert tables.findAll { name -> name.startsWith("Reads_report_taxonomy") } == ["Reads_report_taxonomy.csv"]
+        }
+    }
+
+    test("Rejects a profiler listed twice") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler = "sylph,sylph"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("sylph listed more than once")
+        }
+    }
+
+    test("Rejects 'none' listed with a profiler") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler = "none,sylph"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("taxonomic_profiler")
+        }
+    }
+
+    test("Rejects an unknown profiler in the list") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler = "sylph,metaphlan"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("taxonomic_profiler")
+        }
+    }
+
+    test("Rejects two profilers with the same database label under --create_phyloseq_rds") {
+        // <database>_phyloseq.RDS carries no profiler: stub_db (Kraken2's
+        // directory) and stub_db.zip (sourmash's k-mer file) would collide
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler  = "kraken2,sourmash"
+                custom_kraken_db    = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_sourmash_db  = [
+                    "${projectDir}/tests/data/sourmash/stub_db.zip",
+                    "${projectDir}/tests/data/sourmash/stub_lineages.csv"
+                ]
+                create_phyloseq_rds = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("have the same database label 'stub_db'")
+        }
+    }
+
     test("Rejects --custom_sylph_db without --custom_sylph_taxonomy") {
         // A custom database with the registry's metadata would get wrong or
         // default lineages from sylph-tax without failing: rejected at launch
