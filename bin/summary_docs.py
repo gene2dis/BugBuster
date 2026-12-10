@@ -675,6 +675,9 @@ TABLE_DOCS = {
                                "else its lowest tier among AMRFinderPlus' hits"),
             ("drug_classes", "CARD drug classes the ARO confers resistance to (argNorm), ';'-separated"),
             ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
+            ("found_by_rgi", "RGI calls the same Pyrodigal gene (--rgi_contig_prediction); absent unless it ran in "
+                             "a results directory that has rows in this table, blank for a results directory "
+                             "where it did not run"),
             ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),
             ("integron_id, integron_type", "the integron the gene lies in (--integronfinder_prediction), as in the "
                                            "contig table; absent otherwise"),
@@ -683,15 +686,53 @@ TABLE_DOCS = {
             ("bin", "the contig's MAG when the assembly was binned; absent otherwise"),
         ],
     },
-    "arg_contig_method_overlap": {
-        "title": "Contig ARG genes found by DeepARG, AMRFinderPlus or both",
-        "description": "Per assembly, the ARG genes of the contig table by the tool that calls them (the same "
-                       "Pyrodigal gene), with each tool's class. DeepARG's classes and AMRFinderPlus' classes are "
-                       "different vocabularies and are kept apart. Batches without AMRFinderPlus are left out.",
+    "arg_contig_rgi": {
+        "title": "Contig ARGs found by RGI (CARD)",
+        "description": "One row per gene RGI calls on an assembly's contigs (--rgi_contig_prediction: rgi main in "
+                       "protein mode on the Pyrodigal proteins, BLAST; Perfect and Strict hits, no Loose hits), with "
+                       "its CARD ARO, the gene and tier of the read-level calls, and whether the other contig ARG "
+                       "tools call the same gene. A Strict hit passes the model's curated bit-score cutoff, which "
+                       "says nothing about identity: check identity_pct before reading a hit as the named gene.",
         "columns": ASSEMBLY_KEY + [
-            ("found_by", "both, deeparg_only or amrfinderplus_only"),
-            ("deeparg_class", "DeepARG's predicted class (blank for amrfinderplus_only)"),
-            ("amrfinderplus_class", "AMRFinderPlus' class (blank for deeparg_only)"),
+            ("contig, gene_id", "contig and Pyrodigal gene"),
+            ("aro_id, aro_name", "the CARD ARO of RGI's best hit and its name (the allele, e.g. CTX-M-15)"),
+            ("gene, gene_family", "the CARD gene (allele numbers collapsed, as in arg_long) and AMR gene family"),
+            ("cut_off", "Perfect (identical to the CARD reference over its whole length) or Strict (bit score at "
+                        "or above the model's cutoff)"),
+            ("identity_pct, coverage_pct", "identity to the CARD reference (%) and the protein's length as a "
+                                           "percentage of the reference's"),
+            ("model_type", "CARD detection model (protein homolog, protein variant, protein overexpression model)"),
+            ("snps", "the resistance mutations RGI found in the protein (variant and overexpression models); blank "
+                     "otherwise"),
+            ("resistance_mechanism", "CARD resistance mechanism, ';'-separated"),
+            ("drug_classes", "CARD drug classes, ';'-separated"),
+            ("tier, category", "reporting tier and category, as in arg_long: the gene's tier in K-MARVEL / RGI on "
+                               "the reads, else in ARGs-OAP / DeepARG / AMRFinderPlus when they have the gene (RGI "
+                               "on the contigs never changes theirs), else its lowest tier among these hits"),
+            ("found_by_deeparg", "DeepARG calls the same Pyrodigal gene"),
+            ("found_by_amrfinderplus", "AMRFinderPlus calls the same Pyrodigal gene (--amrfinderplus_prediction); "
+                                       "absent unless it ran in a results directory that has rows in this table, blank "
+                                       "for a results directory where it did not run"),
+            ("mobile_class", "geNomad's class of the contig (--genomad_prediction); absent otherwise"),
+            ("integron_id, integron_type", "the integron the gene lies in (--integronfinder_prediction), as in the "
+                                           "contig table; absent otherwise"),
+            ("bin", "the contig's MAG when the assembly was binned; absent otherwise"),
+        ],
+    },
+    "arg_contig_method_overlap": {
+        "title": "Contig ARG genes by the tools that find them",
+        "description": "Per assembly, the ARG genes of the contig table by the contig ARG tools that call them (the "
+                       "same Pyrodigal gene), with each tool's class. The tools' classes are different vocabularies "
+                       "and are kept apart. Results directories with DeepARG alone are left out.",
+        "columns": ASSEMBLY_KEY + [
+            ("found_by", "without RGI on the contigs: both, deeparg_only or amrfinderplus_only. Where RGI ran "
+                         "(--rgi_contig_prediction): the tools that call the gene joined by '+', in the order "
+                         "deeparg, amrfinderplus, rgi (deeparg+amrfinderplus+rgi, deeparg+rgi, rgi, ...)"),
+            ("deeparg_class", "DeepARG's predicted class (blank when DeepARG does not call the gene)"),
+            ("amrfinderplus_class", "AMRFinderPlus' class (blank when it does not call the gene); absent when "
+                                    "AMRFinderPlus ran in no results directory"),
+            ("rgi_drug_class", "RGI's CARD drug classes, ';'-separated (blank when RGI does not call the gene); "
+                               "absent when RGI ran on the contigs in no results directory"),
             ("arg_genes", "ARG genes"),
         ],
     },
@@ -1019,6 +1060,12 @@ PITFALLS = [
 
 # Caveats of optional stages, listed only when the stage ran in some batch (stage key in summary_catalog.STAGES)
 STAGE_PITFALLS = {
+    "rgi_contig": "RGI on the contigs (arg_contig_rgi, the rgi value of arg_contig_method_overlap found_by) reports "
+                  "Strict hits by each model's bit-score cutoff, not by identity. Most genes only RGI calls are "
+                  "Strict hits at low identity (median about 40 % on the reference assemblies, against about 98 % "
+                  "for genes another tool also calls): distant homologs of efflux, van and regulator families. "
+                  "Read identity_pct and cut_off before naming such a gene, and prefer the genes two tools agree "
+                  "on for counts.",
     "isescan": "ISEScan (arg_contig_is_elements, arg_contig_mobile arg_genes_near_is, the contig table's is_* columns) "
                "runs on the contigs that carry an ARG gene only, so arg_contig_is_elements is no census of the "
                "assembly's IS elements. Its E-value cutoffs depend on how much sequence it searches: elements near "

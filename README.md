@@ -39,6 +39,7 @@ Stages in the order they run; the default column says which run without any opti
 | MAG checks | [GUNC](https://github.com/grp-bork/gunc) chimerism; multi-sample binning; dereplication with [galah](https://github.com/wwood/galah) + [CoverM](https://github.com/wwood/CoverM) | `--gunc_prediction`, `--multisample_binning`, `--dereplicate_mags` | off |
 | Contig taxonomy and ARGs | [Pyrodigal](https://github.com/althonos/pyrodigal), [Metabuli](https://github.com/steineggerlab/Metabuli), [BlobTools](https://github.com/DRL/blobtools), [DeepARG](https://github.com/gaarangoa/deeparg) | `--contig_tax_and_arg` | off |
 | Contig ARGs, second tool | [AMRFinderPlus](https://github.com/ncbi/amr) (combined mode, allele calls) | `--amrfinderplus_prediction` | off |
+| Contig ARGs with CARD | [RGI](https://github.com/arpcard/rgi) (`rgi main`) on the genes of the contigs | `--rgi_contig_prediction` | off |
 | Integrons | [IntegronFinder](https://github.com/gem-pasteur/Integron_Finder) | `--integronfinder_prediction` | off |
 | IS elements near the ARGs | [ISEScan](https://github.com/xiezhq/ISEScan) on the ARG-bearing contigs | `--isescan_prediction` | off |
 | Plasmids and viruses | [geNomad](https://github.com/apcamargo/genomad), [CheckV](https://bitbucket.org/berkeleylab/checkv) | `--genomad_prediction`, `--checkv_prediction` | off |

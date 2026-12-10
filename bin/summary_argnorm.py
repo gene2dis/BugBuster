@@ -10,6 +10,10 @@ key (allele numbers collapsed) and tier as the K-MARVEL / RGI calls. Loose mappi
 27a: DeepARG penA -> mecA): they get no tier and never count as a detection. ARGNORM_AMRFINDERPLUS maps the contig
 AMRFinderPlus table (contig_level/amrfinderplus/<assembly>/<assembly>.amrfinderplus.argnorm.tsv); its AMR rows give
 arg_contig_amrfinderplus its CARD ARO, gene and tier, joined to the contig table's rows by contig and coordinates.
+
+RGI on the contig genes (roadmap Phase 34b) needs no argNorm: its hits carry their CARD ARO. rgi_contig_hits()
+gives them the gene key and tier of the read-level calls, arg_contig_rgi_table() the table, and
+arg_contig_method_overlap_table() counts the genes by the contig ARG tools that call them.
 """
 
 from pathlib import Path
@@ -274,6 +278,7 @@ def arg_contig_amrfinderplus_table(parts):
             if col != "tier":
                 d[col] = d[col].fillna("")
         d["found_by_deeparg"] = d.pop("deeparg_gene") != ""
+        d["found_by_rgi"] = (a["rgi_aro_name"] != "").values if "rgi_aro_name" in a else pd.NA
         extra = [c for c in ("mobile_class", "integron_id", "integron_type", "is_nearest_family", "is_distance_bp",
                              "bin") if c in a]
         for c in extra:
@@ -285,33 +290,151 @@ def arg_contig_amrfinderplus_table(parts):
     base = ["assembly", "batch", "contig", "gene_id", "element_symbol", "element_name", "amr_class", "amr_subclass",
             "method", "identity_pct", "coverage_pct", "accession", "aro_id", "aro_name", "gene", "gene_family",
             "cut_off", "tier", "category", "drug_classes", "found_by_deeparg"]
+    if df["found_by_rgi"].isna().all():  # RGI on the contigs ran in no batch
+        df = df.drop(columns="found_by_rgi")
+    else:
+        base.append("found_by_rgi")
     return df[base + [c for c in df.columns if c not in base]]
 
 
-def arg_contig_method_overlap_table(parts):
-    """arg_contig_method_overlap: per batch, assembly and pair of classes, the ARG genes of the contig table found
-    by both DeepARG and AMRFinderPlus, by DeepARG only or by AMRFinderPlus only (the same Pyrodigal gene id);
-    DeepARG's class and AMRFinderPlus' class are kept apart (different vocabularies). Only batches where
-    AMRFinderPlus ran. parts: [(batch label, contig table)]."""
+def rgi_contig_hits(ct, families, rules, snps):
+    """The contig table's RGI rows (--rgi_contig_prediction, rgi main on the Pyrodigal proteins) with the gene key
+    and tier of the read-level calls: gene_name() on the ARO name and tiers_for() with RGI's own model type. The
+    frame keeps the contig table's index; None when the table has no RGI columns."""
+    if ct is None or "rgi_aro_name" not in ct:
+        return None
+    r = ct[ct["rgi_aro_name"] != ""]
+    d = pd.DataFrame({"aro_id": r["rgi_aro_id"], "aro_name": r["rgi_aro_name"],
+                      "gene_family": r["rgi_gene_family"].map(norm_list),
+                      "resistance_mechanism": r["rgi_resistance_mechanism"].map(norm_list),
+                      "model_type": r["rgi_model_type"]}, index=r.index)
+    d["gene"] = [gene_name(n, f, families) for n, f in zip(d["aro_name"], d["gene_family"])]
+    d["tier"] = pd.Series(dtype=object)
+    d["category"], d["tier_note"] = "", ""
+    if not d.empty:
+        t = tiers_for(d.rename(columns={"aro_name": "aro_full_name", "model_type": "model"}), rules, snps)
+        d["tier"] = pd.Series([int(x) for x in t["tier"]], index=t.index, dtype=object)
+        d["category"], d["tier_note"] = t["category"], t["tier_note"]
+    return d
+
+
+def follow_tiers(frames, leaders):
+    """In place: the tiered rows of frames take the tier, category and note their gene has in leaders (the first
+    leader that has the gene); a gene no leader has takes its lowest tier among frames. The leaders are not
+    changed, so the stage behind frames (RGI on the contigs) never changes another table's tier."""
+    table = {}
+    for d in list(leaders) + [None] + list(frames):
+        if d is None or d.empty:
+            continue
+        own = d[_tiered(d) & (d["gene"] != "")]
+        best = own.assign(_t=own["tier"].astype(int)).sort_values("_t", kind="stable").drop_duplicates("gene")
+        for g, t, c, n in zip(best["gene"], best["_t"], best["category"], best["tier_note"]):
+            table.setdefault(g, (int(t), c, n))
+    # a gene the leaders lack: its lowest tier over every frame, not the first frame's
+    lead = set()
+    for d in leaders:
+        if d is not None and not d.empty:
+            lead |= set(d.loc[_tiered(d), "gene"])
+    low = {}
+    for d in frames:
+        if d is None or d.empty:
+            continue
+        for g, t, c, n in zip(d["gene"], d["tier"], d["category"], d["tier_note"]):
+            if g not in lead and (g not in low or int(t) < low[g][0]):
+                low[g] = (int(t), c, n)
+    table.update(low)
+    for d in frames:
+        if d is None or d.empty:
+            continue
+        want = d["gene"].map(table)
+        d["tier"] = pd.Series([w[0] for w in want], index=d.index, dtype=object)
+        d["category"] = [w[1] for w in want]
+        d["tier_note"] = [w[2] for w in want]
+
+
+def arg_contig_rgi_table(parts):
+    """arg_contig_rgi: one row per gene RGI calls on the contigs (rgi main, protein mode: Perfect and Strict hits)
+    with its CARD ARO, the gene key and tier of the read-level calls, whether DeepARG and (when it ran in the batch)
+    AMRFinderPlus call the same Pyrodigal gene, and the contig's mobile context and bin where those stages ran.
+    parts: [(batch label, contig table, rgi_contig_hits() of it or None)]."""
     frames = []
-    for label, ct in parts:
-        if ct is None or "amrfinderplus_symbol" not in ct:
+    for label, ct, hits in parts:
+        if hits is None or hits.empty:
             continue
-        d, a = ct["ARG_gene"] != "", ct["amrfinderplus_symbol"] != ""
-        sub = ct[d | a]
-        if sub.empty:
-            continue
-        found = pd.Series("deeparg_only", index=sub.index)
-        found[d[sub.index] & a[sub.index]] = "both"
-        found[~d[sub.index] & a[sub.index]] = "amrfinderplus_only"
-        frames.append(pd.DataFrame({"assembly": sub["Sample"], "batch": label, "found_by": found,
-                                    "deeparg_class": sub["predicted_ARG_class"],
-                                    "amrfinderplus_class": sub["amrfinderplus_class"]}))
+        r = ct.loc[hits.index]
+        d = pd.DataFrame({
+            "assembly": r["Sample"].values, "batch": label, "contig": r["contig_name"].values,
+            "gene_id": r["gene_id"].values if "gene_id" in r else "", "aro_id": hits["aro_id"].values, "aro_name": hits["aro_name"].values,
+            "gene": hits["gene"].values, "gene_family": hits["gene_family"].values,
+            "cut_off": r["rgi_cut_off"].values, "identity_pct": r["rgi_identity"].values,
+            "coverage_pct": r["rgi_coverage"].values, "model_type": r["rgi_model_type"].values,
+            "snps": r["rgi_snps"].values if "rgi_snps" in r else "",
+            "resistance_mechanism": hits["resistance_mechanism"].values,
+            "drug_classes": r["rgi_drug_class"].map(norm_list).values,
+            "tier": hits["tier"].values, "category": hits["category"].values,
+            "found_by_deeparg": (r["ARG_gene"] != "").values})
+        d["found_by_amrfinderplus"] = ((r["amrfinderplus_symbol"] != "").values if "amrfinderplus_symbol" in r
+                                       else pd.NA)
+        for c in ("mobile_class", "integron_id", "integron_type", "bin"):
+            if c in r:
+                d[c] = r[c].values
+        frames.append(d)
     if not frames:
         return None
     df = pd.concat(frames, ignore_index=True)
-    return (df.groupby(["assembly", "batch", "found_by", "deeparg_class", "amrfinderplus_class"], sort=False)
-              .size().reset_index(name="arg_genes"))
+    if df["found_by_amrfinderplus"].isna().all():
+        df = df.drop(columns="found_by_amrfinderplus")
+    return df
+
+
+def found_by_tools(found_by):
+    """The tools a found_by value of arg_contig_method_overlap names: both and <tool>_only (batches without RGI
+    on the contigs), or the tools joined by '+'."""
+    if found_by == "both":
+        return {"deeparg", "amrfinderplus"}
+    if found_by.endswith("_only"):
+        return {found_by[:-len("_only")]}
+    return set(found_by.split("+"))
+
+
+def arg_contig_method_overlap_table(parts):
+    """arg_contig_method_overlap: per batch, assembly and combination of classes, the ARG genes of the contig table
+    by the contig ARG tools that call them (the same Pyrodigal gene id); each tool's class is kept apart (different
+    vocabularies). Batches with AMRFinderPlus and no RGI: both, deeparg_only, amrfinderplus_only. Batches where RGI
+    ran on the contigs: the tools joined by '+' (deeparg+amrfinderplus+rgi, deeparg+rgi, rgi, ...), with
+    rgi_drug_class. Batches with DeepARG alone are left out. parts: [(batch label, contig table)]."""
+    frames, any_amr, any_rgi = [], False, False
+    for label, ct in parts:
+        if ct is None:
+            continue
+        has_a, has_r = "amrfinderplus_symbol" in ct, "rgi_aro_name" in ct
+        if not (has_a or has_r):
+            continue
+        any_amr, any_rgi = any_amr or has_a, any_rgi or has_r
+        d = ct["ARG_gene"] != ""
+        a = ct["amrfinderplus_symbol"] != "" if has_a else pd.Series(False, index=ct.index)
+        r = ct["rgi_aro_name"] != "" if has_r else pd.Series(False, index=ct.index)
+        sub = ct[d | a | r]
+        if sub.empty:
+            continue
+        if has_r:
+            found = pd.Series(["+".join(n for n, on in (("deeparg", x), ("amrfinderplus", y), ("rgi", z)) if on)
+                               for x, y, z in zip(d[sub.index], a[sub.index], r[sub.index])], index=sub.index)
+        else:
+            found = pd.Series("deeparg_only", index=sub.index)
+            found[d[sub.index] & a[sub.index]] = "both"
+            found[~d[sub.index] & a[sub.index]] = "amrfinderplus_only"
+        frames.append(pd.DataFrame({
+            "assembly": sub["Sample"], "batch": label, "found_by": found,
+            "deeparg_class": sub["predicted_ARG_class"],
+            "amrfinderplus_class": sub["amrfinderplus_class"] if has_a else "",
+            "rgi_drug_class": sub["rgi_drug_class"].map(norm_list) if has_r else ""}))
+    if not frames:
+        return None
+    df = pd.concat(frames, ignore_index=True)
+    keys = (["assembly", "batch", "found_by", "deeparg_class"] + (["amrfinderplus_class"] if any_amr else [])
+            + (["rgi_drug_class"] if any_rgi else []))
+    return df.groupby(keys, sort=False).size().reset_index(name="arg_genes")
 
 
 def _tiered(d):

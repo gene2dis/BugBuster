@@ -1,8 +1,8 @@
 #!/bin/bash
 #
 # Regenerate tests/data/rgi/wildcard_mini/ (used by
-# tests/modules/rgi_load_wildcard.nf.test): a synthetic CARD + WildCARD pair
-# small enough for a real RGI_LOAD_WILDCARD run.
+# tests/modules/rgi_load_wildcard.nf.test and rgi_main.nf.test): a synthetic
+# CARD + WildCARD pair small enough for a real RGI_LOAD_WILDCARD run.
 #   card/card.json                   two protein homolog models in CARD's
 #                                    card.json layout (version 1.0.0)
 #   card/card_database_v1.0.0.fasta  rgi card_annotation of it, and its
@@ -15,6 +15,8 @@
 #                                    download (two variants per model in the
 #                                    protein homolog files, the others empty),
 #                                    no k-mer files
+#   contig_proteins.faa.gz           three Pyrodigal-style proteins, the query
+#                                    of tests/modules/rgi_main.nf.test
 #
 # Nothing here is CARD data (CARD's terms exclude commercial use, so the
 # public repository carries none): names, accessions, descriptions and
@@ -142,11 +144,43 @@ EOF
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "${OUT_DIR}/card:/card" -w /card "${RGI_IMG}" \
     bash -c 'rgi card_annotation -i card.json > /tmp/card_annotation.log 2>&1 || { cat /tmp/card_annotation.log >&2; exit 1; }'
 
+# contig_proteins.faa.gz, the query of tests/modules/rgi_main.nf.test: three
+# proteins as Pyrodigal writes them (its FASTA description, a trailing '*'):
+# testGeneA's reference (a Perfect hit), a variant of testGeneB (Strict) and a
+# protein that is neither. Derived from the files above, gzip without a time
+# stamp
+python3 -I - "${OUT_DIR}" <<'EOF'
+import gzip, json, random, sys
+
+out = sys.argv[1]
+card = json.load(open(f"{out}/card/card.json"))
+ref_a = next(iter(card["9001"]["model_sequences"]["sequence"].values()))["protein_sequence"]["sequence"]
+variants, name = {}, None
+for line in open(f"{out}/wildcard/protein_fasta_protein_homolog_model_variants.fasta"):
+    if line.startswith(">"):
+        name = line[1:].split("|")[0]
+    else:
+        variants[name] = line.strip()
+var_b = variants["Prevalence_Sequence_ID:3"]
+rng = random.Random(34)
+other = "M" + "".join(rng.choice("ACDEFGHIKLMNPQRSTVWY") for _ in range(139))
+records = [("k141_1_1", ref_a), ("k141_1_2", var_b), ("k141_7_1", other)]
+text = ""
+for n, (gene, seq) in enumerate(records, 1):
+    end = 3 * (len(seq) + 1)
+    text += (f">{gene} # 1 # {end} # 1 # ID={n}_1;partial=00;start_type=ATG;rbs_motif=None;rbs_spacer=None;"
+             f"gc_cont=0.500\n{seq}*\n")
+with open(f"{out}/contig_proteins.faa.gz", "wb") as raw:
+    with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as fh:
+        fh.write(text.encode())
+EOF
+
 cat > "${OUT_DIR}/README.md" <<'EOF'
-Synthetic CARD + WildCARD fixture for tests/modules/rgi_load_wildcard.nf.test,
-written by tests/bin/make_rgi_wildcard_fixture.sh (seeded, byte-stable). It
-follows the layouts of CARD's card.json and a WildCARD variants download but
-holds no CARD data: every name, accession, description and sequence is made
-up.
+Synthetic CARD + WildCARD fixture for tests/modules/rgi_load_wildcard.nf.test
+and tests/modules/rgi_main.nf.test (contig_proteins.faa.gz: three proteins in
+Pyrodigal's FASTA format, two of them the fixture's genes), written by
+tests/bin/make_rgi_wildcard_fixture.sh (seeded, byte-stable). It follows the
+layouts of CARD's card.json and a WildCARD variants download but holds no
+CARD data: every name, accession, description and sequence is made up.
 EOF
 ls -la "${OUT_DIR}"/*

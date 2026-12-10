@@ -145,6 +145,17 @@ STAGES = [
         "needs": "contig_arg",
     },
     {
+        "key": "rgi_contig", "title": "Contig ARGs with RGI",
+        "params": "--rgi_contig_prediction (needs an assembly; ARG columns with --contig_tax_and_arg), "
+                  "--rgi_card_version",
+        "processes": ["RGI_MAIN"],
+        "summary": "arg_contig_rgi (each gene RGI calls on the contigs, Perfect or Strict, with its CARD ARO, gene "
+                   "and tier), arg_contig_method_overlap (genes by the contig ARG tools that find them; needs "
+                   "--contig_tax_and_arg)",
+        # its tables come from the contig stage's table, as geNomad's do
+        "needs": "contig_arg",
+    },
+    {
         "key": "integronfinder", "title": "Integrons on the contigs (IntegronFinder)",
         "params": "--integronfinder_prediction (needs an assembly; ARG columns with --contig_tax_and_arg)",
         "processes": ["NFCORE_INTEGRONFINDER"],

@@ -1,10 +1,11 @@
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    CONTIG AMR AND MOBILE ELEMENTS SUBWORKFLOW (roadmap Phase 32b, CT1-CT3)
+    CONTIG AMR AND MOBILE ELEMENTS SUBWORKFLOW (roadmap Phase 32b, CT1-CT3; 34b, CT4)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    AMRFinderPlus (--amrfinderplus_prediction), IntegronFinder
-    (--integronfinder_prediction) and ISEScan (--isescan_prediction) on each
-    assembly's contigs; each runs only when its flag is on. A subworkflow so
+    AMRFinderPlus (--amrfinderplus_prediction), RGI (--rgi_contig_prediction),
+    IntegronFinder (--integronfinder_prediction) and ISEScan
+    (--isescan_prediction) on each assembly's contigs or their genes; each
+    runs only when its flag is on. A subworkflow so
     that main.nf's entry workflow stays under the 65,535-character source
     string Nextflow 25.10 compiles it into.
 
@@ -14,6 +15,11 @@
           --plus. Its table is published; argNorm maps it to CARD for the
           summary, and with --contig_tax_and_arg its AMR rows join the contig
           table.
+        - RGI: rgi main in protein mode on the shared Pyrodigal proteins
+          (BLAST; Perfect and Strict hits). Its table is published and, with
+          --contig_tax_and_arg, joins the contig table. Its hits do not select
+          contigs for ISEScan (most RGI-only hits are low-identity Strict
+          hits, Phase 34a).
         - IntegronFinder: nf-core integronfinder, default mode (--local-max
           found only weak CALINs in Phase 32a). Its .summary files go to the
           summary (contig_integrons); its .integrons tables give the contig
@@ -32,11 +38,13 @@
         gff:              [meta, gff.gz] - the shared Pyrodigal genes
         deeparg:          [meta, DeepARG outputs] - empty when DeepARG is off
         amrfinderplus_db: the indexed AMRFinderPlus database (PREPARE_DATABASES)
+        rgi_card_db:      the loaded CARD database (PREPARE_DATABASES)
         run_deeparg:      whether DeepARG runs on the contigs (ISEScan waits
                           for its table)
 
     OUTPUTS:
         amrfinderplus:   [meta, AMRFinderPlus table]
+        rgi:             rgi main tables
         integrons:       IntegronFinder .integrons tables
         is_tables:       ISEScan .tsv tables
         summary_reports: the tables RESULTS_SUMMARY reads (argNorm's, with
@@ -48,6 +56,7 @@
 
 include { AMRFINDERPLUS_RUN as NFCORE_AMRFINDERPLUS_RUN } from '../../modules/nf-core/amrfinderplus/run/main'
 include { ARGNORM as ARGNORM_AMRFINDERPLUS             } from '../../modules/local/argnorm/main'
+include { RGI_MAIN                                      } from '../../modules/local/rgi_main/main'
 include { INTEGRONFINDER as NFCORE_INTEGRONFINDER       } from '../../modules/nf-core/integronfinder/main'
 include { ARG_CONTIG_SUBSET                             } from '../../modules/local/arg_contig_subset/main'
 include { ISESCAN as NFCORE_ISESCAN                     } from '../../modules/nf-core/isescan/main'
@@ -77,12 +86,14 @@ workflow CONTIG_AMR_MOBILE {
     gff              // channel: [ val(meta), path(gff) ]
     deeparg          // channel: [ val(meta), [ DeepARG outputs ] ]
     amrfinderplus_db // channel: path(database)
+    rgi_card_db      // channel: path(database)
     run_deeparg      // boolean
 
     main:
     ch_versions      = channel.empty()
     ch_reports       = channel.empty()
     ch_amrfinderplus = channel.empty()   // [meta, AMRFinderPlus table]
+    ch_rgi           = channel.empty()   // rgi main tables, for the contig report
     ch_integrons     = channel.empty()   // .integrons tables, for the contig report
     ch_is            = channel.empty()   // ISEScan .tsv tables, for the contig report
     def run_amrfinderplus = flagOn(params.amrfinderplus_prediction)
@@ -108,6 +119,19 @@ workflow CONTIG_AMR_MOBILE {
         }
     }
 
+    if ( flagOn(params.rgi_contig_prediction) ) {
+        RGI_MAIN(
+            withContigs(contigs, "No contigs for <id>: skipping RGI on the contigs", true)
+                .join(proteins)
+                .map { meta, _fasta, faa -> [meta, faa] },
+            rgi_card_db
+                .ifEmpty { error "ERROR: no RGI CARD database. --custom_rgi_card_db must be an RGI database directory (the one rgi load wrote, with localDB/); without it RGI_LOAD loads CARD (--rgi_card_version)." }
+                .first()
+        )
+        ch_rgi = RGI_MAIN.out.txt.map { _meta, table -> table }
+        ch_versions = ch_versions.mix(RGI_MAIN.out.versions.first())
+    }
+
     if ( flagOn(params.integronfinder_prediction) ) {
         NFCORE_INTEGRONFINDER(withContigs(contigs, "No contigs for <id>: skipping IntegronFinder", true))
         ch_integrons = NFCORE_INTEGRONFINDER.out.integrons.map { _meta, table -> table }
@@ -115,7 +139,7 @@ workflow CONTIG_AMR_MOBILE {
     }
 
     if ( flagOn(params.isescan_prediction) ) {
-        // one table per contig ARG tool that ran: an assembly is emitted once it has them all (not when every
+        // one table per contig ARG tool that selects contigs (DeepARG, AMRFinderPlus; not RGI, owner 2026-12-09): an assembly is emitted once it has them all (not when every
         // ARG task of the run is done), in file-name order, so -resume finds ARG_CONTIG_SUBSET and ISEScan cached
         def n_arg_tables = (run_deeparg ? 1 : 0) + (run_amrfinderplus ? 1 : 0)
         ch_arg_tables = deeparg
@@ -131,6 +155,7 @@ workflow CONTIG_AMR_MOBILE {
 
     emit:
     amrfinderplus   = ch_amrfinderplus // channel: [ val(meta), path(table) ]
+    rgi             = ch_rgi           // channel: path(.rgi_main.txt)
     integrons       = ch_integrons     // channel: path(.integrons)
     is_tables       = ch_is            // channel: path(.tsv)
     summary_reports = ch_reports       // channel: path(table)

@@ -637,6 +637,195 @@ assert "AMRFinderPlus (in the results directories where it ran) in combined mode
 assert "AMRFinderPlus, in the results directories where it ran, called" in open("amr_merge_out/report/contig_args.html").read()
 PYEOF
 
+# RGI on the contig genes (--rgi_contig_prediction, roadmap Phase 34b, CT4): the contig table's rgi_* columns give
+# arg_contig_rgi and the '+' vocabulary of arg_contig_method_overlap. ACRA's gene k141_0_1 is a Perfect TEM-1 (also
+# AMRFinderPlus' blaTEM-1 when that ran), TETM's gene a Strict tet(M); k141_820_2 (AMRFinderPlus' tet(W), when that
+# ran) and k141_231_9 (a 33 % identity vanTG, RGI only) get rows of their own
+add_rgi_contig() {
+    # add_rgi_contig <results dir>: RGI columns in the contig table (and gene_id when it has none)
+    py - "$1" <<'PYEOF'
+import sys
+import pandas as pd
+p = f"{sys.argv[1]}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+if "gene_id" not in t:
+    genes = {"ACRA": "k141_0_1", "TETM": "k141_0_2", "MEFA": "k141_820_1", "BCRA": "k141_231_1"}
+    t.insert(2, "gene_id", t["ARG_gene"].map(genes).fillna(""))
+cols = ["rgi_aro_name", "rgi_aro_id", "rgi_cut_off", "rgi_identity", "rgi_coverage", "rgi_model_type", "rgi_snps",
+        "rgi_drug_class", "rgi_resistance_mechanism", "rgi_gene_family"]
+at = t.columns.get_loc("amrfinderplus_stop" if "amrfinderplus_stop" in t else "counts") + 1
+for i, c in enumerate(cols):
+    t.insert(at + i, c, "")
+hom = "protein homolog model"
+tem = ["TEM-1", "ARO:3000873", "Perfect", "100.0", "100.0", hom, "", "monobactam; cephalosporin; penam",
+       "antibiotic inactivation", "TEM beta-lactamase"]
+tetm = ["tet(M)", "ARO:3000186", "Strict", "97.5", "100.0", hom, "", "tetracycline antibiotic",
+        "antibiotic target protection", "tetracycline-resistant ribosomal protection protein"]
+tetw = ["tet(W)", "ARO:3000194", "Strict", "98.5", "100.0", hom, "", "tetracycline antibiotic",
+        "antibiotic target protection", "tetracycline-resistant ribosomal protection protein"]
+vant = ["vanTG", "ARO:3002972", "Strict", "32.96", "101.4", hom, "", "glycopeptide antibiotic",
+        "antibiotic target alteration", "glycopeptide resistance gene cluster; vanT"]
+t.loc[t["ARG_gene"] == "ACRA", cols] = tem
+t.loc[(t["ARG_gene"] == "TETM") & (t["contig_name"] == "k141_0"), cols] = tetm
+new = []
+if "amrfinderplus_symbol" in t:
+    t.loc[t["gene_id"] == "k141_820_2", cols] = tetw
+else:
+    new.append(("k141_820", "k141_820_2", tetw))
+new.append(("k141_231", "k141_231_9", vant))
+for contig, gene, values in new:
+    row = t[t["contig_name"] == contig].iloc[[0]].copy()
+    for c in t.columns[t.columns.get_loc("ARG_gene"):t.columns.get_loc("rgi_aro_name")]:
+        row[c] = ""
+    row["gene_id"] = gene
+    row[cols] = values
+    t = pd.concat([t, row], ignore_index=True)
+t.to_csv(p, sep="\t", index=False)
+PYEOF
+}
+cp -r run1_amr run1_amr_rgi
+add_rgi_contig run1_amr_rgi/results
+check "RGI on the contigs: every column documented" \
+    documented rgic_out --results run1_amr_rgi/results --batch-labels run1 --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "RGI on the contigs: arg_contig_rgi, the '+' overlap vocabulary, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+r = pd.read_csv("rgic_out/tables/arg_contig_rgi.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(r["aro_name"]) == ["TEM-1", "tet(M)", "vanTG", "tet(W)"], r
+by = {x.aro_name: x for x in r.itertuples()}
+assert (by["TEM-1"].gene_id, by["TEM-1"].gene, by["TEM-1"].cut_off, by["TEM-1"].found_by_deeparg,
+        by["TEM-1"].found_by_amrfinderplus) == ("k141_0_1", "TEM", "Perfect", "True", "True"), by["TEM-1"]
+assert (by["tet(M)"].found_by_deeparg, by["tet(M)"].found_by_amrfinderplus) == ("True", "False")
+assert (by["tet(W)"].found_by_deeparg, by["tet(W)"].found_by_amrfinderplus) == ("False", "True")
+assert (by["vanTG"].gene_id, by["vanTG"].identity_pct, by["vanTG"].found_by_deeparg,
+        by["vanTG"].found_by_amrfinderplus) == ("k141_231_9", "32.96", "False", "False")
+assert by["TEM-1"].drug_classes == "monobactam;cephalosporin;penam"
+assert set(r["tier"]) <= {"1", "2", "3", "4"}, set(r["tier"])
+a = pd.read_csv("rgic_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(a["found_by_rgi"]) == ["True", "True"], a
+# a gene both have takes AMRFinderPlus' tier (RGI on the contigs follows)
+assert by["TEM-1"].tier == a.iloc[0]["tier"] and by["tet(W)"].tier == a.iloc[1]["tier"]
+old = pd.read_csv("amr_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert a.drop(columns="found_by_rgi").equals(old), "RGI changed arg_contig_amrfinderplus"
+o = pd.read_csv("rgic_out/tables/arg_contig_method_overlap.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {(x.found_by, x.deeparg_class, x.amrfinderplus_class, x.rgi_drug_class): int(x.arg_genes) for x in o.itertuples()}
+assert got == {("deeparg+amrfinderplus+rgi", "multidrug", "BETA-LACTAM", "monobactam;cephalosporin;penam"): 1,
+               ("deeparg+rgi", "tetracycline", "", "tetracycline antibiotic"): 1,
+               ("deeparg", "tetracycline", "", ""): 1, ("deeparg", "bacitracin", "", ""): 1,
+               ("amrfinderplus+rgi", "", "TETRACYCLINE", "tetracycline antibiotic"): 1,
+               ("rgi", "", "", "glycopeptide antibiotic"): 1}, got
+changed = {"arg_contig_amrfinderplus.tsv", "arg_contig_method_overlap.tsv"}
+differ = [t for t in sorted(os.listdir("amr_out/tables")) if t not in changed
+          and not filecmp.cmp(f"amr_out/tables/{t}", f"rgic_out/tables/{t}", shallow=False)]
+assert differ == [], differ
+extra = sorted(set(os.listdir("rgic_out/tables")) - set(os.listdir("amr_out/tables")))
+assert extra == ["arg_contig_rgi.tsv"], extra
+md = open("rgic_out/README.md").read()
+row = next(l for l in md.splitlines() if l.startswith("| Contig ARGs with RGI"))
+assert "| ran |" in row, row
+assert "Strict hits by each model's bit-score cutoff" in md
+assert "Contig ARGs with RGI: rgi main in protein mode" in open("rgic_out/report/methods.html").read()
+page = open("rgic_out/report/contig_args.html").read()
+assert "reported 4 genes on the contigs of 1 assembly, 1 as Perfect hits" in page, "RGI sentence"
+assert "1 of them are called by no other contig ARG tool; their median identity to the CARD reference is 33 %" in page
+# DeepARG against AMRFinderPlus is counted as without RGI, and not worded "only" (RGI also calls tet(W))
+assert ("Gene by gene, 1 are called by both tools, 1 by AMRFinderPlus and not DeepARG, and 3 by DeepARG and not "
+        "AMRFinderPlus (RGI's calls aside; DeepARG's database") in page
+PYEOF
+# RGI ran and reported nothing (rgi_* columns present, all empty): no table, and the report says so
+cp -r run1_amr_rgi run1_rgi_none
+py - <<'PYEOF'
+import pandas as pd
+p = "run1_rgi_none/results/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
+t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
+t.loc[:, [c for c in t.columns if c.startswith("rgi_")]] = ""
+t.to_csv(p, sep="\t", index=False)
+PYEOF
+check "RGI on the contigs with no hit: every column documented" \
+    documented rgic_none_out --results run1_rgi_none/results --batch-labels run1 --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "RGI on the contigs with no hit: no table, the report says it found nothing" py - <<'PYEOF'
+import os
+assert not os.path.exists("rgic_none_out/tables/arg_contig_rgi.tsv")
+page = open("rgic_none_out/report/contig_args.html").read()
+assert "RGI (rgi main on the predicted proteins, CARD) reported no Perfect or Strict hit on the genes of the contigs." in page
+row = next(l for l in open("rgic_none_out/README.md").read().splitlines() if l.startswith("| Contig ARGs with RGI"))
+assert "| ran |" in row, row
+PYEOF
+# RGI on the contigs without AMRFinderPlus: the overlap table exists for DeepARG and RGI, without AMRFinderPlus'
+# class column; without the CARD metadata the tiers still come from RGI's own annotation
+cp -r run1 run1_rgic
+add_rgi_contig run1_rgic/results
+check "RGI on the contigs without AMRFinderPlus: every column documented" \
+    documented rgic_alone_out --results run1_rgic/results --batch-labels run1 --min-clean-pairs 10000
+check "RGI on the contigs without AMRFinderPlus: tables" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+r = pd.read_csv("rgic_alone_out/tables/arg_contig_rgi.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert "found_by_amrfinderplus" not in r.columns and len(r) == 4, r
+assert set(r["tier"]) <= {"1", "2", "3", "4"} and (r["gene"] != "").all(), r
+o = pd.read_csv("rgic_alone_out/tables/arg_contig_method_overlap.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert "amrfinderplus_class" not in o.columns, list(o.columns)
+got = {x.found_by: 0 for x in o.itertuples()}
+for x in o.itertuples():
+    got[x.found_by] += int(x.arg_genes)
+assert got == {"deeparg+rgi": 2, "deeparg": 2, "rgi": 2}, got
+assert not os.path.exists("rgic_alone_out/tables/arg_contig_amrfinderplus.tsv")
+PYEOF
+check "RGI on the contigs: the same tree without it" \
+    documented rgic_plain_out --results run1/results --batch-labels run1 --min-clean-pairs 10000
+check "RGI on the contigs without AMRFinderPlus: every other table identical" py - <<'PYEOF'
+import filecmp, os
+differ = [t for t in sorted(os.listdir("rgic_plain_out/tables"))
+          if not filecmp.cmp(f"rgic_plain_out/tables/{t}", f"rgic_alone_out/tables/{t}", shallow=False)]
+assert differ == [], differ
+extra = sorted(set(os.listdir("rgic_alone_out/tables")) - set(os.listdir("rgic_plain_out/tables")))
+assert extra == ["arg_contig_method_overlap.tsv", "arg_contig_rgi.tsv"], extra
+PYEOF
+# a batch with AMRFinderPlus and RGI merged with one with AMRFinderPlus only: each batch keeps its found_by
+# vocabulary, found_by_rgi is blank where RGI did not run, and the report says where it ran
+cp -r co1_amr co1_amr_rgi
+add_rgi_contig co1_amr_rgi/results
+cp -r co2 co2_amr
+add_amrfinderplus co2_amr/results coassembly
+check "RGI on the contigs: a batch without it merged with one with it" \
+    documented rgic_merge_out --results co1_amr_rgi/results co2_amr/results --batch-labels both amr \
+    --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "RGI on the contigs: each batch's vocabulary, and the report says where it ran" py - <<'PYEOF'
+import pandas as pd
+o = pd.read_csv("rgic_merge_out/tables/arg_contig_method_overlap.tsv", sep="\t", dtype=str, keep_default_na=False)
+plain = set(o.loc[o["batch"] == "amr", "found_by"])
+assert plain and plain <= {"both", "deeparg_only", "amrfinderplus_only"}, plain
+assert "deeparg+amrfinderplus+rgi" in set(o.loc[o["batch"] == "both", "found_by"])
+assert set(o.loc[o["batch"] == "amr", "rgi_drug_class"]) == {""}
+a = pd.read_csv("rgic_merge_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert set(a.loc[a["batch"] == "amr", "found_by_rgi"]) == {""}, a
+assert set(a.loc[a["batch"] == "both", "found_by_rgi"]) == {"True"}, a
+r = pd.read_csv("rgic_merge_out/tables/arg_contig_rgi.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert set(r["batch"]) == {"both"}
+assert "rgi main (in the results directories where it ran) in protein mode" in open("rgic_merge_out/report/methods.html").read()
+assert "RGI, in the results directories where it ran, (rgi main" in open("rgic_merge_out/report/contig_args.html").read()
+PYEOF
+
+# a batch with RGI alone merged with a batch with AMRFinderPlus alone: the report's DeepARG-against-AMRFinderPlus
+# sentence counts the AMRFinderPlus batch only (the overlap table also holds the RGI batch's deeparg rows)
+cp -r co1 co1_rgic
+add_rgi_contig co1_rgic/results
+check "RGI on the contigs: an RGI-only batch merged with an AMRFinderPlus-only batch" \
+    documented rgic_split_out --results co1_rgic/results co2_amr/results --batch-labels rgi amr \
+    --min-clean-pairs 10000 --kmarvel-db "${FIX}/argnorm/card"
+check "RGI on the contigs: DeepARG against AMRFinderPlus counted where AMRFinderPlus ran" py - <<'PYEOF'
+import pandas as pd
+o = pd.read_csv("rgic_split_out/tables/arg_contig_method_overlap.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert set(o.loc[o["batch"] == "rgi", "found_by"]) == {"deeparg+rgi", "deeparg", "rgi"}, o
+assert set(o.loc[o["batch"] == "rgi", "amrfinderplus_class"]) == {""}
+r = pd.read_csv("rgic_split_out/tables/arg_contig_rgi.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert "found_by_amrfinderplus" not in r.columns, list(r.columns)
+a = pd.read_csv("rgic_split_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert "found_by_rgi" not in a.columns, list(a.columns)
+page = open("rgic_split_out/report/contig_args.html").read()
+assert "Gene by gene, 1 are called by both tools, 1 by AMRFinderPlus only and 3 by DeepARG only" in page, "counts"
+PYEOF
+
 # IntegronFinder (--integronfinder_prediction, roadmap Phase 32b, CT2): its .summary files give contig_integrons, and
 # the contig table's integron columns add arg_genes_in_integron to arg_contig_mobile; nothing else changes. sampleA
 # has one complete integron holding ACRA, sampleB none

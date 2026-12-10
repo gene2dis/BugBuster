@@ -1,5 +1,5 @@
 name: arg_contig_level_report
-description: Left-joins the BlobTools contig tables (length, GC, coverage, taxonomy from superkingdom to species) of all samples with the DeepARG contig predictions into one study-level contig taxonomy and ARG table (bin/arg_contig_level_report.py)
+description: Left-joins the BlobTools contig tables (length, GC, coverage, taxonomy from superkingdom to species) of all samples with the DeepARG contig predictions into one study-level contig taxonomy and ARG table (bin/arg_contig_level_report.py). The optional tables collected with them add their columns (geNomad, CheckV, AMRFinderPlus (amrfinderplus_*), RGI on the contigs (<sample>.rgi_main.txt, rgi_*), IntegronFinder and ISEScan)
 keywords:
   - antimicrobial resistance
   - contig taxonomy

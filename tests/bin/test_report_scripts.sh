@@ -906,6 +906,95 @@ else
     echo "✗ arg_contig_level_report: header-only AMRFinderPlus table keeps the DeepARG rows"; FAIL=$((FAIL + 1))
 fi
 
+# arg_contig_level_report.py with RGI on the contig proteins (roadmap Phase
+# 34b, CT4): a synthetic rgi main protein-mode table (RGI 6.0.8 header; ORF_ID
+# is the Pyrodigal FASTA header, Contig / Start / Stop are empty) beside the
+# AMRFinderPlus fixtures. k141_0_1 is called by all three tools (one row);
+# k141_0_2 by AMRFinderPlus and RGI, RGI twice, of which the higher bit score
+# is kept; k141_231_9 only by RGI.
+#
+echo "--- arg_contig_level_report.py (RGI on the contigs) ---"
+ACG_WORK="${WORK}/arg_contig_level_report_rgi"
+mkdir -p "${ACG_WORK}"
+cp "${ACA_WORK}"/test_sample2_* "${ACA_WORK}/test_sample2.amrfinderplus.tsv" "${ACA_WORK}/test_sample2.gff.gz" "${ACG_WORK}/"
+rm -f "${ACG_WORK}/Contig_tax_and_arg_prediction.tsv"
+RGI_HEADER="ORF_ID\tContig\tStart\tStop\tOrientation\tCut_Off\tPass_Bitscore\tBest_Hit_Bitscore\tBest_Hit_ARO\tBest_Identities\tARO\tModel_type\tSNPs_in_Best_Hit_ARO\tOther_SNPs\tDrug Class\tResistance Mechanism\tAMR Gene Family\tPredicted_DNA\tPredicted_Protein\tCARD_Protein_Sequence\tPercentage Length of Reference Sequence\tID\tModel_ID\tNudged\tNote\tHit_Start\tHit_End\tAntibiotic\tAST_Source\n"
+# rgi_row <gene id> <cut-off> <bit score> <ARO name> <identity> <ARO accession> <drug class> <mechanism> <family> <% length>
+rgi_row() {
+    printf "%s # 1 # 397 # 1 # ID=1_1;partial=00;start_type=ATG\t\t\t\t\t%s\t500\t%s\t%s\t%s\t%s\tprotein homolog model\tn/a\tn/a\t%s\t%s\t%s\t\tMKV\tMKV\t%s\tgnl|BL_ORD_ID|1\t100\t\t\t1\t100\t\t\n" \
+        "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}"
+}
+{
+    printf "${RGI_HEADER}"
+    rgi_row k141_0_1 Strict 600.1 acrF 91.0 3000502 "fluoroquinolone antibiotic; cephalosporin" "antibiotic efflux" "resistance-nodulation-cell division (RND) antibiotic efflux pump" 98.5
+    rgi_row k141_0_2 Strict 510.2 MUN-2 96.4 3009999 "penam" "antibiotic inactivation" "MUN beta-lactamase" 100.0
+    rgi_row k141_0_2 Perfect 640.0 MUN-1 100.0 3009998 "penam" "antibiotic inactivation" "MUN beta-lactamase" 100.0
+    rgi_row k141_231_9 Strict 505.0 vanTG 32.96 3002972 "glycopeptide antibiotic" "antibiotic target alteration" "glycopeptide resistance gene cluster; vanT" 101.4
+    # a protein variant model with its mutations (Model_type and SNPs_in_Best_Hit_ARO, columns 12 and 13)
+    rgi_row k141_456_1 Strict 1500.0 "gyrA mutant" 93.1 3003294 "fluoroquinolone antibiotic" "antibiotic target alteration" "fluoroquinolone resistant gyrA" 100.0 \
+        | awk 'BEGIN { FS = OFS = "\t" } { $12 = "protein variant model"; $13 = "S83L, D87N"; print }'
+} > "${ACG_WORK}/test_sample2.rgi_main.txt"
+NEXT_WORKDIR="${ACG_WORK}"
+expect_pass "arg_contig_level_report: with an rgi main table" arg_contig_level_report.py
+check_grep "arg_contig_level_report: RGI columns after AMRFinderPlus's" "Contig_tax_and_arg_prediction.tsv" \
+    "	amrfinderplus_start	amrfinderplus_stop	rgi_aro_name	rgi_aro_id	rgi_cut_off	rgi_identity	rgi_coverage	rgi_model_type	rgi_snps	rgi_drug_class	rgi_resistance_mechanism	rgi_gene_family$"
+check_grep "arg_contig_level_report: a gene the three tools call is one row" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	ACRA	multidrug	.*	acrF	multidrug efflux RND transporter AcrF	.*	1	397	acrF	ARO:3000502	Strict	91.0	98.5	protein homolog model		fluoroquinolone antibiotic; cephalosporin	antibiotic efflux	resistance-nodulation-cell division (RND) antibiotic efflux pump$"
+check_grep "arg_contig_level_report: two RGI hits on one gene keep the higher bit score" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_2	.*	blaMUN-1	.*	1010	1148	MUN-1	ARO:3009998	Perfect	100.0	100.0	"
+check_grep "arg_contig_level_report: a gene only RGI calls gets its own row on its contig" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_231	k141_231_9	.*														vanTG	ARO:3002972	Strict	32.96	101.4	protein homolog model		glycopeptide antibiotic	"
+check_grep "arg_contig_level_report: a variant model's resistance mutations are kept (rgi_snps)" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_456	k141_456_1	.*	gyrA mutant	ARO:3003294	Strict	93.1	100.0	protein variant model	S83L, D87N	fluoroquinolone antibiotic	"
+if grep -qF "	MUN-2	" "${ACG_WORK}/Contig_tax_and_arg_prediction.tsv"; then
+    echo "✗ arg_contig_level_report: no row for the lower-scoring RGI hit of a gene"; FAIL=$((FAIL + 1))
+else
+    echo "✓ arg_contig_level_report: no row for the lower-scoring RGI hit of a gene"; PASS=$((PASS + 1))
+fi
+# The columns left of RGI's are those of the run without it (the two contigs
+# of the genes only RGI calls aside: their rows now carry those genes' ids)
+if [ "$(grep -Ev '^test_sample2	k141_(231|456)	' "${ACG_WORK}/Contig_tax_and_arg_prediction.tsv" | cut -f1-32 | md5sum)" = \
+     "$(grep -Ev '^test_sample2	k141_(231|456)	' "${ACA_WORK}/Contig_tax_and_arg_prediction.tsv" | cut -f1-32 | md5sum)" ] \
+   && [ "$(grep -c '^test_sample2	k141_231	' "${ACG_WORK}/Contig_tax_and_arg_prediction.tsv")" = 1 ]; then
+    echo "✓ arg_contig_level_report: RGI leaves the DeepARG and AMRFinderPlus columns as they were"; PASS=$((PASS + 1))
+else
+    echo "✗ arg_contig_level_report: RGI leaves the DeepARG and AMRFinderPlus columns as they were"; FAIL=$((FAIL + 1))
+fi
+# RGI without AMRFinderPlus needs no GFF (its ORF_ID is the gene id): the
+# columns come right after DeepARG's
+ACGO_WORK="${WORK}/arg_contig_level_report_rgi_only"
+mkdir -p "${ACGO_WORK}"
+cp "${ACG_WORK}"/test_sample2_* "${ACG_WORK}/test_sample2.rgi_main.txt" "${ACGO_WORK}/"
+rm -f "${ACGO_WORK}/Contig_tax_and_arg_prediction.tsv"
+NEXT_WORKDIR="${ACGO_WORK}"
+expect_pass "arg_contig_level_report: rgi main table without AMRFinderPlus or a GFF" arg_contig_level_report.py
+check_grep "arg_contig_level_report: RGI columns after DeepARG's without AMRFinderPlus" "Contig_tax_and_arg_prediction.tsv" \
+    "	alignment_evalue	counts	rgi_aro_name	.*	rgi_gene_family$"
+# A header-only table (no hit) still gives the columns and changes no row
+ACGE_WORK="${WORK}/arg_contig_level_report_rgi_empty"
+mkdir -p "${ACGE_WORK}"
+cp "${ACGO_WORK}"/test_sample2_* "${ACGE_WORK}/"
+rm -f "${ACGE_WORK}/Contig_tax_and_arg_prediction.tsv"
+printf "${RGI_HEADER}" > "${ACGE_WORK}/test_sample2.rgi_main.txt"
+NEXT_WORKDIR="${ACGE_WORK}"
+expect_pass "arg_contig_level_report: header-only rgi main table" arg_contig_level_report.py
+if [ "$(cut -f1-22 "${ACGE_WORK}/Contig_tax_and_arg_prediction.tsv" | tail -n +2 | md5sum)" = \
+     "$(cut -f1-22 "${ACR_WORK}/Contig_tax_and_arg_prediction.tsv" 2>/dev/null | tail -n +2 | md5sum)" ] \
+   && head -1 "${ACGE_WORK}/Contig_tax_and_arg_prediction.tsv" | grep -q "	counts	rgi_aro_name	.*	rgi_gene_family$"; then
+    echo "✓ arg_contig_level_report: header-only rgi main table gives the columns and keeps the DeepARG rows"; PASS=$((PASS + 1))
+else
+    echo "✗ arg_contig_level_report: header-only rgi main table gives the columns and keeps the DeepARG rows"; FAIL=$((FAIL + 1))
+fi
+# A contig-mode table (ORF_ID is not a Pyrodigal gene id) is refused
+ACGB_WORK="${WORK}/arg_contig_level_report_rgi_bad"
+mkdir -p "${ACGB_WORK}"
+cp "${ACGO_WORK}"/test_sample2_* "${ACGB_WORK}/"
+rm -f "${ACGB_WORK}/Contig_tax_and_arg_prediction.tsv"
+{ printf "${RGI_HEADER}"; rgi_row contig7 Strict 600 acrF 91.0 3000502 x y z 98.5; } > "${ACGB_WORK}/test_sample2.rgi_main.txt"
+NEXT_WORKDIR="${ACGB_WORK}"
+expect_err "arg_contig_level_report: an rgi main table without Pyrodigal gene ids fails" \
+    "has ORF_ID values that are not Pyrodigal gene ids" arg_contig_level_report.py
+
 # arg_contig_level_report.py with IntegronFinder (roadmap Phase 32b, CT2): the
 # positive control tests/data/integronfinder/ - the real IntegronFinder 2.0.5
 # output and Pyrodigal GFF of NCBI OQ116833.1, a class 1 integron (intI1 and

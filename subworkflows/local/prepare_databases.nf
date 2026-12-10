@@ -443,8 +443,11 @@ workflow PREPARE_DATABASES {
     //
     // RGI CARD database for AMR prediction
     //
-    if ( flagOn(params.rgi_prediction) ) {
-        if ( params.custom_rgi_card_db && params.custom_rgi_wildcard ) {
+    // --rgi_contig_prediction (rgi main on the contig proteins) needs CARD
+    // only: WildCARD is added for the read-level stage alone
+    def rgi_reads = flagOn(params.rgi_prediction)
+    if ( rgi_reads || (flagOn(params.rgi_contig_prediction) && params.assembly_mode != 'none') ) {
+        if ( rgi_reads && params.custom_rgi_card_db && params.custom_rgi_wildcard ) {
             // Use existing CARD database and add custom WildCARD
             ch_card_base = channel.fromPath(params.custom_rgi_card_db, checkIfExists: true)
             ch_wildcard = channel.fromPath(params.custom_rgi_wildcard, checkIfExists: true)
@@ -457,7 +460,7 @@ workflow PREPARE_DATABASES {
             // Download and prepare CARD database (with optional WildCARD)
             ch_rgi_card_db = RGI_LOAD(
                 params.rgi_card_version,
-                flagOn(params.rgi_include_wildcard)
+                rgi_reads && flagOn(params.rgi_include_wildcard)
             ).card_db
             ch_versions = ch_versions.mix(RGI_LOAD.out.versions)
         }
