@@ -148,14 +148,15 @@ def heatmap(fw, key, title, caption, mat, row_labels, cols, groups, low, hatch_c
              "row_group_title": row_group_title, "italic": italic})
 
 
-def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=()):
-    """Read fate per sample: share of raw read pairs kept / removed, clean read pairs (log), % classified."""
+def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified=True):
+    """Read fate per sample: share of raw read pairs kept / removed, clean read pairs (log), % classified
+    (show_classified=False leaves the last panel out: mOTUs' value is not a share of reads)."""
     if "raw_pairs" not in qc or qc["raw_pairs"].isna().all():
         return
     q = qc.reindex(cols)
     n = len(cols)
     lay = fs.sample_layout(n)
-    has_cls = "classified_fraction" in q and q["classified_fraction"].notna().any()
+    has_cls = show_classified and "classified_fraction" in q and q["classified_fraction"].notna().any()
     clean = (q["clean_pairs"] / q["raw_pairs"] * 100).values
     host = ((q["qc_pass_pairs"] - q["clean_pairs"]) / q["raw_pairs"] * 100).values
     qcr = (100 - q["qc_pass_pairs"] / q["raw_pairs"] * 100).values
@@ -225,7 +226,7 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=()):
         if depth_marks else ""
     fw.save(fig, "qc_read_fate", "Read fate per sample",
             "Left: share of raw read pairs kept (clean), removed as host or contaminant, and removed by read QC. "
-            f"Middle: clean read pairs (log scale); the dashed line is the low-depth cutoff ({min_pairs:,} pairs), "
+            f"{'Middle' if show_classified else 'Right'}: clean read pairs (log scale); the dashed line is the low-depth cutoff ({min_pairs:,} pairs), "
             f"and hatched grey bars and {fs.DAGGER} labels mark samples below it{marks}."
             + (" Right: % of reads the taxonomic profiler classified." if has_cls else ""),
             src, "overview", {"kind": "read_fate", "frame": src, "samples": list(cols), "groups": list(groups),

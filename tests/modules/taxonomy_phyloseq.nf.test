@@ -177,4 +177,44 @@ nextflow_process {
             assert file(process.out.sample_metadata.get(0)).name == "kraken2_standard-8_sample_metadata.tsv"
         }
     }
+
+    test("builds mOTUs tables keyed by mOTU id, among the assigned mOTUs") {
+        // roadmap Phase 34d: the unassigned row is not a taxon; read_counts holds mOTUs' own counts
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            process {
+                """
+                input[0] = [ 'motus', '4.1', [
+                    file("${projectDir}/tests/data/taxonomy/sampleA_motus_4.1.motus", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleA_motus_4.1.motus.relab", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleB_motus_4.1.motus", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleB_motus_4.1.motus.relab", checkIfExists: true)
+                ] ]
+                input[1] = 'Phylum,Species'
+                input[2] = 10
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def otu = path(process.out.otu_table.get(0)).readLines()
+            assert file(process.out.otu_table.get(0)).name == "motus_4.1_otu_table.tsv"
+            assert otu[0] == "taxon_id\tsampleA\tsampleB"
+            // 22 mOTUs in sampleA, 17 of them in sampleB; no unassigned row
+            assert otu.size() == 23
+            assert !otu.any { r -> r.contains("unassigned") }
+            def totals = [1, 2].collect { i -> otu.drop(1).collect { r -> r.split("\t")[i] as double }.sum() }
+            assert totals.every { t -> Math.abs(t - 100.0) < 1e-6 }
+
+            assert file(process.out.read_counts.get(0)).name == "motus_4.1_read_counts.tsv"
+            assert path(process.out.read_counts.get(0)).readLines().contains("mOTUv4.0_008519\t1828\t390")
+
+            def tax = path(process.out.tax_table.get(0)).readLines()
+            assert tax.contains("mOTUv4.0_008519\tBacteria\tBacteroidota\tBacteroidia\tBacteroidales\tBacteroidaceae\tBacteroides\tBacteroides caecimuris")
+        }
+    }
 }

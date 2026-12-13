@@ -18,7 +18,7 @@ process TAXONOMY_REPORT {
     
     output:
     tuple val(profiler), path("Reads_report.csv"), emit: report
-    path("{Kraken_plot,sourmash_tax_classified_reads,sylph_tax_classified_reads}.{pdf,svg,png,csv}"), emit: plots, optional: true
+    path("{Kraken_plot,sourmash_tax_classified_reads,sylph_tax_classified_reads,motus_assigned_marker_inserts}.{pdf,svg,png,csv}"), emit: plots, optional: true
     path("versions.yml"), emit: versions
     
     when:

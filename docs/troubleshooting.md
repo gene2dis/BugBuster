@@ -1097,6 +1097,32 @@ does not cover the community. Check the per-sample `.tsv` profiles in
 the samples (`--sylph_db`, or `--custom_sylph_db` together with its
 `--custom_sylph_taxonomy`), or rerun with `--taxonomic_profiler none`.
 
+### mOTUs: launch stops on `--custom_motus_db`, few species and a large unassigned share, or "No mOTU in any sample"
+
+**Symptom (a):** the launch stops with *--custom_motus_db ... holds no db_mOTU/
+directory* or *db_mOTU/ has no db_mOTU.downloaded file*. `motus profile` takes
+the directory that contains `db_mOTU/`, not `db_mOTU/` itself, and refuses a
+database without the empty marker file that `motus downloadMGDB` writes. Give
+the parent directory; for a tarball extracted by hand,
+`touch /path/to/motus/4.1/db_mOTU/db_mOTU.downloaded`.
+
+**Symptom (b):** a sample has few species, 20 % or more "unassigned" in the
+`motus_assigned_marker_inserts` plot, and a profile unlike another profiler's.
+mOTUs uses only the reads on its marker genes (0.08 to 0.45 % of the reads when
+measured), so a small or low-biomass sample leaves it few inserts: about 1,800
+on 2 M read pairs. Read `Marker inserts` in
+`02_taxonomy/tables/Reads_report_taxonomy*.csv` (`motus_marker_inserts` in the
+summary) next to the profile: a profile on few inserts is low-confidence, and
+the pipeline sets no threshold. `Classified` is the share of those inserts
+assigned to a mOTU, not a share of reads. `--motus_min_marker_genes` lower than
+3 calls more mOTUs at the cost of false positives.
+
+**Symptom (c):** `TAXONOMY_PHYLOSEQ` fails with *No mOTU in any sample*. No
+sample had a mOTU with enough marker genes (a sample with no read on a marker
+gene gets header-only tables). Check the reads (host-removed reads of a sample
+with almost no microbial DNA), or rerun without `motus` in
+`--taxonomic_profiler`.
+
 ### Contig taxonomy: "no nodes.dmp and names.dmp in the Metabuli database", removed BLAST parameters, or `undef` superkingdoms
 
 **Symptom (a):** a `--contig_tax_and_arg` run stops with *no nodes.dmp and

@@ -11,6 +11,8 @@
 #                        from the tables, as in a real run)
 #   Reads_report.csv     TAXONOMY_REPORT layout; read counts are single reads
 #                        (2 x the sylph reports' read pairs)
+#   motus/               mOTUs tables and reads report of the same two samples (roadmap Phase 34d), from the
+#                        captures tests/data/taxonomy/sample{A,B}_motus_4.1.motus*
 #   sampleA_sylph_gtdb.tsv
 #                        sylph profile columns for the three sampleA genomes,
 #                        written here: ANI and coverage from the .sylphmpa,
@@ -100,6 +102,25 @@ sampleA,130000,124000,120000,std8,62.5,37.5
 sampleB,5000,4400,4000,std8,90.0,10.0
 EOF
 printf 'profiler\tdatabase\tprimary\nsylph\tgtdb\ttrue\nkraken2\tstd8\tfalse\n' > "${OUT}/kraken2/taxonomic_profilers.tsv"
+
+# mOTUs for the same two samples (roadmap Phase 34d): the tables TAXONOMY_PHYLOSEQ and TAXONOMY_REPORT write from
+# the committed captures tests/data/taxonomy/sample{A,B}_motus_4.1.motus* (classified fraction = share of
+# marker-gene inserts assigned to a mOTU, Marker inserts = sum of INSERT_RAW in the .mgc table)
+mkdir -p "${WORK}/mo" "${OUT}/motus"
+python3 "${REPO_DIR}/bin/taxonomy_phyloseq.py" \
+    --profiler motus --db-name 4.1 --output-dir "${WORK}/mo" --format tables \
+    --plot-levels Species --top-n 5 \
+    --input-files "${TAX}"/sample[AB]_motus_4.1.motus "${TAX}"/sample[AB]_motus_4.1.motus.relab > /dev/null
+for t in otu_table tax_table read_counts; do
+    cp "${WORK}/mo/motus_4.1_${t}.tsv" "${OUT}/motus/motus_4.1_${t}.tsv"
+done
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed)\nsampleA,130000,124000,120000\nsampleB,5000,4400,4000\n' \
+    > "${WORK}/mo/reads.csv"
+python3 "${REPO_DIR}/bin/taxonomy_report.py" --profiler motus --db-name 4.1 --output-dir "${WORK}/mo" \
+    --reads-report "${WORK}/mo/reads.csv" \
+    --reports "${TAX}"/sample[AB]_motus_4.1.motus.relab "${TAX}"/sample[AB]_motus_4.1.motus.mgc > /dev/null
+cp "${WORK}/mo/Reads_report.csv" "${OUT}/motus/Reads_report_taxonomy_motus.csv"
+printf 'profiler\tdatabase\tprimary\nsylph\tgtdb\ttrue\nmotus\t4.1\tfalse\n' > "${OUT}/motus/taxonomic_profilers.tsv"
 
 cat > "${OUT}/Reads_report.csv" <<'EOF'
 Id,Raw reads,Fastp,Clean reads (contaminants removed),Sylph DB,Unclassified,Classified

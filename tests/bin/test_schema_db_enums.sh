@@ -55,6 +55,7 @@ PAIRS = {
     "kraken2_db": "kraken_ref_db",
     "sourmash_db": "sourmash_ref_db",
     "sylph_db": "sylph_ref_db",
+    "motus_db": "motus_ref_db",
     "kmarvel_db": "kmarvel_ref_db",
     "metabuli_db": "metabuli_ref_db",
     "genomad_db": "genomad_ref_db",

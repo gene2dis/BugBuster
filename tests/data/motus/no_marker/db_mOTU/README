@@ -1,0 +1,1 @@
+A db_mOTU/ without the marker file db_mOTU.downloaded: the launch check of --custom_motus_db must stop on it (tests/main.nf.test).

@@ -26,8 +26,8 @@ STAGES = [
     },
     {
         "key": "taxonomy", "title": "Taxonomic profiling",
-        "params": "--taxonomic_profiler (sylph | kraken2 | sourmash, one or a comma-separated list; none)",
-        "processes": ["SYLPH_PROFILE", "SYLPH_TAXPROF", "KRAKEN2", "BRACKEN", "SOURMASH",
+        "params": "--taxonomic_profiler (sylph | kraken2 | sourmash | motus, one or a comma-separated list; none)",
+        "processes": ["SYLPH_PROFILE", "SYLPH_TAXPROF", "KRAKEN2", "BRACKEN", "SOURMASH", "MOTUS_PROFILE",
                       "TAXONOMY_PHYLOSEQ"],
         "summary": "taxonomy_long, taxonomy_<rank>_wide, taxonomy_species_prevalence, watchlist; taxonomy heatmaps",
     },

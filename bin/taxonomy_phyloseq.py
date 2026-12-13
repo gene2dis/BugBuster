@@ -32,12 +32,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 from summary_common import natural_key  # noqa: E402
 from id_columns import read_table  # noqa: E402
+from motus_tables import is_unassigned, read_motus_table  # noqa: E402
 import figure_style as fs  # noqa: E402
 
 fs.setup()
 import matplotlib.pyplot as plt  # noqa: E402
 
-PROFILERS = ['kraken2', 'sourmash', 'sylph']
+PROFILERS = ['kraken2', 'sourmash', 'sylph', 'motus']
 
 
 class PhyloseqTableGenerator:
@@ -55,7 +56,7 @@ class PhyloseqTableGenerator:
         Initialize the phyloseq table generator.
         
         Args:
-            profiler: Taxonomic profiler ('kraken2', 'sourmash' or 'sylph')
+            profiler: Taxonomic profiler ('kraken2', 'sourmash', 'sylph' or 'motus')
             db_name: Database name for labeling
             output_dir: Output directory
             plot_levels: Taxonomic levels to plot
@@ -414,6 +415,112 @@ class PhyloseqTableGenerator:
 
         return otu_table, tax_table, read_counts
 
+    def parse_motus(
+        self,
+        input_files: List[Path]
+    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        """
+        Parse the MOTUS_PROFILE tables: <id>_motus_<db>.motus (counts in the
+        -y mode) and <id>_motus_<db>.motus.relab (relative abundances), <db> =
+        --db-name stripped as an exact suffix. Each holds '#' comment lines,
+        'mOTU<TAB>Taxonomy<TAB><sample>' and one row per detected mOTU.
+
+        The mOTU id is the taxon id: two mOTUs can share a species name. The
+        unassigned row (inserts on marker gene clusters of no mOTU) has no
+        taxonomy and is not a taxon: it is left out, and the relative
+        abundances are rescaled to the assigned mOTUs (owner decision,
+        roadmap Phase 34d), so the OTU table means what the other profilers'
+        mean: % of the profiled community. The unassigned share is in
+        TAXONOMY_REPORT's Reads_report.csv.
+
+        Returns:
+            Tuple of (otu_table of relative abundance in %, taxonomy_table,
+            read_counts): read_counts holds mOTUs' own counts per mOTU (scaled
+            marker-gene inserts with the default -y INSERT_SCALED), which are
+            not read pairs
+        """
+        counts_suffix = f"_motus_{self.db_name}.motus"
+        relab_suffix = counts_suffix + '.relab'
+        relabs = sorted(f for f in input_files if f.name.endswith('.motus.relab'))
+        counts_files = {}
+        for f in input_files:
+            if f.name.endswith('.motus'):
+                if not f.name.endswith(counts_suffix) or f.name == counts_suffix:
+                    raise ValueError(f"{f} is not named <sample>{counts_suffix}")
+                counts_files[f.name[:-len(counts_suffix)]] = f
+        if not relabs:
+            raise ValueError("No .motus.relab files among the mOTUs inputs")
+
+        all_data = []
+        tax_rows = {}
+        for relab_file in relabs:
+            if not relab_file.name.endswith(relab_suffix) or relab_file.name == relab_suffix:
+                raise ValueError(f"{relab_file} is not named <sample>{relab_suffix}")
+            sample_name = relab_file.name[:-len(relab_suffix)]
+            if sample_name not in counts_files:
+                raise ValueError(f"No mOTUs counts table (<sample>{counts_suffix}) for sample {sample_name}")
+            relab = read_motus_table(relab_file)
+            counts = read_motus_table(counts_files[sample_name])
+            for name, table in (('relative abundance', relab), ('counts', counts)):
+                if table['motu'].duplicated().any():
+                    dup = table.loc[table['motu'].duplicated(), 'motu'].iloc[0]
+                    raise ValueError(f"mOTU {dup} appears twice in the mOTUs {name} table of sample {sample_name}")
+            relab = relab[~is_unassigned(relab['motu']) & (relab['value'] > 0)]
+            assigned = relab['value'].sum()
+            # Header-only table, or only the unassigned row: no mOTU called
+            if relab.empty or assigned <= 0:
+                print(
+                    f"Warning: no mOTU for sample {sample_name} - "
+                    "excluded from phyloseq tables",
+                    file=sys.stderr
+                )
+                continue
+            sample = pd.DataFrame({
+                'taxon_id': relab['motu'].values,
+                'sample_id': sample_name,
+                'relative_abundance': (relab['value'] / assigned * 100.0).values,
+            })
+            sample['count'] = sample['taxon_id'].map(counts.set_index('motu')['value']).fillna(0).values
+            all_data.append(sample)
+
+            for taxon_id, lineage in zip(relab['motu'], relab['taxonomy']):
+                if taxon_id in tax_rows:
+                    continue
+                row = {'taxon_id': taxon_id, **{rank: '' for rank in self.tax_ranks}}
+                for part in lineage.split(';'):
+                    prefix, sep, value = part.strip().partition('__')
+                    rank = self.SYLPH_RANK_MAP.get(prefix)
+                    if sep and rank and not row[rank]:
+                        row[rank] = value
+                tax_rows[taxon_id] = row
+
+        if not all_data:
+            raise ValueError(
+                "No mOTU in any sample; phyloseq tables cannot be built. "
+                "A sample needs reads on at least --motus_min_marker_genes marker gene clusters of a mOTU "
+                "(02_taxonomy/motus/*.motus.log shows the reads and inserts aligned); "
+                "rerun without motus in --taxonomic_profiler (none when it is the only one)."
+            )
+
+        combined = pd.concat(all_data, ignore_index=True)
+        otu_table = combined.pivot_table(
+            index='taxon_id', columns='sample_id',
+            values='relative_abundance', fill_value=0
+        ).astype(float)
+        read_counts = combined.pivot_table(
+            index='taxon_id', columns='sample_id',
+            values='count', fill_value=0, aggfunc='sum'
+        ).reindex(index=otu_table.index, columns=otu_table.columns).fillna(0)
+        # INSERT_SCALED and INSERT_RAW counts are whole numbers; the other -y
+        # modes are not, and are kept as they are
+        if (read_counts.values == read_counts.values.round()).all():
+            read_counts = read_counts.astype(int)
+
+        tax_table = pd.DataFrame(list(tax_rows.values())).set_index('taxon_id')
+        tax_table = tax_table.reindex(otu_table.index).fillna('')
+
+        return otu_table, tax_table, read_counts
+
     def create_sample_metadata(
         self,
         otu_table: pd.DataFrame
@@ -463,7 +570,7 @@ class PhyloseqTableGenerator:
             sample_metadata: Sample metadata
             save_hdf5: Whether to save HDF5 format
             extra_tables: Further taxa x samples tables, written as
-                <prefix>_<name>.tsv (sylph: read_counts); the names must not
+                <prefix>_<name>.tsv (sylph, mOTUs: read_counts); the names must not
                 end in otu_table, which the module's otu_table output globs
             
         Returns:
@@ -675,7 +782,8 @@ class PhyloseqTableGenerator:
         
         Args:
             input_files: List of input files (kraken-style bracken reports, Sourmash
-                gather, or sylph-tax profiles plus SYLPH_PROFILE reports)
+                gather, sylph-tax profiles plus SYLPH_PROFILE reports, or the
+                mOTUs counts and relative abundance tables)
             output_format: 'tables', 'hdf5', or 'both'
             
         Returns:
@@ -692,6 +800,11 @@ class PhyloseqTableGenerator:
             # For Sylph: relative abundance in the OTU table, estimated read
             # pairs per genome in a separate table
             otu_table, tax_table, read_counts = self.parse_sylph(input_files)
+            extra_tables = {'read_counts': read_counts}
+        elif self.profiler == 'motus':
+            # For mOTUs: relative abundance among the assigned mOTUs in the OTU
+            # table, mOTUs' own counts per mOTU in a separate table
+            otu_table, tax_table, read_counts = self.parse_motus(input_files)
             extra_tables = {'read_counts': read_counts}
         else:
             # For Sourmash, parse gather CSV files
@@ -761,7 +874,8 @@ Examples:
         nargs='+',
         type=Path,
         help='Input files: kraken-style Bracken reports for kraken2, gather CSVs (with lineages) for sourmash, '
-             'the sylph-tax <id>_sylph_<db>.sylphmpa profiles plus the SYLPH_PROFILE <id>_sylph_<db>_report.tsv files for sylph'
+             'the sylph-tax <id>_sylph_<db>.sylphmpa profiles plus the SYLPH_PROFILE <id>_sylph_<db>_report.tsv files for sylph, '
+             'the MOTUS_PROFILE <id>_motus_<db>.motus and .motus.relab tables for motus'
     )
     
     parser.add_argument(

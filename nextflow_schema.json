@@ -73,10 +73,10 @@
                 "taxonomic_profiler": {
                     "type": "string",
                     "default": "sylph",
-                    "pattern": "^(none|(kraken2|sourmash|sylph)(,(kraken2|sourmash|sylph))*)$",
-                    "errorMessage": "must be kraken2, sourmash or sylph, a comma-separated list of them without spaces (sylph,kraken2), or 'none' on its own",
-                    "description": "Taxonomic profiler(s) at read level: kraken2, sourmash or sylph, several as a comma-separated list without spaces (sylph,kraken2), or 'none'.",
-                    "help_text": "Every listed profiler runs and keeps its own outputs under 02_taxonomy, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: the summary's samples_qc taxonomy columns, read fate and overview use it, and its tables keep the taxonomy_* names (the others get taxonomy_<profiler>_*). A profiler listed twice stops the launch. Default 'sylph' (since 2.0.0; before, 'sourmash'): sylph profile + sylph-tax against GTDB r232 (--sylph_db; the default database is a 19 GB download, or pass --custom_sylph_db with --custom_sylph_taxonomy). Results from different profilers or databases are not comparable; set --taxonomic_profiler sourmash to continue a series of sourmash runs.",
+                    "pattern": "^(none|(kraken2|sourmash|sylph|motus)(,(kraken2|sourmash|sylph|motus))*)$",
+                    "errorMessage": "must be kraken2, sourmash, sylph or motus, a comma-separated list of them without spaces (sylph,kraken2), or 'none' on its own",
+                    "description": "Taxonomic profiler(s) at read level: kraken2, sourmash, sylph or motus, several as a comma-separated list without spaces (sylph,kraken2), or 'none'.",
+                    "help_text": "Every listed profiler runs and keeps its own outputs under 02_taxonomy, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: the summary's samples_qc taxonomy columns, read fate and overview use it, and its tables keep the taxonomy_* names (the others get taxonomy_<profiler>_*). A profiler listed twice stops the launch. Default 'sylph' (since 2.0.0; before, 'sourmash'): sylph profile + sylph-tax against GTDB r232 (--sylph_db; the default database is a 19 GB download, or pass --custom_sylph_db with --custom_sylph_taxonomy). Results from different profilers or databases are not comparable; set --taxonomic_profiler sourmash to continue a series of sourmash runs. 'motus' is mOTUs 4 (marker genes, GTDB R226 taxonomy; --motus_db, a 5.55 GB download, or --custom_motus_db): its classified fraction is a share of marker-gene inserts, not of reads, and a profile resting on few marker inserts is low-confidence.",
                     "fa_icon": "fas fa-sitemap"
                 },
                 "include_binning": {
@@ -255,6 +255,16 @@
                     "help_text": "'gtdb_r232' is the two-stage .syl2db build (19 GB, needs sylph >= 1.0.0, the pinned version); 'gtdb_r226' (18 GB) and 'gtdb_r220' (13.1 GB) are single-stage .syldb builds.",
                     "fa_icon": "fas fa-database"
                 },
+                "motus_db": {
+                    "type": "string",
+                    "default": "4.1",
+                    "enum": [
+                        "4.1"
+                    ],
+                    "description": "mOTUs marker gene database version (GTDB R226 taxonomy; 5.55 GB download, 9.1 GB unpacked).",
+                    "help_text": "Used when 'motus' is in --taxonomic_profiler. The database is downloaded once into --databases_dir; --custom_motus_db uses a local copy instead.",
+                    "fa_icon": "fas fa-database"
+                },
                 "checkm2_db": {
                     "type": "string",
                     "default": "v3",
@@ -411,6 +421,13 @@
                     "format": "file-path",
                     "description": "Path to a local sylph-tax taxonomy metadata file matching --custom_sylph_db (genome accession <TAB> d__...;s__... lineage; .tsv or .tsv.gz, e.g. gtdb_r232_metadata.tsv.gz); the two are given together.",
                     "fa_icon": "fas fa-file"
+                },
+                "custom_motus_db": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "Path to a local mOTUs marker gene database: the directory that contains db_mOTU/ (what motus profile takes as -db); skips the download.",
+                    "help_text": "db_mOTU/ must hold the empty marker file db_mOTU.downloaded, which 'motus downloadMGDB' writes; for a tarball extracted by hand, create it (touch db_mOTU/db_mOTU.downloaded). The directory's name is the database label in the output file names.",
+                    "fa_icon": "fas fa-folder"
                 },
                 "custom_checkm2_db": {
                     "type": "string",
@@ -646,6 +663,29 @@
                     "description": "Sylph read sequence identity in percent (sylph profile --read-seq-id), e.g. 99.5 for Illumina; unset = sylph's automatic estimate.",
                     "help_text": "Drives sylph's unknown-fraction estimate (-u), i.e. the Classified column of Reads_report.csv and the estimated read pairs per genome; relative abundance is not affected. Reads from genomes absent from the database can skew the automatic estimate towards 100% classified, so set it when Classified looks too high.",
                     "fa_icon": "fas fa-percent"
+                },
+                "motus_min_marker_genes": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 1,
+                    "maximum": 10,
+                    "description": "mOTUs: marker gene clusters needed to call a mOTU present (motus profile -g; mOTUs' default 3).",
+                    "help_text": "1 gives higher recall, 6 higher precision, 10 is the maximum. On a 2 M-pair sample 1 / 3 / 6 gave 574 / 60 / 14 mOTUs.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "motus_count_mode": {
+                    "type": "string",
+                    "default": "INSERT_SCALED",
+                    "enum": [
+                        "INSERT_SCALED",
+                        "INSERT_RAW",
+                        "INSERT_NORM",
+                        "BASE_RAW",
+                        "BASE_NORM"
+                    ],
+                    "description": "mOTUs: unit of the counts table (motus profile -y; mOTUs' default INSERT_SCALED).",
+                    "help_text": "It changes the units of the counts, not which mOTUs are detected. INSERT_SCALED and INSERT_RAW give whole numbers; the other modes give fractional values.",
+                    "fa_icon": "fas fa-ruler"
                 }
             }
         },

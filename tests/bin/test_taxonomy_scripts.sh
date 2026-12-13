@@ -9,6 +9,8 @@
 #   - the sourmash branch must strip module filename decorations from sample
 #     ids, skip a no-match sample (the SOURMASH module's header-only fallback
 #     CSV), and fail loudly when no sample has any match (#12).
+#   - mOTUs (Phase 34d): classified fraction and marker inserts from the .relab
+#     and .mgc tables, OTU table among the assigned mOTUs, keyed by mOTU id
 #   - the sylph branch must merge only the four standard report columns into
 #     Reads_report.csv, build the relative-abundance OTU table from the t__
 #     genome rows of the .sylphmpa profiles, the estimated read pairs table
@@ -621,6 +623,76 @@ else
     echo "✗ phyloseq RDS: got '$(cat "${RDS_WORK}/check.txt" 2>/dev/null)', expected 5 taxa with whole names"
     FAIL=$((FAIL + 1))
 fi
+
+#
+# mOTUs (roadmap Phase 34d): two captures of mOTUs 4.1.0 on public reads against
+# database 4.1 (tests/data/README.md), a header-only sample (sampleC) and a
+# hand-written one whose two mOTUs carry one species name (sampleD)
+#
+echo "--- taxonomy_report.py (motus) ---"
+MO_WORK="${WORK}/taxonomy_report_motus"
+mkdir -p "${MO_WORK}"
+cp "${FIXTURES}"/sample[AB]_motus_4.1.motus* "${MO_WORK}/"
+printf '#tool_version=4.1.0\nmOTU\tTaxonomy\tsampleC\n' > "${MO_WORK}/sampleC_motus_4.1.motus"
+cp "${MO_WORK}/sampleC_motus_4.1.motus" "${MO_WORK}/sampleC_motus_4.1.motus.relab"
+printf '#tool_version=4.1.0\nMGC\tINSERT_RAW\tINSERT_NORM\tINSERT_SCALED\tBASE_RAW\tBASE_NORM\n' > "${MO_WORK}/sampleC_motus_4.1.motus.mgc"
+MO_LINEAGE='d__Bacteria;p__Bacillota;c__Clostridia;o__Oscillospirales;f__Butyricicoccaceae;g__Pseudobutyricicoccus;s__Pseudobutyricicoccus sp003477405'
+printf '#tool_version=4.1.0\nmOTU\tTaxonomy\tsampleD\nmOTUv4.0_001268\t%s\t5\nmOTUv4.0_011558\t%s\t4\nmOTUv4.0_unassigned\td__;p___A;c__;o__;f__;g__;s__\t1\n' \
+    "${MO_LINEAGE}" "${MO_LINEAGE}" > "${MO_WORK}/sampleD_motus_4.1.motus"
+printf '#tool_version=4.1.0\nmOTU\tTaxonomy\tsampleD\nmOTUv4.0_001268\t%s\t0.5\nmOTUv4.0_011558\t%s\t0.4\nmOTUv4.0_unassigned\td__;p___A;c__;o__;f__;g__;s__\t0.1\n' \
+    "${MO_LINEAGE}" "${MO_LINEAGE}" > "${MO_WORK}/sampleD_motus_4.1.motus.relab"
+printf 'Id,Raw reads,Fastp,Host removed\nsampleA,4100000,4000000,3782180\nsampleB,30000000,29000000,28602358\nsampleC,100,90,80\n' > "${MO_WORK}/input_reads_report.csv"
+NEXT_WORKDIR="${MO_WORK}"
+expect_pass "motus report: .relab and .mgc tables parsed" taxonomy_report.py --profiler motus \
+    --reports sampleA_motus_4.1.motus.relab sampleA_motus_4.1.motus.mgc \
+        sampleB_motus_4.1.motus.relab sampleB_motus_4.1.motus.mgc \
+        sampleC_motus_4.1.motus.relab sampleC_motus_4.1.motus.mgc \
+    --reads-report input_reads_report.csv --db-name 4.1 --output-dir .
+check_grep "motus report: mOTUs DB and Marker inserts columns" "Reads_report.csv" \
+    ",mOTUs DB,Unclassified,Classified,Marker inserts$"
+check_grep "motus report: classified = 1 - the unassigned row, inserts = sum of INSERT_RAW (rounded)" "Reads_report.csv" \
+    "^sampleA,.*,4.1,0.01414,0.98586,50690$"
+check_grep "motus report: the second sample" "Reads_report.csv" "^sampleB,.*,4.1,0.035034,0.964966,10427$"
+check_grep "motus report: a header-only sample has nothing assigned and no insert" "Reads_report.csv" \
+    "^sampleC,.*,4.1,1.0,0.0,0$"
+check_file "motus report: its plot is named after marker inserts" "motus_assigned_marker_inserts.png"
+check_grep "motus report: plot data says inserts, not reads" "motus_assigned_marker_inserts.csv" \
+    "^sample,pct_inserts_assigned,pct_inserts_unassigned,marker_inserts,database$"
+
+echo "--- taxonomy_phyloseq.py (motus) ---"
+MOPH_WORK="${WORK}/taxonomy_phyloseq_motus"
+mkdir -p "${MOPH_WORK}"
+cp "${MO_WORK}"/sample[ABCD]_motus_4.1.motus "${MO_WORK}"/sample[ABCD]_motus_4.1.motus.relab "${MOPH_WORK}/"
+NEXT_WORKDIR="${MOPH_WORK}"
+expect_pass "motus phyloseq: three samples and a header-only one parsed" taxonomy_phyloseq.py --profiler motus \
+    --input-files sampleA_motus_4.1.motus sampleA_motus_4.1.motus.relab \
+        sampleB_motus_4.1.motus sampleB_motus_4.1.motus.relab \
+        sampleC_motus_4.1.motus sampleC_motus_4.1.motus.relab \
+        sampleD_motus_4.1.motus sampleD_motus_4.1.motus.relab \
+    --db-name 4.1 --output-dir . --format tables
+check_grep "motus phyloseq: OTU table keyed by mOTU id, sample id from the file name" "motus_4.1_otu_table.tsv" \
+    "^taxon_id	sampleA	sampleB	sampleD$"
+check_no_grep "motus phyloseq: the unassigned row is not a taxon" "motus_4.1_otu_table.tsv" "unassigned"
+if [ "$(awk -F'\t' 'NR > 1 { a += $2; b += $3; d += $4 } END { printf "%.4f %.4f %.4f", a, b, d }' "${MOPH_WORK}/motus_4.1_otu_table.tsv" 2>/dev/null)" = "100.0000 100.0000 100.0000" ]; then
+    echo "✓ motus phyloseq: abundance is % among the assigned mOTUs (each sample sums to 100)"
+    PASS=$((PASS + 1))
+else
+    echo "✗ motus phyloseq: OTU table columns should each sum to 100"
+    FAIL=$((FAIL + 1))
+fi
+if [ "$(grep -c 'Pseudobutyricicoccus sp003477405$' "${MOPH_WORK}/motus_4.1_tax_table.tsv" 2>/dev/null)" = "2" ]; then
+    echo "✓ motus phyloseq: two mOTUs with one species name stay two taxa"
+    PASS=$((PASS + 1))
+else
+    echo "✗ motus phyloseq: expected two mOTUs named Pseudobutyricicoccus sp003477405"
+    FAIL=$((FAIL + 1))
+fi
+check_grep "motus phyloseq: GTDB lineage split by rank prefix" "motus_4.1_tax_table.tsv" \
+    "^mOTUv4.0_008519	Bacteria	Bacteroidota	Bacteroidia	Bacteroidales	Bacteroidaceae	Bacteroides	Bacteroides caecimuris$"
+check_grep "motus phyloseq: the hand-written sample's 5:4 becomes 55.6 % among the assigned" "motus_4.1_otu_table.tsv" \
+    "^mOTUv4.0_001268	0.0	0.0	55.5555"
+check_grep "motus phyloseq: read_counts holds mOTUs' own counts" "motus_4.1_read_counts.tsv" \
+    "^mOTUv4.0_008519	1828	390	0$"
 
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="

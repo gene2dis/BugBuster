@@ -1,0 +1,193 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    MOTUS_PROFILE Module Test
+
+    mOTUs read-level profiling on the REAL pinned mOTUs image with the
+    committed toy database (tests/data/motus/toy_db: mOTUs 4.1-toy, 12 mOTUs)
+    and 1,000 read pairs of the same community (tests/bin/make_motus_fixtures.sh).
+    Pins the module wrapper: paired -f/-r input, -db as the parent of
+    db_mOTU/, the three tables kept and the alignment deleted, -g and -y from
+    the params, the header-only tables for a sample with no read on a marker
+    gene (mOTUs itself exits 1 and writes none), and the database version.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test MOTUS_PROFILE Process"
+    script "../../modules/local/motus/main.nf"
+    process "MOTUS_PROFILE"
+
+    test("profiles the fixture reads against the toy database") {
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'motest' ],
+                    [
+                        file("${projectDir}/tests/data/motus/motus_test_R1.fastq.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/motus/motus_test_R2.fastq.gz", checkIfExists: true)
+                    ]
+                ]
+                input[1] = file("${projectDir}/tests/data/motus/toy_db", checkIfExists: true)
+                input[2] = 'toy'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def counts = file(process.out.counts.get(0).get(1))
+            assert counts.name == "motest_motus_toy.motus"
+            def rows = counts.readLines()
+            // mOTUs' own defaults, passed as params: -g 3, -y INSERT_SCALED
+            assert rows[0].contains("tool_version=4.1.0")
+            assert rows[0].contains("database_version=4.1-toy")
+            assert rows[0].contains("min_mgcs=3")
+            assert rows[0].contains("count_mode=INSERT_SCALED")
+            assert rows[1] == "mOTU\tTaxonomy\tmotest"
+            // 11 of the toy database's 12 mOTUs at 1,000 pairs (mOTUs 4.1.0)
+            assert rows.size() == 13
+            def bacteroides = rows.find { r -> r.startsWith("mOTUv4.0_008519\t") }.split('\t')
+            assert bacteroides[1].endsWith("s__Bacteroides caecimuris")
+            assert bacteroides[2] == "44"
+
+            def relab = file(process.out.relab.get(0).get(1))
+            assert relab.name == "motest_motus_toy.motus.relab"
+            def fractions = relab.readLines().drop(2).collect { r -> r.split('\t')[2] as double }
+            assert fractions.size() == 11
+            assert Math.abs(fractions.sum() - 1.0) < 1e-6
+
+            def mgc = file(process.out.mgc.get(0).get(1))
+            assert mgc.name == "motest_motus_toy.motus.mgc"
+            assert mgc.readLines()[1] == "MGC\tINSERT_RAW\tINSERT_NORM\tINSERT_SCALED\tBASE_RAW\tBASE_NORM"
+
+            assert file(process.out.log.get(0)).text.contains("mOTU tool shutting down with exitcode 0")
+            // the alignment and the per-insert table are not kept
+            def task_dir = new File(process.out.counts.get(0).get(1).toString()).parentFile
+            assert new File(task_dir, "motest_motus_toy.motus").exists()
+            assert !new File(task_dir, "motest_motus_toy.motus.bam").exists()
+            assert !new File(task_dir, "motest_motus_toy.motus.inserts.gz").exists()
+
+            def versions = path(process.out.versions.get(0)).text
+            assert versions.contains('motus: 4.1.0')
+            assert versions.contains('bwa: 0.7.19')
+            assert versions.contains('motus_db: 4.1-toy')
+        }
+    }
+
+    test("--motus_min_marker_genes and --motus_count_mode reach motus profile") {
+        when {
+            params {
+                motus_min_marker_genes = 10
+                motus_count_mode = 'INSERT_RAW'
+            }
+            process {
+                """
+                input[0] = [
+                    [ id: 'motest' ],
+                    [
+                        file("${projectDir}/tests/data/motus/motus_test_R1.fastq.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/motus/motus_test_R2.fastq.gz", checkIfExists: true)
+                    ]
+                ]
+                input[1] = file("${projectDir}/tests/data/motus/toy_db", checkIfExists: true)
+                input[2] = 'toy'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def rows = file(process.out.counts.get(0).get(1)).readLines()
+            assert rows[0].contains("min_mgcs=10")
+            assert rows[0].contains("count_mode=INSERT_RAW")
+            // the strictest cutoff calls fewer mOTUs than the default's 11
+            assert rows.size() - 2 < 11
+        }
+    }
+
+    test("a sample with no read on a marker gene gets header-only tables") {
+        // the sylph fixture reads are phage lambda and random sequence: no
+        // read aligns, motus profile exits 1 and writes no table
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'nohit' ],
+                    [
+                        file("${projectDir}/tests/data/sylph/sylph_test_R1.fastq.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/sylph/sylph_test_R2.fastq.gz", checkIfExists: true)
+                    ]
+                ]
+                input[1] = file("${projectDir}/tests/data/motus/toy_db", checkIfExists: true)
+                input[2] = 'toy'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def counts = file(process.out.counts.get(0).get(1)).readLines()
+            assert counts.size() == 2
+            assert counts[0].startsWith("#")
+            assert counts[1] == "mOTU\tTaxonomy\tnohit"
+            assert file(process.out.relab.get(0).get(1)).readLines() == counts
+            def mgc = file(process.out.mgc.get(0).get(1)).readLines()
+            assert mgc.size() == 2
+            assert mgc[1] == "MGC\tINSERT_RAW\tINSERT_NORM\tINSERT_SCALED\tBASE_RAW\tBASE_NORM"
+            assert file(process.out.log.get(0)).text.contains("has no valid alignments")
+        }
+    }
+
+    test("a failing motus run fails the task") {
+        // a database directory without db_mOTU/: mOTUs' own error, not the
+        // no-alignment case, so nothing is written in its place
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'motest' ],
+                    [
+                        file("${projectDir}/tests/data/motus/motus_test_R1.fastq.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/motus/motus_test_R2.fastq.gz", checkIfExists: true)
+                    ]
+                ]
+                input[1] = file("${projectDir}/tests/data/sylph", checkIfExists: true)
+                input[2] = 'toy'
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+        }
+    }
+
+    test("stub writes header-only tables") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'motest' ],
+                    [
+                        file("${projectDir}/tests/data/motus/motus_test_R1.fastq.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/motus/motus_test_R2.fastq.gz", checkIfExists: true)
+                    ]
+                ]
+                input[1] = file("${projectDir}/tests/data/motus/toy_db", checkIfExists: true)
+                input[2] = 'toy'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.counts.get(0).get(1)).readLines()[1] == "mOTU\tTaxonomy\tmotest"
+            assert path(process.out.versions.get(0)).text.contains('motus: 4.1.0')
+        }
+    }
+}

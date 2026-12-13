@@ -13,6 +13,7 @@
 include { FORMAT_KRAKEN_DB        } from '../../modules/local/format_db/main'
 include { FORMAT_SYLPH_DB         } from '../../modules/local/format_db/main'
 include { FORMAT_SYLPH_TAXONOMY   } from '../../modules/local/format_db/main'
+include { FORMAT_MOTUS_DB         } from '../../modules/local/format_db/main'
 include { FORMAT_METABULI_DB      } from '../../modules/local/format_db/main'
 include { FORMAT_GENOMAD_DB       } from '../../modules/local/format_db/main'
 include { DOWNLOAD_DEEPARG_DB     } from '../../modules/local/format_db/main'
@@ -52,6 +53,7 @@ workflow PREPARE_DATABASES {
     ch_sourmash_db      = channel.empty()
     ch_sylph_db         = channel.empty()
     ch_sylph_taxonomy   = channel.empty()
+    ch_motus_db         = channel.empty()
     ch_deeparg_db       = channel.empty()
     ch_metabuli_db      = channel.empty()
     ch_metabuli_taxdump = channel.empty()
@@ -145,6 +147,20 @@ workflow PREPARE_DATABASES {
                 FORMAT_SYLPH_DB.out.versions, 'FORMAT_SYLPH_DB'))
             ch_versions = ch_versions.mix(storedVersions(
                 FORMAT_SYLPH_TAXONOMY.out.versions, 'FORMAT_SYLPH_TAXONOMY'))
+        }
+    }
+
+    //
+    // mOTUs marker gene database: a local directory (the parent of db_mOTU/;
+    // main.nf checks its layout) or the --motus_db registry entry
+    //
+    if ( 'motus' in taxonomicProfilers(params.taxonomic_profiler) ) {
+        if ( params.custom_motus_db ) {
+            ch_motus_db = channel.fromPath(params.custom_motus_db, type: 'dir', checkIfExists: true)
+        } else {
+            ch_motus_db = FORMAT_MOTUS_DB(channel.of(params.motus_db)).motus_db
+            ch_versions = ch_versions.mix(storedVersions(
+                FORMAT_MOTUS_DB.out.versions, 'FORMAT_MOTUS_DB'))
         }
     }
 
@@ -487,6 +503,7 @@ workflow PREPARE_DATABASES {
     sourmash_db            = ch_sourmash_db
     sylph_db               = ch_sylph_db
     sylph_taxonomy         = ch_sylph_taxonomy
+    motus_db               = ch_motus_db
     decontamination_index  = ch_decontamination_index  // Combined phiX + host index
     deeparg_db             = ch_deeparg_db
     metabuli_db            = ch_metabuli_db

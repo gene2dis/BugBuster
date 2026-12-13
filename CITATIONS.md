@@ -42,6 +42,10 @@ run, by pipeline step. Tools and databases that rest on the same publication sha
   - Irber, Luiz, Pierce-Ward, N. Tessa, Abuelanin, Mohamed et al. sourmash v4: A multitool to quickly search, compare, and analyze genomic and metagenomic data sets. *Journal of Open Source Software* 9, 6830 (2024). [doi:10.21105/joss.06830](https://doi.org/10.21105/joss.06830)
 - **GTDB (database)**, **GTDB taxonomy for sylph (database)**
   - Parks, Donovan H, Chaumeil, Pierre-Alain, Mussig, Aaron J et al. GTDB release 10: a complete and systematic taxonomy for 715 230 bacterial and 17 245 archaeal genomes. *Nucleic Acids Research* 54, D743-D754 (2026). [doi:10.1093/nar/gkaf1040](https://doi.org/10.1093/nar/gkaf1040)
+- **mOTUs**
+  - Ruscheweyh, Hans-Joachim, Milanese, Alessio, Paoli, Lucas et al. Cultivation-independent genomes greatly expand taxonomic-profiling capabilities of mOTUs across various environments. *Microbiome* 10, 212 (2022). [doi:10.1186/s40168-022-01410-z](https://doi.org/10.1186/s40168-022-01410-z)
+- **mOTUs marker gene database (database)**
+  - Dmitrijeva, Marija, Ruscheweyh, Hans-Joachim, Feer, Lilith et al. The mOTUs online database provides web-accessible genomic context to taxonomic profiling of microbial communities. *Nucleic Acids Research* 53, D797-D805 (2025). [doi:10.1093/nar/gkae1004](https://doi.org/10.1093/nar/gkae1004)
 - **phyloseq**
   - McMurdie, Paul J & Holmes, Susan. phyloseq: an R package for reproducible interactive analysis and graphics of microbiome census data. *PLoS ONE* 8, e61217 (2013). [doi:10.1371/journal.pone.0061217](https://doi.org/10.1371/journal.pone.0061217)
 

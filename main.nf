@@ -63,7 +63,7 @@ def printHelp() {
       --assembly_read_reduction     Reduce the assembler input only: 'none', 'normalize' (BBNorm) (default: ${params.assembly_read_reduction})
       --megahit_k_list              MEGAHIT --k-list, e.g. 21,41,61,81,101,121,141 (default: MEGAHIT's own list)
       --megahit_min_count           MEGAHIT --min-count (default: ${params.megahit_min_count})
-      --taxonomic_profiler          Profilers, comma-separated: kraken2, sourmash, sylph; or 'none'. The first is the summary's primary (default: ${params.taxonomic_profiler})
+      --taxonomic_profiler          Profilers, comma-separated: kraken2, sourmash, sylph, motus; or 'none'. The first is the summary's primary (default: ${params.taxonomic_profiler})
       --include_binning             Enable binning and refinement (default: ${params.include_binning})
       --binners                     Comma-separated binners: comebin, semibin, metabat2 (default: ${params.binners})
       --multisample_binning         MetaBAT2 depth columns from every sample of the group (per-sample assembly; needs metabat2, bwamem3) (default: ${params.multisample_binning})
@@ -598,7 +598,8 @@ workflow {
             PREPARE_DATABASES.out.kraken_db,
             PREPARE_DATABASES.out.sourmash_db,
             PREPARE_DATABASES.out.sylph_db,
-            PREPARE_DATABASES.out.sylph_taxonomy
+            PREPARE_DATABASES.out.sylph_taxonomy,
+            PREPARE_DATABASES.out.motus_db
         )
         ch_versions = ch_versions.mix(TAXONOMY.out.versions)
         ch_summary_tax_report = TAXONOMY.out.reads_report

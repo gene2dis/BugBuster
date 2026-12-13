@@ -30,7 +30,7 @@ flowchart TD
     QC["QC<br/>fastp + bwa-mem3 host/phiX removal"] --> Clean{{clean reads}}
 
     %% Read-level branches
-    Clean -->|"taxonomic_profiler != 'none'<br/>(default sylph; one or a list)"| TAXONOMY["TAXONOMY<br/>sylph | kraken2 + Bracken | sourmash"]
+    Clean -->|"taxonomic_profiler != 'none'<br/>(default sylph; one or a list)"| TAXONOMY["TAXONOMY<br/>sylph | kraken2 + Bracken | sourmash | mOTUs"]
     Clean -->|"args_oap_prediction<br/>(or deprecated read_arg_prediction)"| ARGS_OAP["ARGS_OAP → ARGS_OAP_REPORT<br/>SARG, stage one + two"]
     Clean -->|rgi_prediction| RgiSteps["RGI_BWT → RGI_KMER → RGI_REPORT<br/>CARD + pathogen of origin"]
     Clean -->|kmarvel_prediction| KMARVEL["KMARVEL → KMARVEL_REPORT<br/>CARD ARG assembly from reads"]
@@ -117,7 +117,7 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `INPUT_CHECK`, `PREPARE_DATABASES`, `QC`, `SOFTWARE_VERSIONS` | always | — |
 | `QC`: fastp + decontamination | `quality_control` (default `true`); otherwise `COUNT_READS` only | — |
 | `NONPAREIL` (in `QC`, on the clean reads) | `nonpareil` (default `true`) | — |
-| `TAXONOMY` | `taxonomic_profiler != 'none'` (default `sylph`; one profiler or a comma-separated list, each listed one runs) | `custom_sylph_db` and `custom_sylph_taxonomy` given together; no name listed twice |
+| `TAXONOMY` | `taxonomic_profiler != 'none'` (default `sylph`; one profiler or a comma-separated list, each listed one runs) | `custom_sylph_db` and `custom_sylph_taxonomy` given together; `custom_motus_db` holds `db_mOTU/` with its `db_mOTU.downloaded` file; no name listed twice |
 | `ARGS_OAP`, `ARGS_OAP_REPORT` | `args_oap_prediction` or `read_arg_prediction` (deprecated alias, with a warning) | — |
 | `ARGNORM_SARG` | ARGs-OAP runs (samples whose stage two wrote `blastout.filtered.txt`) | — |
 | `RGI_BWT`, `RGI_REPORT` | `rgi_prediction` | — |
@@ -183,6 +183,7 @@ flowchart LR
         FORMAT_SYLPH_DB["FORMAT_SYLPH_DB + FORMAT_SYLPH_TAXONOMY<br/>taxonomic_profiler sylph (default)"]
         FORMAT_KRAKEN_DB["FORMAT_KRAKEN_DB<br/>taxonomic_profiler kraken2"]
         SOURMASH_TAX_PREPARE["SOURMASH_TAX_PREPARE<br/>taxonomic_profiler sourmash"]
+        FORMAT_MOTUS_DB["FORMAT_MOTUS_DB<br/>taxonomic_profiler motus"]
         RGI_LOAD["RGI_LOAD<br/>rgi_prediction or rgi_contig_prediction<br/>(RGI_LOAD_WILDCARD with rgi_prediction,<br/>custom_rgi_card_db + custom_rgi_wildcard)"]
         FORMAT_KMARVEL_DB["FORMAT_KMARVEL_DB<br/>kmarvel_prediction"]
     end
@@ -252,16 +253,17 @@ flowchart TD
     Prof -->|kraken2| KRAKEN2["KRAKEN2<br/>nf-core, --memory-mapping"]
     KRAKEN2 --> BRACKEN
     Prof -->|sourmash| SOURMASH["SOURMASH<br/>gather + tax"]
+    Prof -->|motus| MOTUS_PROFILE["MOTUS_PROFILE<br/>motus profile, marker genes, R1/R2"]
 
-    SYLPH_PROFILE & KRAKEN2 & SOURMASH --> TAXONOMY_REPORT["TAXONOMY_REPORT, one task per profiler<br/>Reads_report_taxonomy.csv<br/>(classified fraction)"]
-    SYLPH_TAXPROF & BRACKEN & SOURMASH --> TAXONOMY_PHYLOSEQ["TAXONOMY_PHYLOSEQ, one task per profiler<br/>OTU / tax tables, figures"]
+    SYLPH_PROFILE & KRAKEN2 & SOURMASH & MOTUS_PROFILE --> TAXONOMY_REPORT["TAXONOMY_REPORT, one task per profiler<br/>Reads_report_taxonomy.csv<br/>(classified fraction)"]
+    SYLPH_TAXPROF & BRACKEN & SOURMASH & MOTUS_PROFILE --> TAXONOMY_PHYLOSEQ["TAXONOMY_PHYLOSEQ, one task per profiler<br/>OTU / tax tables, figures"]
     SYLPH_PROFILE -->|read pairs per genome| TAXONOMY_PHYLOSEQ
     TAXONOMY_PHYLOSEQ -->|create_phyloseq_rds| PHYLOSEQ_CONVERTER["PHYLOSEQ_CONVERTER<br/>R phyloseq object"]
 
     classDef on fill:#E8F4EC,stroke:#009E73,stroke-width:2px,color:#111
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     class SYLPH_PROFILE,SYLPH_TAXPROF,TAXONOMY_REPORT,TAXONOMY_PHYLOSEQ on
-    class KRAKEN2,BRACKEN,SOURMASH,PHYLOSEQ_CONVERTER opt
+    class KRAKEN2,BRACKEN,SOURMASH,MOTUS_PROFILE,PHYLOSEQ_CONVERTER opt
 ```
 
 ### 5. Read-level ARG prediction
@@ -559,7 +561,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `INPUT_CHECK` | Validate the samplesheet and build `[meta, reads]` |
 | `PREPARE_DATABASES` | Download or format the databases the run needs (storeDir, keyed by registry key) |
 | `QC` | fastp, read-count filter, single-pass phiX + host removal |
-| `TAXONOMY` | Read-level profiling with sylph (default), Kraken2 + Bracken or sourmash |
+| `TAXONOMY` | Read-level profiling with sylph (default), Kraken2 + Bracken, sourmash or mOTUs |
 | `ASSEMBLY` | MEGAHIT per sample or co-assembly, BBMap filter, reads → contigs alignment |
 | `BINNING` | SemiBin2 / MetaBAT2 / COMEBin, Binette, CheckM2, GTDB-Tk, mode-specific reports |
 | `MULTISAMPLE_COVERAGE` | Multi-sample depth columns for MetaBAT2: each sample aligned to its group's concatenated assemblies (`multisample_binning`) |
@@ -574,6 +576,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `BWAMEM3_BUILD_COMBINED` / `BOWTIE2_BUILD_COMBINED` | Combined phiX + host index for the selected `read_aligner` |
 | `FORMAT_SYLPH_DB` / `FORMAT_SYLPH_TAXONOMY` | sylph database and sylph-tax metadata of the same release (`sylph_db`, default `gtdb_r232`) |
 | `FORMAT_KRAKEN_DB` | Kraken2 database (`kraken2_db`, default `standard-8`) |
+| `FORMAT_MOTUS_DB` | mOTUs marker gene database (`motus_db`, `4.1`) |
 | `SOURMASH_TAX_PREPARE` | sourmash lineages → `taxonomy.sqldb` |
 | `RGI_LOAD` / `RGI_LOAD_WILDCARD` | CARD (+ WildCARD k-mers) for RGI on the reads; CARD alone for RGI on the contigs |
 | `FORMAT_KMARVEL_DB` | CARD protein models and BLAST index for K-MARVEL |
@@ -604,6 +607,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `SYLPH_PROFILE` / `SYLPH_TAXPROF` | sylph containment-ANI profile (`-u`) and sylph-tax lineages |
 | `KRAKEN2` / `BRACKEN` | Kraken2 classification and Bracken abundance (nf-core) |
 | `SOURMASH` | sourmash gather + taxonomy |
+| `MOTUS_PROFILE` | mOTUs 4.1 marker-gene profile (counts, relative abundance, marker gene cluster table) |
 | `TAXONOMY_REPORT` | Classified fraction added to the read report |
 | `TAXONOMY_PHYLOSEQ` / `PHYLOSEQ_CONVERTER` | Phyloseq-style tables and figures; optional R object (`create_phyloseq_rds`) |
 

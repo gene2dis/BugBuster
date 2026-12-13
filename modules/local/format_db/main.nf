@@ -129,6 +129,57 @@ process FORMAT_SYLPH_TAXONOMY {
         """
 }
 
+process FORMAT_MOTUS_DB {
+    tag "format_motus_db"
+    // the shared wget image (GNU wget, tar, gzip, md5sum); its docker URI for
+    // every engine, as its siblings: the sif variant has no gzip / tar
+    container 'community.wave.seqera.io/library/wget:1.21.4--c8b4f4320c34b13d'
+
+    label 'process_download_extensive'
+
+    input:
+        val(key)
+
+    output:
+        // -db of motus profile: the parent of db_mOTU/
+        path("motus_db"), emit: motus_db
+        // Tool versions, stored with the database and re-emitted when the store
+        // is reused
+        path("versions.yml"), emit: versions, optional: true
+
+    script:
+        def entry = params.motus_ref_db[key]
+        """
+        # The versions first, so a version line can never fail a finished
+        # download (bin/db_tool_version.sh prints 'unknown' instead)
+        cat <<-END_VERSIONS > versions.yml
+        "${task.process}":
+            wget: \$(db_tool_version.sh wget)
+            tar: \$(db_tool_version.sh tar)
+        END_VERSIONS
+
+        ${entry["fmtscript"]} \\
+            '${entry["url"]}' \\
+            '${entry["bytes"]}' \\
+            '${entry["md5"]}' \\
+            '${entry["version"]}'
+        """
+
+    stub:
+        def entry = params.motus_ref_db[key]
+        """
+        cat <<-END_VERSIONS > versions.yml
+        "${task.process}":
+            wget: 1.21.4
+            tar: 1.35
+        END_VERSIONS
+
+        mkdir -p motus_db/db_mOTU
+        echo 'database_version: ${entry["version"]}' > motus_db/db_mOTU/mOTUsv${entry["version"]}.db
+        touch motus_db/db_mOTU/db_mOTU.downloaded
+        """
+}
+
 process FORMAT_METABULI_DB {
     tag "format_metabuli_db"
     container 'community.wave.seqera.io/library/wget:1.21.4--c8b4f4320c34b13d'

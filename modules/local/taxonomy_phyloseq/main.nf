@@ -20,7 +20,7 @@ process TAXONOMY_PHYLOSEQ {
     // the three tables of one profiler together, for PHYLOSEQ_CONVERTER
     tuple val(profiler), val(db_name), path("*_otu_table.tsv"), path("*_tax_table.tsv"), path("*_sample_metadata.tsv"), emit: phyloseq_tables
     path("*_phyloseq_data.h5"), emit: phyloseq_h5, optional: true
-    path("*_read_counts.tsv"), emit: read_counts, optional: true  // sylph: estimated read pairs per genome
+    path("*_read_counts.tsv"), emit: read_counts, optional: true  // sylph: estimated read pairs per genome; mOTUs: its counts per mOTU
     path("*_bar.{pdf,svg,png,csv}"), emit: plots, optional: true  // with their plotted values
     path("versions.yml"), emit: versions
     
@@ -60,7 +60,7 @@ process TAXONOMY_PHYLOSEQ {
     touch ${profiler}_${db_name}_tax_table.tsv
     touch ${profiler}_${db_name}_sample_metadata.tsv
     touch ${profiler}_${db_name}_phyloseq_data.h5
-    if [ "${profiler}" = "sylph" ]; then
+    if [ "${profiler}" = "sylph" ] || [ "${profiler}" = "motus" ]; then
         touch ${profiler}_${db_name}_read_counts.tsv
     fi
     cat <<-END_VERSIONS > versions.yml

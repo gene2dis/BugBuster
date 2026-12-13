@@ -35,6 +35,9 @@
 #     ids), bin ARG clusters (header parsing, sharing), contig function tables
 #     (CAZy names, cazy_dbcan apart), ARG RPKG, the merge of both trees, and
 #     the catalog's processes exist in the pipeline
+#   - mOTUs (tests/data/summary/motus/): as a further profiler and as the
+#     primary one: marker inserts, motus_count, the assigned share of inserts,
+#     no classified panel in the read fate, nothing about it in a run without it
 #   - the report text and Methods lines of the Phase 15-18 tools (GUNC, CheckV,
 #     co-assembly groups, BBNorm, multi-sample binning, Nonpareil, dereplication)
 #     only when they ran, in the HTML and the PDF, with the tables unchanged
@@ -2880,6 +2883,155 @@ r = subprocess.run([sys.executable, sys.argv[1], "--results", "mergeA/results", 
                     "bad_primary", "--no-excel", "--no-pdf"], capture_output=True, text=True)
 assert r.returncode != 0
 assert "different taxonomy profilers/databases" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+
+# ---- mOTUs (--taxonomic_profiler with motus; roadmap Phase 34d, TP2). Its classified fraction is a share of
+# marker-gene inserts, its counts are not read pairs, and all its wording appears only when it ran
+add_motus() {
+    # add_motus <results dir>: mOTUs as a further profiler of the sylph run in <results dir>
+    local dir="$1"
+    cp "${FIX}"/motus/motus_4.1_*.tsv "${dir}/02_taxonomy/tables/"
+    cp "${FIX}/motus/Reads_report_taxonomy_motus.csv" "${dir}/02_taxonomy/tables/"
+    # two mOTUs with one species name, as the full database has (the captures have none): mOTUv4.0_005937
+    # gets the name of mOTUv4.0_005936
+    sed -i '/^mOTUv4.0_005937\t/s/Turicimonas sp900542195$/Turicimonas muris/' "${dir}/02_taxonomy/tables/motus_4.1_tax_table.tsv"
+    printf 'profiler\tdatabase\tprimary\nsylph\tgtdb\ttrue\nmotus\t4.1\tfalse\n' > "${dir}/pipeline_info/taxonomic_profilers.tsv"
+    printf '"TAXONOMY:MOTUS_PROFILE":\n    motus: 4.1.0\n    motus_db: 4.1\n' >> "${dir}/pipeline_info/software_versions.yml"
+}
+make_results mo/results sampleA sampleB
+add_motus mo/results
+# the batch label of the one-profiler run it is compared with (the results directory's parent)
+check "sylph,motus: the summary runs and every column is documented" \
+    documented mo_out --results mo/results --batch-labels two "${TWO_ARGS[@]}"
+poppler pdftotext -layout mo_out/results_summary.pdf mo_out/results_summary.txt
+check "sylph,motus: the primary's tables equal the one-profiler run's; mOTUs gets its tables, columns and section" py - <<'PYEOF'
+import filecmp, html, os, re
+import pandas as pd
+one, mo = "one_out", "mo_out"
+for f in sorted(f for f in os.listdir(f"{one}/tables") if f != "samples_qc.tsv"):
+    assert filecmp.cmp(f"{one}/tables/{f}", f"{mo}/tables/{f}", shallow=False), f
+q1 = pd.read_csv(f"{one}/tables/samples_qc.tsv", sep="\t")
+q2 = pd.read_csv(f"{mo}/tables/samples_qc.tsv", sep="\t")
+extra = [c for c in q2.columns if c not in q1.columns]
+assert extra == ["taxonomy_db_motus", "n_species_motus", "shannon_motus", "classified_fraction_motus",
+                 "motus_marker_inserts"], extra
+pd.testing.assert_frame_equal(q1, q2[q1.columns])
+q2 = q2.set_index("sample")
+assert list(q2["motus_marker_inserts"]) == [50690, 10427] and list(q2["taxonomy_db_motus"]) == ["motus_4.1"] * 2
+assert q2.at["sampleA", "classified_fraction_motus"] == 0.98586
+# the species count is by name: sampleA's two mOTUs named Turicimonas muris are one species
+long = pd.read_csv(f"{mo}/tables/taxonomy_motus_long.tsv", sep="\t")
+assert "motus_count" in long.columns and "est_read_pairs" not in long.columns, list(long.columns)
+a, b = long[long["sample"] == "sampleA"], long[long["sample"] == "sampleB"]
+assert len(a) == 22 and a["Species"].nunique() == 21 and q2.at["sampleA", "n_species_motus"] == 21, (len(a), q2.at["sampleA", "n_species_motus"])
+assert set(a.loc[a["Species"] == "Turicimonas muris", "taxon_id"]) == {"mOTUv4.0_005936", "mOTUv4.0_005937"}
+assert len(b) == 17
+assert not long["taxon_id"].str.contains("unassigned").any()
+for s, g in long.groupby("sample"):
+    assert abs(g["relative_abundance"].sum() - 100) < 1e-6, s
+assert int(b.loc[b["taxon_id"] == "mOTUv4.0_008519", "motus_count"].iloc[0]) == 390
+def text(p):
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", open(p).read())))
+sec = text(f"{mo}/report/taxonomy_motus.html")
+assert "mOTUs profiles the reads that fall on its marker genes" in sec and "Its taxonomy is GTDB R226" in sec, sec[:900]
+assert "rest on 10,427 to 50,690 marker-gene inserts per sample" in sec and "96.5 to 98.6 % were assigned" in sec, sec[:1500]
+assert "low-confidence" in sec
+# sylph's own section says nothing of mOTUs
+assert "marker-gene" not in text(f"{mo}/report/taxonomy.html")
+dic = text(f"{mo}/report/dictionary.html")
+assert "motus_marker_inserts" in dic and "motus_count" in dic and "share of the marker-gene inserts" in dic
+meth = text(f"{mo}/report/methods.html")
+assert "low-confidence" in meth and "not a share of reads" in meth
+pdf = re.sub(r"\s+", " ", open(f"{mo}/results_summary.txt").read())
+assert "Taxonomy (motus)" in pdf and "rest on 10427 to 50690 marker-gene inserts" in pdf.replace(",", ""), pdf[pdf.find("Taxonomy (motus)"):][:900]
+# the read fate keeps sylph's classified panel
+assert "pct_classified" in open(f"{mo}/figures/qc_read_fate.csv").readline()
+PYEOF
+check "a run without mOTUs names it only in the catalog's list of --taxonomic_profiler values" py - <<'PYEOF'
+import glob, re
+hits = []
+for p in glob.glob("one_out/**/*", recursive=True) + glob.glob("two_out/**/*", recursive=True):
+    if not p.endswith((".md", ".html", ".tsv", ".csv", ".txt")):
+        continue
+    for line in open(p, errors="replace"):
+        if re.search(r"motus|marker-gene insert", line, flags=re.I) and "sylph | kraken2 | sourmash | motus" not in line:
+            hits.append((p, line[:160]))
+assert not hits, hits[:5]
+assert any("sylph | kraken2 | sourmash | motus" in line for line in open("one_out/LLM_GUIDE.md"))
+PYEOF
+# mOTUs as the primary (and only) profiler
+make_results mo1/results sampleA sampleB
+rm mo1/results/02_taxonomy/tables/sylph_gtdb_*.tsv mo1/results/02_taxonomy/sylph/*
+cp "${FIX}"/motus/motus_4.1_*.tsv mo1/results/02_taxonomy/tables/
+cp "${FIX}/motus/Reads_report_taxonomy_motus.csv" mo1/results/02_taxonomy/tables/Reads_report_taxonomy.csv
+sed -i '/^mOTUv4.0_005937\t/s/Turicimonas sp900542195$/Turicimonas muris/' mo1/results/02_taxonomy/tables/motus_4.1_tax_table.tsv
+printf '"TAXONOMY:MOTUS_PROFILE":\n    motus: 4.1.0\n    motus_db: 4.1\n' >> mo1/results/pipeline_info/software_versions.yml
+sed -i '/SYLPH_PROFILE/,+1d' mo1/results/pipeline_info/software_versions.yml
+check "motus alone: the summary runs and every column is documented" \
+    documented mo1_out --results mo1/results "${TWO_ARGS[@]}"
+poppler pdftotext -layout mo1_out/results_summary.pdf mo1_out/results_summary.txt
+check "motus alone: taxonomy_* is mOTUs', the read fate has no classified panel, the report says inserts" py - <<'PYEOF'
+import html, json, os, re
+import pandas as pd
+t = "mo1_out/tables"
+def same(x, y, drop=("batch", "subject", "visit")):
+    x, y = pd.read_csv(x, sep="\t", dtype=str), pd.read_csv(y, sep="\t", dtype=str)
+    cols = [c for c in x.columns if c not in drop]
+    pd.testing.assert_frame_equal(x[cols], y[cols])
+for kind in ("long", "species_wide", "genus_wide", "species_prevalence"):
+    same(f"mo_out/tables/taxonomy_motus_{kind}.tsv", f"{t}/taxonomy_{kind}.tsv")
+assert not [f for f in os.listdir(t) if "motus" in f or "sylph" in f]
+qc = pd.read_csv(f"{t}/samples_qc.tsv", sep="\t").set_index("sample")
+assert list(qc["motus_marker_inserts"]) == [50690, 10427] and qc.at["sampleB", "classified_fraction"] == 0.964966
+assert list(qc["taxonomy_db"]) == ["motus_4.1"] * 2
+head = open("mo1_out/figures/qc_read_fate.csv").readline()
+assert "pct_classified" not in head and "pct_clean" in head, head
+def text(p):
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", open(p).read())))
+ov = text("mo1_out/report/index.html")
+# two panels: the caption names the right one, and no panel of classified reads
+assert "Right: clean read pairs (log scale)" in ov and "Middle: clean read pairs" not in ov, ov[ov.find("Read fate"):][:400]
+assert "of reads the taxonomic profiler classified" not in ov
+assert "Middle: clean read pairs" in text("mo_out/report/index.html")
+sec = text("mo1_out/report/taxonomy.html")
+assert "mOTUs profiles the reads that fall on its marker genes" in sec and "GTDB R226" in sec
+dic = text("mo1_out/report/dictionary.html")
+assert "mOTUs (the primary profiler): share of the marker-gene inserts" in dic and "motus_count" in dic
+pdf = re.sub(r"\s+", " ", open("mo1_out/results_summary.txt").read())
+assert "marker-gene inserts" in pdf and "GTDB R226" in pdf
+PYEOF
+# a merge of two mOTUs batches keeps the insert counts of both
+make_results moA/results sampleA
+make_results moB/results sampleB
+# sampleB has no sylph genome in the fixture: give its directory sylph tables under its own name
+for t in otu_table tax_table read_counts; do
+    sed '1s/sampleA/sampleB/' "${FIX}/sylph_gtdb_${t}.tsv" > "moB/results/02_taxonomy/tables/sylph_gtdb_${t}.tsv"
+done
+for d in moA moB; do add_motus "${d}/results"; done
+for pair in "moA sampleB" "moB sampleA"; do
+    set -- ${pair}
+    py - "$1/results/02_taxonomy/tables" "$2" <<'PYEOF'
+import sys
+import pandas as pd
+d, drop = sys.argv[1], sys.argv[2]
+for t in ("otu_table", "read_counts"):
+    x = pd.read_csv(f"{d}/motus_4.1_{t}.tsv", sep="\t", dtype=str).drop(columns=[drop])
+    x.to_csv(f"{d}/motus_4.1_{t}.tsv", sep="\t", index=False)
+r = pd.read_csv(f"{d}/Reads_report_taxonomy_motus.csv", dtype=str)
+r[r["Id"] != drop].to_csv(f"{d}/Reads_report_taxonomy_motus.csv", index=False)
+PYEOF
+done
+check "merge: two sylph,motus batches keep mOTUs' columns and insert counts" py - "${SUMMARY}" <<'PYEOF'
+import subprocess, sys
+import pandas as pd
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "moA/results", "moB/results", "--batch-labels", "a", "b",
+                    "--outdir", "momerge_out", "--no-excel", "--no-pdf"], capture_output=True, text=True)
+assert r.returncode == 0, r.stdout + r.stderr
+qc = pd.read_csv("momerge_out/tables/samples_qc.tsv", sep="\t").set_index("sample")
+assert qc.at["sampleA", "motus_marker_inserts"] == 50690 and qc.at["sampleB", "motus_marker_inserts"] == 10427, qc
+assert qc.at["sampleB", "classified_fraction_motus"] == 0.964966
+long = pd.read_csv("momerge_out/tables/taxonomy_motus_long.tsv", sep="\t")
+assert set(long["sample"]) == {"sampleA", "sampleB"} and "motus_count" in long.columns
 PYEOF
 
 echo

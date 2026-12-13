@@ -800,11 +800,41 @@ TABLE_DOCS = {
 # results_summary.py before any table is documented: [(profiler, database label)]. Empty with one profiler, so
 # its documents are those of before the option took a list.
 FURTHER_PROFILERS = []
-_PROFILER_TABLE = re.compile(r"(taxonomy|watchlist)_(kraken2|sourmash|sylph)(?:_(.+))?")
+_PROFILER_TABLE = re.compile(r"(taxonomy|watchlist)_(kraken2|sourmash|sylph|motus)(?:_(.+))?")
+# mOTUs in this summary (roadmap Phase 34d), set by results_summary.py before any table is documented: its
+# columns and wording are documented only when it ran, so the documents of a summary without it do not change
+MOTUS = {"ran": False, "primary": False}
+MOTUS_CLASSIFIED = ("share of the marker-gene inserts mOTUs assigned to a mOTU (1 minus the share of its "
+                    "unassigned row). Not a share of reads, and not comparable with another profiler's "
+                    "classified fraction")
+MOTUS_COLUMNS = {
+    "inserts": ("motus_marker_inserts", "mOTUs: marker-gene inserts the sample's profile rests on (rounded sum of INSERT_RAW "
+                                        "over the marker gene clusters of 02_taxonomy/motus/<sample>*.motus.mgc). "
+                                        "mOTUs uses only reads on its marker genes, a small share of a sample "
+                                        "(0.08-0.45 % of reads when measured): a profile on few inserts (about "
+                                        "1,800 on a 2 M-pair sample with 23-36 % unassigned) is low-confidence"),
+    "count": ("motus_count", "mOTUs: the mOTU's count in the unit of --motus_count_mode (default INSERT_SCALED: "
+                             "scaled marker-gene inserts, whole numbers). Not read pairs; the unassigned row is "
+                             "not a taxon and is left out"),
+}
 
 
 def set_further_profilers(profilers):
     FURTHER_PROFILERS[:] = list(profilers)
+
+
+def set_motus(ran, primary):
+    MOTUS.update(ran=bool(ran), primary=bool(primary))
+
+
+def _with_motus_count(doc):
+    """A taxonomy long table's doc with mOTUs' count column and what its rows are."""
+    cols = list(doc["columns"])
+    at = next(i for i, (spec, _) in enumerate(cols) if spec == "est_read_pairs") + 1
+    return dict(doc, columns=cols[:at] + [MOTUS_COLUMNS["count"]] + cols[at:],
+                description=doc["description"] + " mOTUs: one row per mOTU (taxon_id is the mOTU id; two mOTUs can "
+                                                 "share a species name), GTDB lineage of its database, abundance "
+                                                 "among the assigned mOTUs.")
 
 
 def further_profiler_columns():
@@ -816,8 +846,9 @@ def further_profiler_columns():
                 (f"n_species_{p}, shannon_{p}", f"{p}: named species detected and Shannon index, computed as "
                                                  "n_species and shannon are for the primary profiler. Not "
                                                  "comparable with another profiler's values"),
-                (f"classified_fraction_{p}", f"{p}: fraction of reads it classified, as classified_fraction is "
-                                             "for the primary profiler. Not comparable between profilers")]
+                (f"classified_fraction_{p}", f"{p}: " + MOTUS_CLASSIFIED if p == "motus" else
+                 f"{p}: fraction of reads it classified, as classified_fraction is "
+                 "for the primary profiler. Not comparable between profilers")]
     return out
 
 
@@ -834,15 +865,23 @@ def table_doc(name, group_by=None):
         primary = f"taxonomy_{m.group(3)}" if m.group(3) else "watchlist"
         if re.fullmatch(r"taxonomy_\w+_wide", primary):
             primary = "taxonomy_<rank>_wide"
+        if profiler == "motus" and m.group(3) == "long" and not MOTUS["primary"]:
+            base = _with_motus_count(base)
         return dict(base, title=f"{base['title']} ({profiler})",
                     description=f"Profiler {profiler}, a further profiler of --taxonomic_profiler: the same table "
                                 f"as {primary}, which is the primary profiler's. Profilers are never combined. "
                                 + base["description"])
-    if name == "samples_qc" and FURTHER_PROFILERS:
+    if name == "samples_qc" and (FURTHER_PROFILERS or MOTUS["ran"]):
         doc = TABLE_DOCS[name]
         cols = list(doc["columns"])
         at = next(i for i, (spec, _) in enumerate(cols) if spec == "n_species, shannon") + 1
-        doc = dict(doc, columns=cols[:at] + further_profiler_columns() + cols[at:])
+        cols = cols[:at] + further_profiler_columns() + ([MOTUS_COLUMNS["inserts"]] if MOTUS["ran"] else []) + cols[at:]
+        if MOTUS["primary"]:
+            cols = [(spec, "mOTUs (the primary profiler): " + MOTUS_CLASSIFIED) if spec == "classified_fraction"
+                    else (spec, meaning) for spec, meaning in cols]
+        doc = dict(doc, columns=cols)
+    elif name == "taxonomy_long" and MOTUS["primary"]:
+        doc = _with_motus_count(TABLE_DOCS[name])
     elif name in TABLE_DOCS:
         doc = TABLE_DOCS[name]
     elif re.fullmatch(r"taxonomy_\w+_wide", name):

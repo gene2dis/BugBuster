@@ -86,7 +86,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from id_columns import read_table  # noqa: E402
 from summary_common import (CPGE_GE_SOURCE, CPGE_LABEL, IS_NEAR_KB, NA_NOT_RUN, die, first_value,  # noqa: E402
                             natural_key, norm_taxon, parse_versions, sample_status, sort_natural, strip_gtdb, warn)
-from summary_taxonomy import (PROFILERS, build_other_taxonomies, build_taxonomy, classified_fraction,  # noqa: E402
+from summary_taxonomy import (MOTUS_GTDB, MOTUS_INSERTS_COLUMN, PROFILERS, build_other_taxonomies,  # noqa: E402
+                              build_taxonomy, classified_fraction, load_marker_inserts,
                               load_profiler_classified, load_taxonomy, load_watchlist, mark_low_depth,
                               prevalence_table, species_rank, watchlist_table)
 from summary_args import (METHOD_LABELS, annotate_args, annotate_rgi, arg_tables,  # noqa: E402
@@ -115,7 +116,7 @@ from summary_figures import (FigureWriter, fig_args, fig_arg_contig_hosts, fig_c
                              fig_mag_quality, fig_method_by_category, fig_method_upset, fig_nonpareil, fig_qc,
                              fig_sarg, fig_taxonomy, fig_watchlist, short_count)
 from summary_html import write_excel, write_tables  # noqa: E402
-from summary_docs import set_further_profilers, undocumented_columns, write_docs  # noqa: E402
+from summary_docs import set_further_profilers, set_motus, undocumented_columns, write_docs  # noqa: E402
 import summary_report  # noqa: E402
 from summary_pdf import write_pdf  # noqa: E402
 from summary_site import write_site  # noqa: E402
@@ -160,7 +161,7 @@ def load_reads_report(root):
     steps = [
         c for c in df.columns
         if c != "Id" and "singleton" not in c.lower()
-        and c not in ("Classified", "Unclassified")
+        and c not in ("Classified", "Unclassified", MOTUS_INSERTS_COLUMN)
         and pd.api.types.is_numeric_dtype(df[c])
     ]
     if not steps:
@@ -177,6 +178,9 @@ def load_reads_report(root):
     classified = classified_fraction(df)
     if classified is not None:
         out["classified_fraction"] = classified
+    # mOTUs as the primary profiler: the marker-gene inserts its profile rests on
+    if MOTUS_INSERTS_COLUMN in df.columns:
+        out["motus_marker_inserts"] = pd.to_numeric(df[MOTUS_INSERTS_COLUMN], errors="coerce").astype("Int64")
     return out
 
 
@@ -214,7 +218,7 @@ RESERVED_COLUMNS = {
     "acquired_rpkm", "n_genes_kmarvel", "n_genes_rgi", "n_genes_all_methods",
     "taxon_id", "Domain", "Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species", "relative_abundance",
     "est_read_pairs", "sequence_abundance", "adjusted_ani", "ani_5_95", "true_cov", "eff_lambda",
-    "species_call_uncertain",
+    "species_call_uncertain", "motus_marker_inserts", "motus_count",
     "method", "tier", "category", "gene", "aro_full_name", "aro_id", "gene_family", "drug_class",
     "resistance_mechanism", "model", "identity", "assembly_coverage", "supporting_reads", "median_kmer_depth",
     "gene_length_nt", "rpm", "rpkm", "gene_rpkm", "resistance_snp_status", "resistance_snps_found",
@@ -487,7 +491,10 @@ def method_notes(ctx):
                            "classified fraction is Kraken2's, before Bracken)",
                 "sourmash": "sourmash gather against genome sketches (relative abundance = abundance-weighted share "
                             "of the k-mers of the matched genomes)",
-                "sylph": "sylph against genome sketches (relative abundance = sylph's taxonomic abundance)"}
+                "sylph": "sylph against genome sketches (relative abundance = sylph's taxonomic abundance)",
+                "motus": "mOTUs 4 against its marker gene database, GTDB taxonomy (relative abundance = share among "
+                         "the assigned mOTUs; its classified fraction is the share of marker-gene inserts assigned "
+                         "to a mOTU, not a share of reads)"}
         several = ctx["summary"].get("taxonomy_profilers")
         if several:
             # --taxonomic_profiler as a list: one line per profiler, the primary (first listed) named
@@ -652,6 +659,8 @@ def main(argv=None):
         # the first listed profiler's tables, and those of the further ones (--taxonomic_profiler as a list)
         taxonomy, taxonomy_others = load_taxonomy(root)
         tax_classified = {p: load_profiler_classified(root, p) for p in taxonomy_others}
+        # mOTUs as a further profiler: its marker-gene inserts (as the primary, load_reads_report has them)
+        tax_inserts = load_marker_inserts(root, primary=False) if "motus" in taxonomy_others else None
         kmarvel, kran = load_kmarvel(root)
         rgi, rgi_kmer, rgi_ran, rgi_kmer_ran = load_rgi(root)
         sarg, sarg_cells, sarg_ran = load_args_oap(root)
@@ -711,6 +720,7 @@ def main(argv=None):
                                  or any((root / "03_assembly").glob("**/*_read_reduction.tsv")))) if v}
         batches.append({"label": label, "root": root, "reads": reads, "fastp": fastp, "nonpareil": nonpareil,
                         "taxonomy": taxonomy, "taxonomy_others": taxonomy_others, "tax_classified": tax_classified,
+                        "tax_inserts": tax_inserts,
                         "kmarvel": kmarvel, "kmarvel_ran": kran, "rgi": rgi, "rgi_kmer": rgi_kmer, "rgi_ran": rgi_ran,
                         "rgi_kmer_ran": rgi_kmer_ran, "sarg": sarg, "sarg_cells": sarg_cells,
                         "sarg_ran": sarg_ran, "an_sarg": an_sarg, "an_sran": an_sran, "an_deep": an_deep,
@@ -858,9 +868,32 @@ def main(argv=None):
         cls = [b["tax_classified"][profiler] for b in batches if b["tax_classified"].get(profiler) is not None]
         if cls:
             samples[f"classified_fraction_{profiler}"] = pd.concat(cls).reindex(order)
+        ins = [b["tax_inserts"] for b in batches if b.get("tax_inserts") is not None] if profiler == "motus" else []
+        if ins:
+            samples["motus_marker_inserts"] = pd.concat(ins).reindex(order).astype("Int64")
         summary["taxonomy_profilers"].append({"profiler": profiler, "label": otx["label"], "primary": False,
                                               "n_species": n_species})
     set_further_profilers([(p, otx["label"]) for p, otx in other_tx.items()])
+    # mOTUs (roadmap Phase 34d): its classified fraction is a share of marker-gene inserts, and a profile resting
+    # on few of them is low-confidence, so the report gets the numbers to say it
+    motus_primary = tx is not None and tx["profiler"] == "motus"
+    if motus_primary or "motus" in other_tx:
+        mtx = tx if motus_primary else other_tx["motus"]
+        db_versions = {b["processes"].get("MOTUS_PROFILE", {}).get("motus_db", "") for b in batches} - {""}
+        gtdb = {MOTUS_GTDB.get(v, "") for v in db_versions}
+        inserts = pd.to_numeric(samples.get("motus_marker_inserts", pd.Series(dtype=float)), errors="coerce").dropna()
+        assigned = pd.to_numeric(samples.get("classified_fraction" if motus_primary else "classified_fraction_motus",
+                                             pd.Series(dtype=float)), errors="coerce").dropna()
+        summary["motus"] = {
+            "primary": motus_primary, "label": mtx["label"],
+            "gtdb": gtdb.pop() if len(gtdb) == 1 else "",
+            "inserts_min": int(inserts.min()) if len(inserts) else None,
+            "inserts_median": int(inserts.median()) if len(inserts) else None,
+            "inserts_max": int(inserts.max()) if len(inserts) else None,
+            "assigned_min": round(float(assigned.min()) * 100, 1) if len(assigned) else None,
+            "assigned_max": round(float(assigned.max()) * 100, 1) if len(assigned) else None,
+        }
+    set_motus(ran="motus" in summary, primary=motus_primary)
     for profiler, labels in dropped_tx:
         warn(f"{profiler} was run against different databases in the results directories ({', '.join(labels)}): "
              f"it is not the primary profiler, so its tables and report section are left out of this summary")
@@ -1256,7 +1289,10 @@ def main(argv=None):
     qc_lead = ["batch"] + meta_cols
     qc = samples[qc_lead + [c for c in samples.columns if c not in qc_lead]]
     tables = {"samples_qc": (qc.reset_index(), False), **tables}
-    fig_qc(figs, samples, fig_cols, fig_groups, low, args.min_clean_pairs, depth_marks)
+    # mOTUs as the primary profiler: its classified fraction is a share of marker-gene inserts, so the read
+    # fate has no '% classified' panel (owner decision 2026-12-13)
+    fig_qc(figs, samples, fig_cols, fig_groups, low, args.min_clean_pairs, depth_marks,
+           show_classified=not summary.get("motus", {}).get("primary", False))
     if npar is not None:
         fig_nonpareil(figs, npar, fig_cols, fig_groups, low, args.min_nonpareil_coverage)
 
