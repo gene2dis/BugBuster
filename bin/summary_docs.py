@@ -796,9 +796,54 @@ TABLE_DOCS = {
 }
 
 
+# The further profilers of this summary (--taxonomic_profiler as a list; roadmap Phase 34c), set by
+# results_summary.py before any table is documented: [(profiler, database label)]. Empty with one profiler, so
+# its documents are those of before the option took a list.
+FURTHER_PROFILERS = []
+_PROFILER_TABLE = re.compile(r"(taxonomy|watchlist)_(kraken2|sourmash|sylph)(?:_(.+))?")
+
+
+def set_further_profilers(profilers):
+    FURTHER_PROFILERS[:] = list(profilers)
+
+
+def further_profiler_columns():
+    """samples_qc's columns of each further profiler."""
+    out = []
+    for p, label in FURTHER_PROFILERS:
+        out += [(f"taxonomy_db_{p}", f"{p} (a further profiler of --taxonomic_profiler; not the primary one): "
+                                     f"profiler and database label of the taxonomy_{p}_* tables ({label})"),
+                (f"n_species_{p}, shannon_{p}", f"{p}: named species detected and Shannon index, computed as "
+                                                 "n_species and shannon are for the primary profiler. Not "
+                                                 "comparable with another profiler's values"),
+                (f"classified_fraction_{p}", f"{p}: fraction of reads it classified, as classified_fraction is "
+                                             "for the primary profiler. Not comparable between profilers")]
+    return out
+
+
 def table_doc(name, group_by=None):
-    """The TABLE_DOCS entry of a table name, families (<rank>, <ontology>) resolved."""
-    if name in TABLE_DOCS:
+    """The TABLE_DOCS entry of a table name, families (<rank>, <ontology>, a further profiler's
+    taxonomy_<profiler>_* and watchlist_<profiler>) resolved."""
+    m = _PROFILER_TABLE.fullmatch(name)
+    if m and (m.group(1) == "taxonomy") == bool(m.group(3)):
+        # a further profiler's table: the primary table's columns, with the profiler named
+        profiler = m.group(2)
+        base = table_doc(f"taxonomy_{m.group(3)}" if m.group(3) else "watchlist", group_by)
+        if base is None:
+            return None
+        primary = f"taxonomy_{m.group(3)}" if m.group(3) else "watchlist"
+        if re.fullmatch(r"taxonomy_\w+_wide", primary):
+            primary = "taxonomy_<rank>_wide"
+        return dict(base, title=f"{base['title']} ({profiler})",
+                    description=f"Profiler {profiler}, a further profiler of --taxonomic_profiler: the same table "
+                                f"as {primary}, which is the primary profiler's. Profilers are never combined. "
+                                + base["description"])
+    if name == "samples_qc" and FURTHER_PROFILERS:
+        doc = TABLE_DOCS[name]
+        cols = list(doc["columns"])
+        at = next(i for i, (spec, _) in enumerate(cols) if spec == "n_species, shannon") + 1
+        doc = dict(doc, columns=cols[:at] + further_profiler_columns() + cols[at:])
+    elif name in TABLE_DOCS:
         doc = TABLE_DOCS[name]
     elif re.fullmatch(r"taxonomy_\w+_wide", name):
         doc = TABLE_DOCS["taxonomy_<rank>_wide"]
@@ -1234,6 +1279,9 @@ def llm_guide(ctx):
     if s.get("nonpareil"):
         out += [f"min_nonpareil_coverage: {s['min_nonpareil_coverage']:g}",
                 f"low_coverage_samples: [{', '.join(s['low_coverage_samples'])}]"]
+    if s.get("taxonomy_profilers"):
+        out += [f"taxonomic_profilers: [{', '.join(e['profiler'] for e in s['taxonomy_profilers'])}]",
+                f"primary_taxonomic_profiler: {s['taxonomy_profilers'][0]['profiler']}"]
     out += [f"arg_primary_method: {s.get('arg_primary', 'none')}",
             f"arg_methods_card: [{', '.join(s.get('arg_methods', []))}]",
             *([f"rgi_min_coverage_percent: {ctx['rgi_min_coverage']:g}"] if "RGI" in s.get("arg_methods", []) else []),
@@ -1300,6 +1348,12 @@ def llm_guide(ctx):
     out += ["## Recipes", "",
             "- Which samples are reliable? `tables/samples_qc.tsv`: `low_depth == False`; `depth_class` for depth strata.",
             "- Most abundant species of a sample: `tables/taxonomy_long.tsv`, filter `sample`, sort `relative_abundance`.",
+            *(["- Several taxonomic profilers ran. `taxonomy_*` and the `samples_qc` columns `n_species`, `shannon`, "
+               "`classified_fraction`, `taxonomy_db` are the primary profiler's ("
+               + s["taxonomy_profilers"][0]["profiler"] + "); each further profiler has `taxonomy_<profiler>_*`, "
+               "`watchlist_<profiler>` and the same four sample columns ending in `_<profiler>`. Never sum, average "
+               "or join abundances across profilers: their databases, taxonomies and abundance definitions differ."]
+              if s.get("taxonomy_profilers") else []),
             "- High-concern ARGs (tier 1, a pipeline-defined tier): `tables/arg_long.tsv` with `tier == 1` and `gene_representative == True`; check "
             "`tables/arg_method_comparison.tsv` (`detected_by`) for agreement between K-MARVEL and RGI, and "
             "`rgi_host_check` for the likely host.",

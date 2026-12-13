@@ -8,16 +8,16 @@ process TAXONOMY_REPORT {
         'community.wave.seqera.io/library/python_pandas_numpy_matplotlib-base_pruned:6bff5ca407ba1454' }"
     
     input:
-    path(reports)
+    // one item per profiler of --taxonomic_profiler: the process is called
+    // once and runs one task per profiler (roadmap Phase 34c)
+    tuple val(profiler), val(db_name), path(reports)
     // staged under a distinct name: the script's output is Reads_report.csv,
     // and writing through a same-named input symlink would corrupt the
     // upstream READS_REPORT work directory
     path(reads_report, stageAs: 'input_reads_report.csv')
-    val(profiler)
-    val(db_name)
     
     output:
-    path("Reads_report.csv"), emit: report
+    tuple val(profiler), path("Reads_report.csv"), emit: report
     path("{Kraken_plot,sourmash_tax_classified_reads,sylph_tax_classified_reads}.{pdf,svg,png,csv}"), emit: plots, optional: true
     path("versions.yml"), emit: versions
     

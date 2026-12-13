@@ -297,7 +297,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--nonpareil` | `true` | `true`, `false` | Nonpareil sequencing coverage, diversity (Nd) and read pairs for 95 % coverage per sample, from R1 of the clean reads; see 7.3 |
 | `--assembly_mode` | `assembly` | `assembly`, `coassembly`, `none` | Genome assembly strategy |
 | `--coassembly_group_by` | — | a `--sample_metadata` column | With `coassembly`: one co-assembly per value of the column (see 5.6) |
-| `--taxonomic_profiler` | `sylph` | `kraken2`, `sourmash`, `sylph`, `none` | Taxonomic profiling tool (default `sourmash` before 2.0.0) |
+| `--taxonomic_profiler` | `sylph` | `kraken2`, `sourmash`, `sylph`, a comma-separated list of them, `none` | Taxonomic profiling tool or tools; the first listed is the primary one (default `sourmash` before 2.0.0) |
 | `--include_binning` | `false` | `true`, `false` | Enable binning and refinement |
 | `--binners` | `semibin` | `comebin`, `semibin`, `metabat2` | Comma-separated binners to run; ≥2 enables Binette refinement |
 | `--multisample_binning` | `false` | `true`, `false` | Per-sample assemblies: MetaBAT2 gets a depth column per sample of the group (needs `metabat2` in `--binners`); see 5.7 |
@@ -377,12 +377,24 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
 
 ### 5.3 Taxonomic Profiling
 
-- **Does:** profiles the clean reads with one profiler: sylph (default; GTDB genomes,
-  relative abundance and estimated read pairs per genome), Kraken2 with Bracken
+- **Does:** profiles the clean reads with one profiler or several: sylph (default; GTDB
+  genomes, relative abundance and estimated read pairs per genome), Kraken2 with Bracken
   abundance re-estimation, or sourmash. Tables, figures per rank and phyloseq-ready
   files follow.
-- **Switch:** `--taxonomic_profiler sylph | kraken2 | sourmash | none`, with the
-  database key `--sylph_db`, `--kraken2_db` or `--sourmash_db`.
+- **Switch:** `--taxonomic_profiler sylph | kraken2 | sourmash | none`, or a
+  comma-separated list (`sylph,kraken2`), with the database key `--sylph_db`,
+  `--kraken2_db` or `--sourmash_db` of each listed profiler.
+- **Several profilers:** each one runs on the same clean reads and keeps its own files,
+  summary tables and report section; nothing is combined across them, because their
+  databases, taxonomies and abundance definitions differ. The first listed is the
+  primary one: it keeps every name of a one-profiler run, and each further profiler
+  gets `Reads_report_taxonomy_<profiler>.csv`, the summary tables
+  `taxonomy_<profiler>_*` and `watchlist_<profiler>`, the `samples_qc` columns ending
+  in `_<profiler>` and a report section "Taxonomy (<profiler>)".
+  `pipeline_info/taxonomic_profilers.tsv` lists them. Cost is the sum of the
+  profilers'. When results directories are merged into one summary, the primary
+  profiler and its database must be the same in all of them; a further profiler run
+  against different databases is left out of the merged summary, with a note.
 - **Needs:** the profiler's database: sylph `gtdb_r232` 19 GB, Kraken2 `standard-8`
   7.5 GB (`gtdb_220` 497 GB), sourmash 17 GB (table in section 8).
 - **Costs:** Kraken2 needs about 1.1 × its database's `hash.k2d` + 2 GB of RAM, which
@@ -1311,20 +1323,21 @@ results/
 │           ├── {sample}_nonpareil.tsv          # Coverage, diversity Nd, LR*, read pairs for 95 % coverage
 │           └── {sample}_nonpareil_curve.tsv    # Curve as the R package reads it + the model's projection
 ├── 02_taxonomy/                                # Taxonomic profiling (if taxonomic_profiler != 'none')
-│   ├── kraken2/                                # Kraken2 results (if taxonomic_profiler='kraken2')
+│   ├── kraken2/                                # Kraken2 results (if taxonomic_profiler lists kraken2)
 │   │   └── {sample}_*.report.txt               # Per-sample Kraken2 reports
 │   ├── bracken/                                # Bracken abundance estimates (kraken2 only)
 │   │   ├── {sample}_{sample}.tsv               # Per-sample Bracken abundances
 │   │   └── {sample}_{sample}.kraken2.report_bracken.txt  # Kraken-style report
-│   ├── sourmash/                               # Sourmash results (if taxonomic_profiler='sourmash')
+│   ├── sourmash/                               # Sourmash results (if taxonomic_profiler lists sourmash)
 │   │   └── *.with-lineages.csv                 # Per-sample Sourmash results
-│   ├── sylph/                                  # Sylph results (if taxonomic_profiler='sylph')
+│   ├── sylph/                                  # Sylph results (if taxonomic_profiler lists sylph)
 │   │   ├── {sample}_sylph_{db}.tsv             # Per-sample sylph genome profile (sylph profile -u)
 │   │   └── {sample}_sylph_{db}.sylphmpa        # Per-sample lineage profile (sylph-tax, every rank down to t__ genome)
 │   ├── tables/                                 # Taxonomy tables
 │   │   ├── *_otu_table.tsv, *_tax_table.tsv, *_sample_metadata.tsv  # Abundance, lineage and per-sample tables (7.3)
 │   │   ├── sylph_{db}_read_counts.tsv          # Sylph: estimated read pairs per genome
-│   │   └── Reads_report_taxonomy.csv           # Reads_report.csv plus the profiler's DB, Unclassified, Classified (scale per profiler, 7.3)
+│   │   ├── Reads_report_taxonomy.csv           # Reads_report.csv plus the profiler's DB, Unclassified, Classified (scale per profiler, 7.3)
+│   │   └── Reads_report_taxonomy_{profiler}.csv  # The same for each further profiler of a --taxonomic_profiler list
 │   ├── phyloseq/                               # Phyloseq objects
 │   │   ├── *.h5                                # HDF5 format
 │   │   └── *.RDS                               # R phyloseq object (if create_phyloseq_rds=true)
@@ -1546,6 +1559,7 @@ How the summary reports the results:
 - **Mutation-dependent hits are checked.** For variant-model hits (gyrA, parC, rpoB, ...), K-MARVEL lists every difference from the reference. The summary checks them against the CARD `snps.txt` of the K-MARVEL database. Only rows with `resistance_snp_status = card_snp_present` carry a mutation CARD lists for resistance; the others are detections of the gene, not of resistance.
 - **Genes, not alleles.** Read-level allele calls among close variants are unstable and share their reads (TEM-1 and TEM-256 with 16,032 and 16,029 pairs), so each gene is represented by its best-supported allele, never by the sum.
 - **Candidate hosts are co-occurrence.** With `--card_prevalence`, each ARG call lists the species of the same sample that CARD finds carrying that ARO. Reads are not linked to a host; confirming one needs assembly or long reads.
+- **Several profilers stay apart.** With a `--taxonomic_profiler` list, `taxonomy_*`, `watchlist` and the `samples_qc` columns `n_species`, `shannon`, `classified_fraction` and `taxonomy_db` are the first listed profiler's; each further profiler has `taxonomy_<profiler>_*`, `watchlist_<profiler>`, the same four columns ending in `_<profiler>` and its own report section. No table sums, averages or joins profilers. The read-fate figure and the candidate hosts use the primary profiler.
 - **Sylph confidence.** `taxonomy_long.tsv` adds sylph's ANI, ANI interval and coverage per genome; `species_call_uncertain` marks genomes whose ANI interval reaches below 95%.
 - **RGI genes need a coverage cutoff.** `rgi bwt` lists every gene with at least one mapped read, fragments of related genes included (548 genes in one sample of a 32-sample batch). The summary counts an RGI gene when reads cover at least `--rgi_summary_min_coverage` % (80) of its best-covered reference sequence; the raw RGI tables are unchanged. RGI counts mates separately, so its read pairs are mapped reads / 2.
 - **RGI pathogen of origin.** RGI's k-mer step assigns the gene's reads to species. `rgi_kmer_hosts` lists the top ones and `rgi_host_check` says whether the top host is a watchlist pathogen. WildCARD holds resistance-gene sequences from many species, gut commensals among them, so a tier 1 gene whose reads point to a commensal (poxtA from *Blautia*, vanD-type genes from *Enterocloster*) is flagged as a possible related gene rather than reported as a pathogen's resistance.
@@ -1592,7 +1606,8 @@ table with the profiler's columns added (next point).
 #### Taxonomy tables (`02_taxonomy/tables/`)
 
 - `Reads_report_taxonomy.csv`: `Reads_report.csv` plus the profiler's database,
-  `Unclassified` and `Classified`. **Their scale depends on the profiler**: Kraken2
+  `Unclassified` and `Classified`. With a list of profilers it is the first listed
+  one's, and each further profiler has `Reads_report_taxonomy_<profiler>.csv`. **Their scale depends on the profiler**: Kraken2
   writes percentages (0-100, from its report's unclassified row), sylph and sourmash
   fractions (0-1). Convert before comparing runs with different profilers; the
   summary and the classified-reads figure already do.

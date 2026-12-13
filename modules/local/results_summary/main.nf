@@ -25,6 +25,9 @@ process RESULTS_SUMMARY {
     // makes an edited template rerun the task on -resume (a directory is cached by its own path, size and mtime)
     tuple path(report_assets, stageAs: 'report_assets'), val(report_assets_hash)
     path(stage_reports, stageAs: 'in_reports/*')   // run-level tables of other stages, by file name (see the case below); []
+    // Reads_report.csv of each profiler after the first of --taxonomic_profiler (the first one's is
+    // reads_report); every file has the same name, so each is staged in a numbered folder; []
+    path(other_tax_reports, stageAs: 'in_tax_reports/?/*')
 
     output:
     path("results_summary.html"), emit: html        // a link to report/index.html
@@ -68,6 +71,18 @@ process RESULTS_SUMMARY {
     done
     for f in in_tax/*.tsv; do
         [ -e "\$f" ] && ln -s "\$PWD/\$f" ${run_dir}/02_taxonomy/tables/
+    done
+    # a further profiler's reads report goes where the pipeline publishes it,
+    # Reads_report_taxonomy_<profiler>.csv; its "<Profiler> DB" column names the profiler
+    for f in in_tax_reports/*/*.csv; do
+        [ -e "\$f" ] || continue
+        case "\$(head -n 1 "\$f")" in
+            *"Kraken DB"*)   p=kraken2 ;;
+            *"Sourmash DB"*) p=sourmash ;;
+            *"Sylph DB"*)    p=sylph ;;
+            *) echo "WARNING: RESULTS_SUMMARY found no profiler database column in \$f; skipped" >&2; continue ;;
+        esac
+        ln -s "\$PWD/\$f" ${run_dir}/02_taxonomy/tables/Reads_report_taxonomy_\$p.csv
     done
     for f in in_sylph/*.tsv; do
         [ -e "\$f" ] && ln -s "\$PWD/\$f" ${run_dir}/02_taxonomy/sylph/
@@ -141,7 +156,7 @@ process RESULTS_SUMMARY {
                 dest=${run_dir}/05_arg_prediction/contig_level/deeparg/\$(id_dir "\${name%_contigs_deep_arg.out.mapping.ARG}") ;;
             Arg_cluster_*_cluster.tsv)
                 dest=${run_dir}/05_arg_prediction/bin_level/clustering ;;
-            contig_filtering_summary.txt|coassembly_groups.tsv)
+            contig_filtering_summary.txt|coassembly_groups.tsv|taxonomic_profilers.tsv)
                 dest=${run_dir}/pipeline_info ;;
             *_contig.stats)
                 id=\${name%_contig.stats}

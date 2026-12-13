@@ -2624,6 +2624,264 @@ mg = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open("st_asm_nobd_out/report/ma
 assert "shows the share of each sample's sequenced bases" not in mg
 PYEOF
 
+# ---- several taxonomic profilers (--taxonomic_profiler sylph,kraken2; roadmap Phase 34c, TP1). The first listed
+# is the primary one and keeps every name of a one-profiler run; a further profiler p gets taxonomy_<p>_*,
+# watchlist_<p>, four samples_qc columns ending in _<p> and its own report section. Nothing is combined.
+add_kraken2() {
+    # add_kraken2 <results dir> <label> <samples...>: Kraken2 as a further profiler of a sylph run, its tables
+    # and reads report holding the directory's samples only
+    local dir="$1" label="$2" s
+    shift 2
+    local keep="^\$" rows=""
+    for s in "$@"; do keep="${keep}|^${s}\$"; rows="${rows}|^${s},"; done
+    awk -F '\t' -v OFS='\t' -v keep="${keep}" 'NR == 1 { for (i = 2; i <= NF; i++) if ($i ~ keep) cols[i] = 1 }
+        { line = $1; for (i = 2; i <= NF; i++) if (i in cols) line = line OFS $i; print line }' \
+        "${FIX}/kraken2/kraken2_std8_otu_table.tsv" > "${dir}/02_taxonomy/tables/kraken2_${label}_otu_table.tsv"
+    cp "${FIX}/kraken2/kraken2_std8_tax_table.tsv" "${dir}/02_taxonomy/tables/kraken2_${label}_tax_table.tsv"
+    grep -E "^Id,${rows}" "${FIX}/kraken2/Reads_report_taxonomy_kraken2.csv" \
+        > "${dir}/02_taxonomy/tables/Reads_report_taxonomy_kraken2.csv"
+    printf 'profiler\tdatabase\tprimary\nsylph\tgtdb\ttrue\nkraken2\t%s\tfalse\n' "${label}" \
+        > "${dir}/pipeline_info/taxonomic_profilers.tsv"
+}
+make_results two/results sampleA sampleB
+TWO_ARGS=(--metadata "${FIX}/metadata.tsv" --group-by subject --order-by visit --min-clean-pairs 10000)
+check "one profiler (the run the two-profiler one is compared with)" \
+    documented one_out --results two/results "${TWO_ARGS[@]}"
+add_kraken2 two/results std8 sampleA sampleB
+check "two profilers: the summary runs and every column is documented" \
+    documented two_out --results two/results "${TWO_ARGS[@]}"
+check "two profilers: the primary's tables, figures and sample columns equal the one-profiler run's" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+one, two = "one_out", "two_out"
+names = sorted(f for f in os.listdir(f"{one}/tables") if f != "samples_qc.tsv")
+assert "taxonomy_long.tsv" in names and "watchlist.tsv" in names
+for f in names:
+    assert filecmp.cmp(f"{one}/tables/{f}", f"{two}/tables/{f}", shallow=False), f
+a = pd.read_csv(f"{one}/tables/samples_qc.tsv", sep="\t", dtype=str)
+b = pd.read_csv(f"{two}/tables/samples_qc.tsv", sep="\t", dtype=str)
+extra = [c for c in b.columns if c not in a.columns]
+assert extra == ["taxonomy_db_kraken2", "n_species_kraken2", "shannon_kraken2", "classified_fraction_kraken2"], extra
+pd.testing.assert_frame_equal(a, b[a.columns])
+figs = sorted(f for f in os.listdir(f"{one}/figures") if f.endswith((".csv", ".svg")))
+assert "taxonomy_species_heatmap.csv" in figs and "taxonomy_genus_bars.svg" in figs, figs
+for f in figs:
+    assert filecmp.cmp(f"{one}/figures/{f}", f"{two}/figures/{f}", shallow=False), f
+PYEOF
+check "two profilers: the further profiler's tables and sample columns" py - <<'PYEOF'
+import math, os
+import pandas as pd
+t = "two_out/tables"
+new = sorted(f[:-4] for f in os.listdir(t) if f not in os.listdir("one_out/tables"))
+ranks = ["kingdom", "phylum", "class", "order", "family", "genus", "species"]
+assert new == sorted(["taxonomy_kraken2_long", "taxonomy_kraken2_species_prevalence", "watchlist_kraken2"]
+                     + [f"taxonomy_kraken2_{r}_wide" for r in ranks]), new
+long = pd.read_csv(f"{t}/taxonomy_kraken2_long.tsv", sep="\t", dtype={"taxon_id": str})
+a = long[long["sample"] == "sampleA"].set_index("Species")["relative_abundance"]
+# sampleA: 610 E. coli and 265 B. subtilis Bracken reads
+assert math.isclose(a["Escherichia coli"], 610 / 875 * 100, rel_tol=1e-9), a
+assert math.isclose(a.sum(), 100, rel_tol=1e-9)
+assert "est_read_pairs" not in long.columns and "adjusted_ani" not in long.columns  # sylph's columns
+qc = pd.read_csv(f"{t}/samples_qc.tsv", sep="\t").set_index("sample")
+# sampleB has no sylph genome, so no primary label; Kraken2 found species in both
+assert list(qc["taxonomy_db_kraken2"]) == ["kraken2_std8"] * 2 and qc.at["sampleA", "taxonomy_db"] == "sylph_gtdb"
+assert pd.isna(qc.at["sampleB", "taxonomy_db"])
+assert qc.at["sampleA", "n_species_kraken2"] == 2 and qc.at["sampleB", "n_species_kraken2"] == 2
+# Kraken2's Classified is a percentage in its reads report: a fraction here, as for the primary
+assert qc.at["sampleA", "classified_fraction_kraken2"] == 0.375 and qc.at["sampleB", "classified_fraction_kraken2"] == 0.1
+assert qc.at["sampleA", "classified_fraction"] == 1.0  # sylph's, from the primary reads report
+p = [610 / 875, 265 / 875]
+assert math.isclose(qc.at["sampleA", "shannon_kraken2"], -sum(x * math.log(x) for x in p), rel_tol=1e-9)
+wl = pd.read_csv(f"{t}/watchlist_kraken2.tsv", sep="\t").set_index("taxon")
+assert wl.at["Escherichia coli", "n_samples_detected"] >= 1, wl
+PYEOF
+check "two profilers: a report section, page and figures per profiler, the primary named" py - <<'PYEOF'
+import html, os, re
+def text(p):
+    t = re.sub(r"<script.*?</script>", " ", open(p).read(), flags=re.S)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(t)))
+pages = sorted(os.listdir("two_out/report"))
+assert "taxonomy.html" in pages and "taxonomy_kraken2.html" in pages, pages
+assert "taxonomy_kraken2.html" not in os.listdir("one_out/report")
+prim, other = text("two_out/report/taxonomy.html"), text("two_out/report/taxonomy_kraken2.html")
+assert "Taxonomy (sylph)" in prim and "sylph is the primary profiler of this summary" in prim, prim[:400]
+assert "Taxonomy (kraken2)" in other and "kraken2 is a further profiler of this run; the primary one is sylph" in other
+assert "Community composition from kraken2_std8" in other and "never combined" in other
+assert "taxonomy_kraken2_species_heatmap" in open("two_out/report/taxonomy_kraken2.html").read()
+# both pages in the navigation, in list order; the one-profiler page keeps its plain title
+nav = open("two_out/report/index.html").read()
+assert nav.index("taxonomy.html") < nav.index("taxonomy_kraken2.html")
+assert "Taxonomy (sylph)" not in text("one_out/report/taxonomy.html") and "primary profiler" not in text("one_out/report/taxonomy.html")
+for f in ("taxonomy_kraken2_species_heatmap.svg", "taxonomy_kraken2_genus_bars.csv", "watchlist_kraken2.png"):
+    assert os.path.getsize(f"two_out/figures/{f}") > 0, f
+ov = text("two_out/report/index.html")
+assert "species detected (any sample; sylph)" in ov and "species detected (any sample; kraken2)" in ov
+# figures are numbered once across both sections
+nums = re.findall(r"Figure (\d+)\. ", prim + other)
+assert len(nums) == len(set(nums)) >= 6, nums
+dic = text("two_out/report/dictionary.html")
+assert "taxonomy_kraken2_long" in dic and "classified_fraction_kraken2" in dic
+assert "taxonomy_kraken2" not in text("one_out/report/dictionary.html")
+guide = open("two_out/LLM_GUIDE.md").read()
+assert "taxonomic_profilers: [sylph, kraken2]" in guide and "primary_taxonomic_profiler: sylph" in guide
+assert "Never sum, average or join abundances across profilers" in guide
+assert "taxonomic_profilers:" not in open("one_out/LLM_GUIDE.md").read()
+readme = open("two_out/README.md").read()
+assert "Taxonomy (sylph; primary profiler" in readme and "Taxonomy (kraken2; tables taxonomy_kraken2_*)" in readme
+PYEOF
+poppler pdftotext -layout two_out/results_summary.pdf two_out/results_summary.txt
+check "two profilers: both taxonomy sections in the PDF" py - <<'PYEOF'
+import re
+pdf = re.sub(r"\s+", " ", open("two_out/results_summary.txt").read())
+assert "Taxonomy (sylph)" in pdf and "Taxonomy (kraken2)" in pdf
+assert "kraken2 is a further profiler of this run; the primary one is sylph" in pdf, pdf[pdf.find("Taxonomy (kraken2)"):][:500]
+assert len(re.findall(r"log scale \(Figure \d+, Figure \d+\); the bars show", pdf)) == 2
+PYEOF
+check "two profilers: metadata-joined tables of the further profiler stay inside RESERVED_COLUMNS" py - "${REPO_DIR}/bin" "${FIX}/metadata.tsv" <<'PYEOF'
+import sys
+import pandas as pd
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from results_summary import RESERVED_COLUMNS
+cols = list(pd.read_csv(sys.argv[2], sep="\t", nrows=0).columns)[1:]
+meta_cols = {f"meta_{c}" if c in RESERVED_COLUMNS else c for c in cols}
+for f in ("samples_qc", "taxonomy_kraken2_long"):
+    header = list(pd.read_csv(f"two_out/tables/{f}.tsv", sep="\t", nrows=0).columns)
+    assert meta_cols <= set(header), (f, header)
+    bad = [c for c in header if c not in meta_cols and c != "sample" and c not in RESERVED_COLUMNS]
+    assert not bad, (f, bad)
+PYEOF
+# the primary is the one taxonomic_profilers.tsv names, not the first in file-name order: kraken2 first
+cp -r two/results two_k2first
+printf 'profiler\tdatabase\tprimary\nkraken2\tstd8\ttrue\nsylph\tgtdb\tfalse\n' > two_k2first/pipeline_info/taxonomic_profilers.tsv
+mv two_k2first/02_taxonomy/tables/Reads_report_taxonomy_kraken2.csv two_k2first/02_taxonomy/tables/Reads_report_taxonomy.csv
+cp "${FIX}/Reads_report.csv" two_k2first/02_taxonomy/tables/Reads_report_taxonomy_sylph.csv
+check "kraken2,sylph: the summary runs with Kraken2 as the primary profiler" \
+    documented k2first_out --results two_k2first "${TWO_ARGS[@]}"
+check "kraken2,sylph: taxonomy_* is Kraken2's and taxonomy_sylph_* sylph's, with the same numbers as the other order" py - <<'PYEOF'
+import os
+import pandas as pd
+a, b = "two_out/tables", "k2first_out/tables"
+def same(x, y, drop=("batch", "subject", "visit")):
+    x, y = pd.read_csv(x, sep="\t", dtype=str), pd.read_csv(y, sep="\t", dtype=str)
+    cols = [c for c in x.columns if c not in drop]
+    pd.testing.assert_frame_equal(x[cols], y[cols])
+for kind in ("long", "species_wide", "genus_wide", "species_prevalence"):
+    same(f"{a}/taxonomy_kraken2_{kind}.tsv", f"{b}/taxonomy_{kind}.tsv")
+    same(f"{a}/taxonomy_{kind}.tsv", f"{b}/taxonomy_sylph_{kind}.tsv")
+same(f"{a}/watchlist.tsv", f"{b}/watchlist_sylph.tsv")
+qa = pd.read_csv(f"{a}/samples_qc.tsv", sep="\t").set_index("sample")
+qb = pd.read_csv(f"{b}/samples_qc.tsv", sep="\t").set_index("sample")
+for col in ("taxonomy_db", "n_species", "shannon", "classified_fraction"):
+    pd.testing.assert_series_equal(qa[col], qb[f"{col}_sylph"], check_names=False)
+    pd.testing.assert_series_equal(qa[f"{col}_kraken2"], qb[col], check_names=False)
+assert "taxonomy_sylph.html" in os.listdir("k2first_out/report")
+# sylph's caveat is kept when sylph is a further profiler
+assert "The sylph classified fraction is skewed upward" in open("k2first_out/report/methods.html").read()
+PYEOF
+# without taxonomic_profilers.tsv two profilers' tables are the tables of different runs (an earlier run with
+# another profiler into the same --output): the summary stops, as before the option took a list
+cp -r two/results two_notsv
+rm two_notsv/pipeline_info/taxonomic_profilers.tsv
+check "several profilers' tables without taxonomic_profilers.tsv stop the summary, with the reason" py - "${SUMMARY}" <<'PYEOF'
+import subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_notsv", "--outdir", "bad_notsv", "--no-excel",
+                    "--no-pdf"], capture_output=True, text=True)
+assert r.returncode != 0 and "tables of different runs" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+# ... and tables of a profiler the file does not list are not read (sylph,kraken2 after a sourmash run)
+cp -r two/results two_stale
+for t in otu_table tax_table; do
+    cp "two_stale/02_taxonomy/tables/kraken2_std8_${t}.tsv" "two_stale/02_taxonomy/tables/sourmash_old_${t}.tsv"
+done
+check "tables of a profiler taxonomic_profilers.tsv does not list are left out, with a warning" py - "${SUMMARY}" <<'PYEOF'
+import os, subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_stale", "--outdir", "stale_out", "--no-excel",
+                    "--no-pdf", "--min-clean-pairs", "10000"], capture_output=True, text=True)
+assert r.returncode == 0, r.stdout + r.stderr
+assert "sourmash_old_otu_table.tsv not read" in r.stdout + r.stderr, r.stdout + r.stderr
+assert not [f for f in os.listdir("stale_out/tables") if "sourmash" in f]
+tax = lambda d: sorted(f for f in os.listdir(d) if f.startswith(("taxonomy_", "watchlist")))  # noqa: E731
+assert tax("stale_out/tables") == tax("two_out/tables")
+PYEOF
+# the primary's tables are missing (its TAXONOMY_PHYLOSEQ task failed): no other profiler takes its place, which
+# would pair its tables with the primary's classified fraction
+cp -r two/results two_noprimary
+rm two_noprimary/02_taxonomy/tables/sylph_gtdb_*.tsv
+check "a primary profiler without tables stops the summary" py - "${SUMMARY}" <<'PYEOF'
+import subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_noprimary", "--outdir", "bad_noprimary",
+                    "--no-excel", "--no-pdf"], capture_output=True, text=True)
+assert r.returncode != 0 and "names sylph as the primary profiler" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+# one profiler's tables next to another profiler's reads report (no taxonomic_profilers.tsv)
+rm two_noprimary/pipeline_info/taxonomic_profilers.tsv
+check "one profiler's tables with another profiler's reads report stop the summary" py - "${SUMMARY}" <<'PYEOF'
+import subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "two_noprimary", "--outdir", "bad_mixed",
+                    "--no-excel", "--no-pdf"], capture_output=True, text=True)
+assert r.returncode != 0 and "they are from different runs" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+# two tables of one profiler in a directory cannot be told apart
+cp -r two/results two_dup
+cp two_dup/02_taxonomy/tables/kraken2_std8_otu_table.tsv two_dup/02_taxonomy/tables/kraken2_other_otu_table.tsv
+cp two_dup/02_taxonomy/tables/kraken2_std8_tax_table.tsv two_dup/02_taxonomy/tables/kraken2_other_tax_table.tsv
+check "two databases of one profiler in a results directory stop the summary" \
+    fails py "${SUMMARY}" --results two_dup --outdir bad_dup --no-excel --no-pdf
+# merging: a further profiler in one batch only covers that batch's samples
+make_results mergeA/results sampleA
+add_kraken2 mergeA/results std8 sampleA
+check "merge: a further profiler that ran in one results directory only" \
+    documented merge1_out --results mergeA/results batchB/results --min-clean-pairs 10000
+check "merge: its columns are blank for the other directory's samples, and the primary is as in the plain merge" py - <<'PYEOF'
+import pandas as pd
+qc = pd.read_csv("merge1_out/tables/samples_qc.tsv", sep="\t").set_index("sample")
+assert qc.at["sampleA", "taxonomy_db_kraken2"] == "kraken2_std8" and qc.at["sampleA", "classified_fraction_kraken2"] == 0.375
+for col in ("taxonomy_db_kraken2", "n_species_kraken2", "shannon_kraken2", "classified_fraction_kraken2"):
+    assert pd.isna(qc.at["sampleB", col]), col
+long = pd.read_csv("merge1_out/tables/taxonomy_kraken2_long.tsv", sep="\t")
+assert set(long["sample"]) == {"sampleA"}
+m = pd.read_csv("merged/tables/taxonomy_long.tsv", sep="\t", dtype=str)
+n = pd.read_csv("merge1_out/tables/taxonomy_long.tsv", sep="\t", dtype=str)
+cols = [c for c in m.columns if c != "batch"]
+pd.testing.assert_frame_equal(m[cols], n[cols])
+PYEOF
+# merging: a further profiler run against two databases is left out, with an Attention item (owner 2026-12-10)
+make_results mergeC/results sampleB
+# sampleB has no sylph genome in the fixture: give its directory sylph tables under its own name
+for t in otu_table tax_table read_counts; do
+    sed '1s/sampleA/sampleB/' "${FIX}/sylph_gtdb_${t}.tsv" > "mergeC/results/02_taxonomy/tables/sylph_gtdb_${t}.tsv"
+done
+add_kraken2 mergeC/results other_db sampleB
+check "merge: a further profiler with different databases is left out and the merge finishes" \
+    documented merge2_out --results mergeA/results mergeC/results --min-clean-pairs 10000
+check "merge: the left-out profiler has no table, column or page; Attention and the log say why" py - <<'PYEOF'
+import html, os, re
+import pandas as pd
+assert not [f for f in os.listdir("merge2_out/tables") if "kraken2" in f]
+assert not [c for c in pd.read_csv("merge2_out/tables/samples_qc.tsv", sep="\t", nrows=0).columns if "kraken2" in c]
+assert "taxonomy_kraken2.html" not in os.listdir("merge2_out/report")
+assert os.path.exists("merge2_out/tables/taxonomy_long.tsv")
+log = open("merge2_out.log").read()
+assert "kraken2 was run against different databases" in log and "kraken2_other_db, kraken2_std8" in log, log
+ov = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open("merge2_out/report/index.html").read())))
+assert "Taxonomic profilers left out" in ov and "kraken2 taxonomy left out" in ov, ov[:600]
+# one profiler left: the taxonomy page is the plain one
+assert "Taxonomy (sylph)" not in open("merge2_out/report/taxonomy.html").read()
+PYEOF
+# merging: directories whose primary profiler differs cannot be merged
+make_results mergeD/results sampleB
+add_kraken2 mergeD/results std8 sampleB
+rm mergeD/results/pipeline_info/taxonomic_profilers.tsv
+mv mergeD/results/02_taxonomy/tables/Reads_report_taxonomy_kraken2.csv mergeD/results/02_taxonomy/tables/Reads_report_taxonomy.csv
+check "merge: a different primary profiler stops the merge, with the message" py - "${SUMMARY}" <<'PYEOF'
+import subprocess, sys
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "mergeA/results", "mergeD/results", "--outdir",
+                    "bad_primary", "--no-excel", "--no-pdf"], capture_output=True, text=True)
+assert r.returncode != 0
+assert "different taxonomy profilers/databases" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+
 echo
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

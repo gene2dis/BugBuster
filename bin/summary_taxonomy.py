@@ -4,20 +4,71 @@ import numpy as np
 import pandas as pd
 
 from id_columns import read_table
-from summary_common import ACCESSION, NA_LOW_DEPTH, die, norm_taxon
+from summary_common import ACCESSION, NA_LOW_DEPTH, die, norm_taxon, warn
+
+
+# profilers of --taxonomic_profiler: a table label is <profiler>_<database>
+PROFILERS = ("kraken2", "sourmash", "sylph")
+# the profiler's database column in TAXONOMY_REPORT's reads report
+DB_COLUMNS = {"kraken2": "Kraken DB", "sourmash": "Sourmash DB", "sylph": "Sylph DB"}
+PROFILERS_FILE = "taxonomic_profilers.tsv"
+
+
+def profiler_of(label):
+    """kraken2_k2_standard -> kraken2; a label of no known profiler is its own profiler."""
+    return next((p for p in PROFILERS if label.startswith(p + "_")), label)
 
 
 def load_taxonomy(root):
+    """(primary, others): the first listed profiler's tables, and {profiler: tables} of the further ones.
+
+    pipeline_info/taxonomic_profilers.tsv (written by a run with two or more profilers) names the primary and
+    gives the order; tables of a profiler it does not list were left by an earlier run and are not read. Without
+    the file the directory is a one-profiler run's: its one *_otu_table.tsv is the primary, and several stop the
+    summary, as before --taxonomic_profiler took a list (nothing says which run each belongs to)."""
     tables = root / "02_taxonomy" / "tables"
     otus = sorted(tables.glob("*_otu_table.tsv"))
     if not otus:
-        return None
-    if len(otus) > 1:
-        die(f"{tables} holds more than one *_otu_table.tsv: {[p.name for p in otus]}")
-    label = otus[0].name[: -len("_otu_table.tsv")]
+        return None, {}
+    listed = listed_profilers(root)
+    by_profiler = {}
+    for path in otus:
+        by_profiler.setdefault(profiler_of(path.name[: -len("_otu_table.tsv")]), []).append(path)
+    if listed:
+        stale = sorted(p.name for prof, paths in by_profiler.items() if prof not in dict(listed) for p in paths)
+        if stale:
+            warn(f"{tables}: {', '.join(stale)} not read: pipeline_info/{PROFILERS_FILE} does not list that "
+                 "profiler (tables left by an earlier run)")
+        by_profiler = {prof: paths for prof, paths in by_profiler.items() if prof in dict(listed)}
+    elif len(otus) > 1:
+        die(f"{tables} holds more than one *_otu_table.tsv ({[p.name for p in otus]}) and no "
+            f"pipeline_info/{PROFILERS_FILE}: a run with several profilers writes that file, so these are the "
+            "tables of different runs. Keep one run's tables, or give each run its own results directory")
+    entries = {}
+    for prof, paths in by_profiler.items():
+        if len(paths) > 1:
+            die(f"{tables} holds more than one *_otu_table.tsv of {prof}: {[p.name for p in paths]}")
+        entries[prof] = load_profiler_tables(root, paths[0])
+    if not listed:
+        only = next(iter(entries))
+        named = reads_report_profiler(root)
+        if named is not None and named != only:
+            die(f"{tables} holds the tables of {only}, but the reads report is {named}'s: they are from "
+                "different runs")
+        return entries[only], {}
+    primary = next((p for p, is_primary in listed if is_primary), None)
+    if primary not in entries:
+        die(f"pipeline_info/{PROFILERS_FILE} of {root} names {primary} as the primary profiler, but "
+            f"{tables} holds no {primary} tables (its TAXONOMY_PHYLOSEQ task failed, or the run did not finish)")
+    return entries[primary], {p: entries[p] for p, _ in listed if p in entries and p != primary}
+
+
+def load_profiler_tables(root, otu_path):
+    tables = otu_path.parent
+    label = otu_path.name[: -len("_otu_table.tsv")]
     # taxon ids as text from the start: astype(str) afterwards cannot undo a
     # genome name read as a number (001 -> 1) or a missing value
-    otu = read_table(otus[0], index=True, sep="\t")
+    otu = read_table(otu_path, index=True, sep="\t")
     tax_path = tables / f"{label}_tax_table.tsv"
     if not tax_path.exists():
         die(f"{tax_path} is missing")
@@ -26,7 +77,57 @@ def load_taxonomy(root):
     counts_path = tables / f"{label}_read_counts.tsv"
     counts = read_table(counts_path, index=True, sep="\t") if counts_path.exists() else None
     sylph = load_sylph_details(root, label)
-    return {"label": label, "otu": otu, "tax": tax, "counts": counts, "sylph": sylph}
+    return {"label": label, "profiler": profiler_of(label), "otu": otu, "tax": tax, "counts": counts,
+            "sylph": sylph}
+
+
+def listed_profilers(root):
+    """[(profiler, is primary)] in the order of --taxonomic_profiler, from pipeline_info/taxonomic_profilers.tsv
+    (written with two or more profilers); [] without the file."""
+    path = root / "pipeline_info" / PROFILERS_FILE
+    if not path.exists():
+        return []
+    df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+    if not {"profiler", "primary"} <= set(df.columns):
+        die(f"{path} needs columns profiler, primary")
+    return [(p, flag.strip().lower() == "true") for p, flag in zip(df["profiler"], df["primary"])]
+
+
+def reads_report_profiler(root):
+    """The profiler whose database column is in the primary reads report, or None."""
+    for path in (root / "02_taxonomy" / "tables" / "Reads_report_taxonomy.csv",
+                 root / "01_quality_control" / "summary" / "Reads_report.csv"):
+        if path.exists():
+            header = set(pd.read_csv(path, nrows=0).columns)
+            named = [p for p in PROFILERS if DB_COLUMNS.get(p) in header]
+            return named[0] if len(named) == 1 else None
+    return None
+
+
+def classified_fraction(df):
+    """Classified fraction of a TAXONOMY_REPORT reads report, or None without the column. TAXONOMY_REPORT writes
+    kraken2's as a percentage (0-100) and sylph's / sourmash's as a fraction; the profiler's DB column tells them
+    apart (a value test would misread a batch where every sample is <= 1% classified)."""
+    if "Classified" not in df.columns:
+        return None
+    classified = pd.to_numeric(df["Classified"], errors="coerce")
+    if "Kraken DB" in df.columns:
+        classified = classified / 100
+    return classified
+
+
+def load_profiler_classified(root, profiler):
+    """sample -> classified fraction of a further profiler, from 02_taxonomy/tables/
+    Reads_report_taxonomy_<profiler>.csv; None without the file or its Classified column."""
+    path = root / "02_taxonomy" / "tables" / f"Reads_report_taxonomy_{profiler}.csv"
+    if not path.exists():
+        return None
+    header = pd.read_csv(path, nrows=0).columns
+    df = read_table(path, ["Id"] + [c for c in header if c.endswith(" DB")])
+    classified = classified_fraction(df)
+    if "Id" not in df.columns or classified is None:
+        return None
+    return pd.Series(classified.values, index=df["Id"].values)
 
 
 def load_sylph_details(root, label):
@@ -70,12 +171,37 @@ def load_watchlist(path):
 
 
 def build_taxonomy(batches, samples, order):
+    """The primary profiler's merged taxonomy. Results directories whose primary profiler or database differ
+    cannot be merged."""
     tax_batches = [b["taxonomy"] for b in batches if b["taxonomy"] is not None]
     if not tax_batches:
         return None
     labels = {t["label"] for t in tax_batches}
     if len(labels) > 1:
         die(f"results directories use different taxonomy profilers/databases: {sorted(labels)}")
+    return merge_taxonomy(tax_batches, order)
+
+
+def build_other_taxonomies(batches, order):
+    """({profiler: merged taxonomy} of the further profilers, in the order first listed; [(profiler, labels)] of
+    those left out). A further profiler whose database differs between results directories is left out of the
+    merged summary (owner decision 2026-12-10): its tables are not comparable, and the merge still finishes."""
+    by_profiler = {}
+    for b in batches:
+        for profiler, entry in b.get("taxonomy_others", {}).items():
+            by_profiler.setdefault(profiler, []).append(entry)
+    built, dropped = {}, []
+    for profiler, entries in by_profiler.items():
+        labels = sorted({t["label"] for t in entries})
+        if len(labels) > 1:
+            dropped.append((profiler, labels))
+            continue
+        built[profiler] = merge_taxonomy(entries, order)
+    return built, dropped
+
+
+def merge_taxonomy(tax_batches, order):
+    labels = {t["label"] for t in tax_batches}
     otu = pd.concat([t["otu"] for t in tax_batches], axis=1).fillna(0)
     tax = pd.concat([t["tax"] for t in tax_batches])
     tax = tax[~tax.index.duplicated()].reindex(otu.index).fillna("")
@@ -109,8 +235,9 @@ def build_taxonomy(batches, samples, order):
         agg = agg.loc[agg.mean(axis=1).sort_values(ascending=False, kind="stable").index]
         agg.index.name = rank
         wide[rank] = agg
-    return {"label": labels.pop(), "rel": rel, "tax": tax, "long": long, "wide": wide, "ranks": ranks,
-            "sylph": sylph is not None}
+    label = labels.pop()
+    return {"label": label, "profiler": profiler_of(label), "rel": rel, "tax": tax, "long": long, "wide": wide,
+            "ranks": ranks, "sylph": sylph is not None}
 
 
 def species_rank(tx):

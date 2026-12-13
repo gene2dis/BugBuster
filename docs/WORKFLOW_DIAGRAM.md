@@ -30,7 +30,7 @@ flowchart TD
     QC["QC<br/>fastp + bwa-mem3 host/phiX removal"] --> Clean{{clean reads}}
 
     %% Read-level branches
-    Clean -->|"taxonomic_profiler != 'none'<br/>(default sylph)"| TAXONOMY["TAXONOMY<br/>sylph | kraken2 + Bracken | sourmash"]
+    Clean -->|"taxonomic_profiler != 'none'<br/>(default sylph; one or a list)"| TAXONOMY["TAXONOMY<br/>sylph | kraken2 + Bracken | sourmash"]
     Clean -->|"args_oap_prediction<br/>(or deprecated read_arg_prediction)"| ARGS_OAP["ARGS_OAP → ARGS_OAP_REPORT<br/>SARG, stage one + two"]
     Clean -->|rgi_prediction| RgiSteps["RGI_BWT → RGI_KMER → RGI_REPORT<br/>CARD + pathogen of origin"]
     Clean -->|kmarvel_prediction| KMARVEL["KMARVEL → KMARVEL_REPORT<br/>CARD ARG assembly from reads"]
@@ -117,7 +117,7 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `INPUT_CHECK`, `PREPARE_DATABASES`, `QC`, `SOFTWARE_VERSIONS` | always | — |
 | `QC`: fastp + decontamination | `quality_control` (default `true`); otherwise `COUNT_READS` only | — |
 | `NONPAREIL` (in `QC`, on the clean reads) | `nonpareil` (default `true`) | — |
-| `TAXONOMY` | `taxonomic_profiler != 'none'` (default `sylph`) | `custom_sylph_db` and `custom_sylph_taxonomy` given together |
+| `TAXONOMY` | `taxonomic_profiler != 'none'` (default `sylph`; one profiler or a comma-separated list, each listed one runs) | `custom_sylph_db` and `custom_sylph_taxonomy` given together; no name listed twice |
 | `ARGS_OAP`, `ARGS_OAP_REPORT` | `args_oap_prediction` or `read_arg_prediction` (deprecated alias, with a warning) | — |
 | `ARGNORM_SARG` | ARGs-OAP runs (samples whose stage two wrote `blastout.filtered.txt`) | — |
 | `RGI_BWT`, `RGI_REPORT` | `rgi_prediction` | — |
@@ -246,15 +246,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Clean(["clean reads"]) --> Prof{taxonomic_profiler}
+    Clean(["clean reads"]) --> Prof{"taxonomic_profiler<br/>(every listed profiler runs)"}
     Prof -->|"sylph (default)"| SYLPH_PROFILE["SYLPH_PROFILE<br/>sylph profile -u, R1/R2"]
     SYLPH_PROFILE --> SYLPH_TAXPROF["SYLPH_TAXPROF<br/>sylph-tax lineages"]
     Prof -->|kraken2| KRAKEN2["KRAKEN2<br/>nf-core, --memory-mapping"]
     KRAKEN2 --> BRACKEN
     Prof -->|sourmash| SOURMASH["SOURMASH<br/>gather + tax"]
 
-    SYLPH_PROFILE & KRAKEN2 & SOURMASH --> TAXONOMY_REPORT["TAXONOMY_REPORT<br/>Reads_report_taxonomy.csv<br/>(classified fraction)"]
-    SYLPH_TAXPROF & BRACKEN & SOURMASH --> TAXONOMY_PHYLOSEQ["TAXONOMY_PHYLOSEQ<br/>OTU / tax tables, figures"]
+    SYLPH_PROFILE & KRAKEN2 & SOURMASH --> TAXONOMY_REPORT["TAXONOMY_REPORT, one task per profiler<br/>Reads_report_taxonomy.csv<br/>(classified fraction)"]
+    SYLPH_TAXPROF & BRACKEN & SOURMASH --> TAXONOMY_PHYLOSEQ["TAXONOMY_PHYLOSEQ, one task per profiler<br/>OTU / tax tables, figures"]
     SYLPH_PROFILE -->|read pairs per genome| TAXONOMY_PHYLOSEQ
     TAXONOMY_PHYLOSEQ -->|create_phyloseq_rds| PHYLOSEQ_CONVERTER["PHYLOSEQ_CONVERTER<br/>R phyloseq object"]
 

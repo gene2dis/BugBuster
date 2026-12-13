@@ -86,7 +86,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from id_columns import read_table  # noqa: E402
 from summary_common import (CPGE_GE_SOURCE, CPGE_LABEL, IS_NEAR_KB, NA_NOT_RUN, die, first_value,  # noqa: E402
                             natural_key, norm_taxon, parse_versions, sample_status, sort_natural, strip_gtdb, warn)
-from summary_taxonomy import (build_taxonomy, load_taxonomy, load_watchlist, mark_low_depth,  # noqa: E402
+from summary_taxonomy import (PROFILERS, build_other_taxonomies, build_taxonomy, classified_fraction,  # noqa: E402
+                              load_profiler_classified, load_taxonomy, load_watchlist, mark_low_depth,
                               prevalence_table, species_rank, watchlist_table)
 from summary_args import (METHOD_LABELS, annotate_args, annotate_rgi, arg_tables,  # noqa: E402
                           card_families, compare_methods, load_kmarvel, load_prevalence, load_rgi, load_rules,
@@ -114,7 +115,7 @@ from summary_figures import (FigureWriter, fig_args, fig_arg_contig_hosts, fig_c
                              fig_mag_quality, fig_method_by_category, fig_method_upset, fig_nonpareil, fig_qc,
                              fig_sarg, fig_taxonomy, fig_watchlist, short_count)
 from summary_html import write_excel, write_tables  # noqa: E402
-from summary_docs import undocumented_columns, write_docs  # noqa: E402
+from summary_docs import set_further_profilers, undocumented_columns, write_docs  # noqa: E402
 import summary_report  # noqa: E402
 from summary_pdf import write_pdf  # noqa: E402
 from summary_site import write_site  # noqa: E402
@@ -173,13 +174,8 @@ def load_reads_report(root):
         "qc_pass_pairs": df[qc] // 2,
         "clean_pairs": df[clean] // 2,
     })
-    if "Classified" in df.columns:
-        classified = pd.to_numeric(df["Classified"], errors="coerce")
-        # TAXONOMY_REPORT writes kraken2's as a percentage (0-100) and sylph's /
-        # sourmash's as a fraction; the profiler's DB column tells them apart
-        # (a value test would misread a batch where every sample is <= 1% classified)
-        if "Kraken DB" in df.columns:
-            classified = classified / 100
+    classified = classified_fraction(df)
+    if classified is not None:
         out["classified_fraction"] = classified
     return out
 
@@ -243,6 +239,9 @@ RESERVED_COLUMNS = {
     "n_genes_args_oap", "detected_args_oap", "args_oap_read_hits", "aro_name", "cut_off", "read_hits",
     "drug_classes", "in_comparison",
 }
+# the sample columns of a further profiler (--taxonomic_profiler as a list; roadmap Phase 34c)
+RESERVED_COLUMNS |= {f"{col}_{profiler}" for profiler in PROFILERS
+                     for col in ("taxonomy_db", "n_species", "shannon", "classified_fraction")}
 
 
 def load_metadata(path):
@@ -351,7 +350,7 @@ def outside_comparison(calls_by, comparison):
 
 
 def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_samples=(), min_coverage=None,
-                    empty_asm=()):
+                    empty_asm=(), dropped_profilers=()):
     """Short findings for the report header: [(kind, text, anchor)].
 
     Tier 1 genes come from the method comparison when several ARG methods ran (so a gene only one method found
@@ -427,6 +426,11 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
                       + (f" of at least {minlen} bp" if minlen is not None else "")
                       + ": it has no binning, contig taxonomy, contig ARG or contig functional results; its samples "
                         "keep their read-level results", "assembly"))
+    for d in dropped_profilers:
+        flags.append(("profiler_left_out",
+                      f"{d['profiler']} taxonomy left out: the merged results directories ran it against different "
+                      f"databases ({', '.join(d['labels'])}), so its tables are not comparable. It is not the "
+                      "primary profiler; the other taxonomy tables are unaffected", "taxonomy"))
     return flags
 
 
@@ -478,16 +482,27 @@ def method_notes(ctx):
                      "Reported apart from any contig-level functional profile.")
     t = ctx["tables"]
     if "taxonomy_long" in t:
-        db = first_value(t["samples_qc"][0], "taxonomy_db")
         what = {"kraken2": "Kraken2 read classification re-estimated at species level by Bracken (relative abundance "
                            "= Bracken species reads; reads Bracken leaves above species are outside it, and the "
                            "classified fraction is Kraken2's, before Bracken)",
                 "sourmash": "sourmash gather against genome sketches (relative abundance = abundance-weighted share "
                             "of the k-mers of the matched genomes)",
                 "sylph": "sylph against genome sketches (relative abundance = sylph's taxonomic abundance)"}
-        prof = next((k for k in what if db.startswith(k)), "")
-        if prof:
-            notes.append(f"Taxonomy: {what[prof]}. Classified fractions are not comparable between profilers.")
+        several = ctx["summary"].get("taxonomy_profilers")
+        if several:
+            # --taxonomic_profiler as a list: one line per profiler, the primary (first listed) named
+            for entry in several:
+                if entry["profiler"] in what:
+                    role = ("primary profiler: samples_qc's taxonomy columns, the taxonomy_* tables"
+                            if entry["primary"] else f"tables taxonomy_{entry['profiler']}_*")
+                    notes.append(f"Taxonomy ({entry['profiler']}; {role}): {what[entry['profiler']]}.")
+            notes.append("Each profiler has its own tables and report section; their abundances and classified "
+                         "fractions are not comparable and are never combined.")
+        else:
+            db = first_value(t["samples_qc"][0], "taxonomy_db")
+            prof = next((k for k in what if db.startswith(k)), "")
+            if prof:
+                notes.append(f"Taxonomy: {what[prof]}. Classified fractions are not comparable between profilers.")
     if "assembly_stats" in t:
         groups = ctx.get("n_coassembly_groups", 0)
         notes.append("Assembly: MEGAHIT, BBMap statistics of all contigs; only contigs of at least "
@@ -634,7 +649,9 @@ def main(argv=None):
         reads = load_reads_report(root)
         fastp = load_fastp_lengths(root)
         nonpareil = load_nonpareil(root)
-        taxonomy = load_taxonomy(root)
+        # the first listed profiler's tables, and those of the further ones (--taxonomic_profiler as a list)
+        taxonomy, taxonomy_others = load_taxonomy(root)
+        tax_classified = {p: load_profiler_classified(root, p) for p in taxonomy_others}
         kmarvel, kran = load_kmarvel(root)
         rgi, rgi_kmer, rgi_ran, rgi_kmer_ran = load_rgi(root)
         sarg, sarg_cells, sarg_ran = load_args_oap(root)
@@ -659,8 +676,8 @@ def main(argv=None):
         names = set()
         if reads is not None:
             names |= set(reads["sample"])
-        if taxonomy is not None:
-            names |= set(taxonomy["otu"].columns)
+        for t in ([taxonomy] if taxonomy is not None else []) + list(taxonomy_others.values()):
+            names |= set(t["otu"].columns)
         names |= kran | rgi_ran | sarg_ran | (func["ran"] if func else set()) | set(mc["sample"])
         names |= cfunc["ran"] if cfunc else set()
         names |= set(nonpareil["values"]["sample"]) if nonpareil else set()
@@ -693,7 +710,7 @@ def main(argv=None):
                                 ("bbnorm", "BBNORM" in processes
                                  or any((root / "03_assembly").glob("**/*_read_reduction.tsv")))) if v}
         batches.append({"label": label, "root": root, "reads": reads, "fastp": fastp, "nonpareil": nonpareil,
-                        "taxonomy": taxonomy,
+                        "taxonomy": taxonomy, "taxonomy_others": taxonomy_others, "tax_classified": tax_classified,
                         "kmarvel": kmarvel, "kmarvel_ran": kran, "rgi": rgi, "rgi_kmer": rgi_kmer, "rgi_ran": rgi_ran,
                         "rgi_kmer_ran": rgi_kmer_ran, "sarg": sarg, "sarg_cells": sarg_cells,
                         "sarg_ran": sarg_ran, "an_sarg": an_sarg, "an_sran": an_sran, "an_deep": an_deep,
@@ -778,10 +795,14 @@ def main(argv=None):
 
     watch = load_watchlist(args.watchlist) if args.watchlist and Path(args.watchlist).exists() else None
 
-    # ---- taxonomy
-    tx = build_taxonomy(batches, samples, order)
-    species_by_sample = {}
-    if tx is not None:
+    # ---- taxonomy: the primary profiler under the taxonomy_* names, then every further profiler of
+    # --taxonomic_profiler under taxonomy_<profiler>_* (roadmap Phase 34c); nothing is combined across profilers
+    def add_taxonomy(tx, other=None):
+        """One profiler's sample columns, tables and figures; other: a further profiler's name. Returns
+        ({sample: species}, number of species)."""
+        sfx = f"_{other}" if other else ""
+        name = f"taxonomy_{other}_" if other else "taxonomy_"
+        by_sample = {}
         sp = species_rank(tx)
         spw = tx["wide"][sp].reindex(columns=order).fillna(0)
         # taxa without a species name are pooled into one 'unassigned species' row: not a species, so it is
@@ -791,36 +812,60 @@ def main(argv=None):
         p = spw / 100 if named.all() else spw / spw.sum(axis=0).replace(0, np.nan)  # columns sum to 100
         with np.errstate(divide="ignore", invalid="ignore"):
             shannon = -(p * np.log(p.where(p > 0))).sum(axis=0) + 0.0  # + 0.0: no "-0.0" for one species
-        samples["taxonomy_db"] = tx["label"]
-        samples["n_species"] = (spw > 0).sum(axis=0).reindex(order)
-        samples["shannon"] = shannon.reindex(order)
+        samples[f"taxonomy_db{sfx}"] = tx["label"]
+        samples[f"n_species{sfx}"] = (spw > 0).sum(axis=0).reindex(order)
+        samples[f"shannon{sfx}"] = shannon.reindex(order)
         no_tax = [s for s in order if s not in tx["rel"].columns]
         # a merged results directory without a profile: no profiler label either
-        samples.loc[no_tax, ["taxonomy_db", "n_species", "shannon"]] = np.nan
+        samples.loc[no_tax, [f"taxonomy_db{sfx}", f"n_species{sfx}", f"shannon{sfx}"]] = np.nan
         long = with_meta(tx["long"], samples, meta_cols, order, ["relative_abundance"], ascending=[False],
                          lead=["taxon_id"] + tx["ranks"])
-        tables["taxonomy_long"] = (long, False)
+        tables[f"{name}long"] = (long, False)
         tcols_all = list(tx["rel"].columns)
         for rank, wide in tx["wide"].items():
-            tables[f"taxonomy_{rank.lower()}_wide"] = (mark_low_depth(wide[wide.sum(axis=1) > 0], low, tcols_all),
-                                                       True)
+            tables[f"{name}{rank.lower()}_wide"] = (mark_low_depth(wide[wide.sum(axis=1) > 0], low, tcols_all),
+                                                    True)
         # the pooled 'unassigned species' row is not a species: left out here as from n_species (R5-13)
-        tables["taxonomy_species_prevalence"] = (
+        tables[f"{name}species_prevalence"] = (
             prevalence_table(tx["wide"][sp][~tx["wide"][sp].index.astype(str).str.startswith("unassigned ")],
                              samples, args.group_by, low).rename_axis(sp), True)
         for s, sub in long.groupby("sample"):
             agg = sub.groupby(sp)["relative_abundance"].sum()
-            species_by_sample[s] = {norm_taxon(n): (strip_gtdb(n), ab) for n, ab in agg.items() if n}
-        summary["n_species"] = int((spw > 0).any(axis=1).sum())
+            by_sample[s] = {norm_taxon(n): (strip_gtdb(n), ab) for n, ab in agg.items() if n}
         wl_wide = wl_long = None
         if watch is not None:
             wl_wide, wl_long = watchlist_table(tx, watch)
-            tables["watchlist"] = (mark_low_depth(wl_wide, low, tcols_all), False)
+            tables[f"watchlist{sfx}"] = (mark_low_depth(wl_wide, low, tcols_all), False)
         tcols = [s for s in fig_cols if s in tx["rel"].columns]
         tgroups = [g for s, g in zip(fig_cols, fig_groups) if s in tx["rel"].columns]
-        fig_taxonomy(figs, tx, tcols, tgroups, low, args.taxa_per_sample, tx["label"])
+        fig_taxonomy(figs, tx, tcols, tgroups, low, args.taxa_per_sample, tx["label"], other)
         fig_watchlist(figs, wl_wide, wl_long, tcols, tgroups, low, Path(args.watchlist).name,
-                      ani_interval="species_call_uncertain" in tx["long"].columns)
+                      ani_interval="species_call_uncertain" in tx["long"].columns, profiler=other)
+        return by_sample, int((spw > 0).any(axis=1).sum())
+
+    tx = build_taxonomy(batches, samples, order)
+    species_by_sample = {}
+    if tx is not None:
+        species_by_sample, summary["n_species"] = add_taxonomy(tx)
+    other_tx, dropped_tx = build_other_taxonomies(batches, order)
+    if tx is None and (other_tx or dropped_tx):
+        die("a results directory has a further profiler's tables but no primary profiler's")
+    if other_tx:
+        summary["taxonomy_profilers"] = [{"profiler": tx["profiler"], "label": tx["label"], "primary": True,
+                                          "n_species": summary["n_species"]}]
+    for profiler, otx in other_tx.items():
+        _, n_species = add_taxonomy(otx, profiler)
+        cls = [b["tax_classified"][profiler] for b in batches if b["tax_classified"].get(profiler) is not None]
+        if cls:
+            samples[f"classified_fraction_{profiler}"] = pd.concat(cls).reindex(order)
+        summary["taxonomy_profilers"].append({"profiler": profiler, "label": otx["label"], "primary": False,
+                                              "n_species": n_species})
+    set_further_profilers([(p, otx["label"]) for p, otx in other_tx.items()])
+    for profiler, labels in dropped_tx:
+        warn(f"{profiler} was run against different databases in the results directories ({', '.join(labels)}): "
+             f"it is not the primary profiler, so its tables and report section are left out of this summary")
+    if dropped_tx:
+        summary["taxonomy_dropped"] = [{"profiler": p, "labels": labels} for p, labels in dropped_tx]
 
     # ---- argNorm's CARD mapping of the ARGs-OAP and DeepARG hits (roadmap Phase 27b): the CARD gene family,
     # gene key and tier of the K-MARVEL database's CARD metadata; ARGs-OAP joins the method comparison
@@ -1205,7 +1250,8 @@ def main(argv=None):
         summary["tier1_other_methods"] = " / ".join(METHOD_LABELS.get(m, m) for m in sorted(set(others_t1["method"])))
     summary["attention"] = attention_flags(tier1_view, comparison, summary["low_depth_samples"], calls_by,
                                            summary.get("low_coverage_samples", ()), args.min_nonpareil_coverage,
-                                           summary.get("empty_assemblies", ()))
+                                           summary.get("empty_assemblies", ()),
+                                           summary.get("taxonomy_dropped", ()))
 
     qc_lead = ["batch"] + meta_cols
     qc = samples[qc_lead + [c for c in samples.columns if c not in qc_lead]]

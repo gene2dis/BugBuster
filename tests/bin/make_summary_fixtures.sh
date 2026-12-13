@@ -80,6 +80,27 @@ for t in otu_table tax_table read_counts; do
     cp "${WORK}/sylph_gtdb_${t}.tsv" "${OUT}/sylph_gtdb_${t}.tsv"
 done
 
+# A second profiler for the two-profiler checks (--taxonomic_profiler sylph,kraken2; roadmap Phase 34c):
+# Kraken2 + Bracken tables of the same two samples from the committed Bracken reports of sample1 / sample2, and
+# the reads report TAXONOMY_REPORT writes for a further profiler (Kraken2's Classified is a percentage)
+mkdir -p "${WORK}/k2"
+cp "${TAX}/sample1.kraken2.report_bracken.txt" "${WORK}/k2/sampleA.kraken2.report_bracken.txt"
+cp "${TAX}/sample2.kraken2.report_bracken.txt" "${WORK}/k2/sampleB.kraken2.report_bracken.txt"
+python3 "${REPO_DIR}/bin/taxonomy_phyloseq.py" \
+    --profiler kraken2 --db-name std8 --output-dir "${WORK}/k2/out" --format tables \
+    --plot-levels Species --top-n 5 \
+    --input-files "${WORK}/k2/sampleA.kraken2.report_bracken.txt" "${WORK}/k2/sampleB.kraken2.report_bracken.txt" > /dev/null
+mkdir -p "${OUT}/kraken2"
+for t in otu_table tax_table; do
+    cp "${WORK}/k2/out/kraken2_std8_${t}.tsv" "${OUT}/kraken2/kraken2_std8_${t}.tsv"
+done
+cat > "${OUT}/kraken2/Reads_report_taxonomy_kraken2.csv" <<'EOF'
+Id,Raw reads,Fastp,Clean reads (contaminants removed),Kraken DB,Unclassified,Classified
+sampleA,130000,124000,120000,std8,62.5,37.5
+sampleB,5000,4400,4000,std8,90.0,10.0
+EOF
+printf 'profiler\tdatabase\tprimary\nsylph\tgtdb\ttrue\nkraken2\tstd8\tfalse\n' > "${OUT}/kraken2/taxonomic_profilers.tsv"
+
 cat > "${OUT}/Reads_report.csv" <<'EOF'
 Id,Raw reads,Fastp,Clean reads (contaminants removed),Sylph DB,Unclassified,Classified
 sampleA,130000,124000,120000,gtdb,0.0,1.0

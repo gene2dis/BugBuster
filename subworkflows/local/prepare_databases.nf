@@ -34,7 +34,7 @@ include { RGI_LOAD                } from '../../modules/local/rgi_load/main'
 include { RGI_LOAD_WILDCARD       } from '../../modules/local/rgi_load_wildcard/main'
 include { BOWTIE2_BUILD_COMBINED  } from '../../modules/local/bowtie2_build_combined/main'
 include { BWAMEM3_BUILD_COMBINED  } from '../../modules/local/bwamem3_build_combined/main'
-include { flagOn; sourmashCustomFiles; argNormCardNeeded; hostRefDb; phixRefDb } from './utils_params'
+include { flagOn; taxonomicProfilers; sourmashCustomFiles; argNormCardNeeded; hostRefDb; phixRefDb } from './utils_params'
 
 // The versions file a database process stores with its database (re-emitted
 // when the store is reused), or, for a store built before the processes wrote
@@ -75,7 +75,7 @@ workflow PREPARE_DATABASES {
     //
     // Kraken2 database
     //
-    if ( params.taxonomic_profiler == "kraken2" ) {
+    if ( 'kraken2' in taxonomicProfilers(params.taxonomic_profiler) ) {
         if ( params.custom_kraken_db ) {
             ch_kraken_db = channel.fromPath(params.custom_kraken_db, checkIfExists: true)
         } else {
@@ -94,7 +94,7 @@ workflow PREPARE_DATABASES {
     //
     // Sourmash database
     //
-    if ( params.taxonomic_profiler == "sourmash" ) {
+    if ( 'sourmash' in taxonomicProfilers(params.taxonomic_profiler) ) {
         if ( params.custom_sourmash_db ) {
             // Custom database: expect list with [kmer_db, lineages_file]
             ch_sourmash_files = channel.fromList(sourmashCustomFiles())
@@ -132,7 +132,7 @@ workflow PREPARE_DATABASES {
     // both local (main.nf requires the two custom paths together) or both
     // downloaded from the --sylph_db registry entry
     //
-    if ( params.taxonomic_profiler == "sylph" ) {
+    if ( 'sylph' in taxonomicProfilers(params.taxonomic_profiler) ) {
         if ( params.custom_sylph_db ) {
             ch_sylph_db       = channel.fromPath(params.custom_sylph_db, checkIfExists: true)
             ch_sylph_taxonomy = channel.fromPath(params.custom_sylph_taxonomy, checkIfExists: true)

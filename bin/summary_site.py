@@ -52,7 +52,7 @@ def write_site(outdir, model, assets):
                       undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True, keep_trailing_newline=True)
     nav = [(s["page"], s["title"]) for s in model["sections"]]
     for sec in model["sections"]:
-        html = env.get_template(f"{sec['id']}.html").render(run=model["run"], s=sec, nav=nav, specs=specs,
+        html = env.get_template(f"{sec.get('template', sec['id'])}.html").render(run=model["run"], s=sec, nav=nav, specs=specs,
                                                             bundle=bundle, sections=model["sections"])
         (site / sec["page"]).write_text(html)
     (outdir / "results_summary.html").write_text(REDIRECT.format(title=htmlmod.escape(model["run"]["title"])))
