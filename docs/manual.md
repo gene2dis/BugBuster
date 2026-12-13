@@ -396,7 +396,7 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
   profiler and its database must be the same in all of them; a further profiler run
   against different databases is left out of the merged summary, with a note.
 - **Needs:** the profiler's database: sylph `gtdb_r232` 19 GB, Kraken2 `standard-8`
-  7.5 GB (`gtdb_220` 497 GB), sourmash 17 GB, mOTUs `4.1` 5.6 GB to download and
+  7.5 GB (`gtdb_220` 497 GB), sourmash 17 GB, mOTUs `v4.1` 5.6 GB to download and
   9.1 GB on disk (table in section 8).
 - **Costs:** Kraken2 needs about 1.1 × its database's `hash.k2d` + 2 GB of RAM, which
   rules out `gtdb_220` on most nodes
@@ -1645,7 +1645,9 @@ table with the profiler's columns added (next point).
     of three 2 M-pair samples (about 1,800 inserts each) and 0.29 to 0.45 % of four
     larger ones when measured. `motus_<db>_read_counts.tsv` holds its counts per mOTU
     in the unit of `--motus_count_mode` (default `INSERT_SCALED`); they are not read
-    pairs.
+    pairs. mOTUs computes its relative abundance and unassigned share from that unit,
+    so another mode gives somewhat different abundances and `Classified` values: keep
+    one mode within a study.
   - **Classified.** Its table has a row for inserts it could not assign to a mOTU.
     `Classified` is 1 minus that row's share: the share of marker-gene inserts
     assigned, not of reads, and not comparable with another profiler's. `Marker
@@ -2286,7 +2288,7 @@ databases/                            # Database storage (configurable via --dat
 ├── kraken/standard-8/                # Kraken2 database (--kraken2_db), k2_ref_db/
 ├── sourmash/gtdb_220_k31/            # sourmash taxonomy (taxonomy.sqldb)
 ├── sylph/gtdb_r232/                  # Sylph database (sylph_db/*.syl2db) + sylph-tax metadata (sylph_db/*.tsv.gz)
-├── motus/4.1/                        # mOTUs marker gene database (motus_db/db_mOTU/, ~9.1 GB)
+├── motus/v4.1/                       # mOTUs marker gene database (motus_db/db_mOTU/, ~9.1 GB)
 ├── metabuli/refseq_standard/         # Metabuli database for contig taxonomy (metabuli_db/, ~110 GB, with its taxdump)
 ├── genomad/v1.9/                     # geNomad database 1.9 (genomad_db/, ~2.2 GB)
 ├── checkv/v1.5/                      # CheckV database 1.5 (checkv_db/, ~6.4 GB with its DIAMOND index)

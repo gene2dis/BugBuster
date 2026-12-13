@@ -288,7 +288,7 @@ Complete reference for all BugBuster pipeline parameters.
 - **Options**: `4.1`
 - **Description**: mOTUs marker gene database, used when `--taxonomic_profiler` lists `motus`: `db_mOTU.tar.gz` of Zenodo record 20322482 (size and md5 checked), extracted into `<databases_dir>/motus/<key>/motus_db/db_mOTU/`. 124,295 mOTUs with GTDB R226 lineages; CC BY 4.0
 - **Size**: 5.6 GB download, 9.1 GB stored
-- **Example**: `--motus_db 4.1`
+- **Example**: `--motus_db v4.1`
 
 ### `--kmarvel_db`
 - **Type**: String
@@ -666,7 +666,7 @@ FastP's filters below; the switches are `--quality_control` and `--nonpareil` (s
 - **Type**: String
 - **Default**: `INSERT_SCALED` (mOTUs' default)
 - **Options**: `INSERT_RAW`, `INSERT_NORM`, `INSERT_SCALED`, `BASE_RAW`, `BASE_NORM`
-- **Description**: `motus profile -y`: the unit of mOTUs' counts (`02_taxonomy/motus/<sample>*.motus`, `motus_<db>_read_counts.tsv`, the summary's `motus_count`): inserts or bases on the marker genes, raw, normalised by gene length, or scaled back to whole numbers. It changes the unit, not which mOTUs are detected. The marker-insert count of the sample (`Marker inserts`, `motus_marker_inserts`) is always `INSERT_RAW`
+- **Description**: `motus profile -y`: the unit of mOTUs' counts (`02_taxonomy/motus/<sample>*.motus`, `motus_<db>_read_counts.tsv`, the summary's `motus_count`): inserts or bases on the marker genes, raw, normalised by gene length, or scaled back to whole numbers. The same mOTUs are detected in every mode, but mOTUs computes its relative abundance and its unassigned share from the chosen unit: the OTU table, the summary's `relative_abundance` and `Classified` change with it (on 10,000 public read pairs: up to 3 percentage points per mOTU, unassigned 3.5 % with `INSERT_SCALED` against 1.9 % with `INSERT_RAW`). Use one mode for all the batches of a study; the summary does not check it when merging batches. The marker-insert count of the sample (`Marker inserts`, `motus_marker_inserts`) is always `INSERT_RAW`
 - **Example**: `--motus_count_mode INSERT_RAW`
 
 ### mOTUs outputs

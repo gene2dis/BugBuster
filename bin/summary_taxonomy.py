@@ -14,8 +14,9 @@ DB_COLUMNS = {"kraken2": "Kraken DB", "sourmash": "Sourmash DB", "sylph": "Sylph
 # TAXONOMY_REPORT's column of a mOTUs reads report: the marker-gene inserts the profile rests on (not a read
 # count step)
 MOTUS_INSERTS_COLUMN = "Marker inserts"
-# GTDB release of the taxonomy of each mOTUs database version (GTDB_VERSION in its taxonomy tables)
-MOTUS_GTDB = {"4.1": "R226"}
+# GTDB release of the taxonomy of each mOTUs database label (GTDB_VERSION in its taxonomy tables).
+# The registry key, and the bare version for a custom database whose directory carries it
+MOTUS_GTDB = {"v4.1": "R226", "4.1": "R226"}
 PROFILERS_FILE = "taxonomic_profilers.tsv"
 
 
@@ -135,11 +136,11 @@ def load_profiler_classified(root, profiler):
     return pd.Series(classified.values, index=df["Id"].values)
 
 
-def load_marker_inserts(root, primary):
-    """sample -> marker-gene inserts of a mOTUs profile, from TAXONOMY_REPORT's reads report (the primary
-    profiler's Reads_report_taxonomy.csv, or Reads_report_taxonomy_motus.csv); None without the column."""
-    name = "Reads_report_taxonomy.csv" if primary else "Reads_report_taxonomy_motus.csv"
-    path = root / "02_taxonomy" / "tables" / name
+def load_marker_inserts(root):
+    """sample -> marker-gene inserts of mOTUs as a further profiler, from its reads report
+    (Reads_report_taxonomy_motus.csv); None without the column. As the primary profiler the column comes
+    with load_reads_report()."""
+    path = root / "02_taxonomy" / "tables" / "Reads_report_taxonomy_motus.csv"
     if not path.exists():
         return None
     header = pd.read_csv(path, nrows=0).columns

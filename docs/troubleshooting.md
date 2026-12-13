@@ -1097,7 +1097,7 @@ does not cover the community. Check the per-sample `.tsv` profiles in
 the samples (`--sylph_db`, or `--custom_sylph_db` together with its
 `--custom_sylph_taxonomy`), or rerun with `--taxonomic_profiler none`.
 
-### mOTUs: launch stops on `--custom_motus_db`, few species and a large unassigned share, or "No mOTU in any sample"
+### mOTUs: launch stops on `--custom_motus_db`, few species and a large unassigned share, "No mOTU in any sample", or "Read headers do not match"
 
 **Symptom (a):** the launch stops with *--custom_motus_db ... holds no db_mOTU/
 directory* or *db_mOTU/ has no db_mOTU.downloaded file*. `motus profile` takes
@@ -1122,6 +1122,16 @@ sample had a mOTU with enough marker genes (a sample with no read on a marker
 gene gets header-only tables). Check the reads (host-removed reads of a sample
 with almost no microbial DNA), or rerun without `motus` in
 `--taxonomic_profiler`.
+
+**Symptom (d):** `MOTUS_PROFILE` fails with *Read headers do not match between
+paired files*. mOTUs pairs the two mates by read name and accepts names that
+differ only by a `/1` and `/2` ending or by the Illumina comment (`1:N:0`,
+`2:N:0`). Reads whose mates are named `<read>.1` and `<read>.2` (some SRA
+exports) fail this check, with or without quality control, since fastp and the
+decontamination keep the read names. The other profilers do not read the names.
+Rename the reads so that both mates carry the same name, or run without `motus`.
+The pipeline does not pass mOTUs' `--skip-pair-check`: with such names mOTUs
+then counts each mate as an insert of its own and the profile changes.
 
 ### Contig taxonomy: "no nodes.dmp and names.dmp in the Metabuli database", removed BLAST parameters, or `undef` superkingdoms
 

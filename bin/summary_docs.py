@@ -847,8 +847,10 @@ def further_profiler_columns():
                                                  "n_species and shannon are for the primary profiler. Not "
                                                  "comparable with another profiler's values"),
                 (f"classified_fraction_{p}", f"{p}: " + MOTUS_CLASSIFIED if p == "motus" else
-                 f"{p}: fraction of reads it classified, as classified_fraction is "
-                 "for the primary profiler. Not comparable between profilers")]
+                 f"{p}: fraction of reads it classified"
+                 # with mOTUs as the primary profiler classified_fraction is not a share of reads
+                 + ("" if MOTUS["primary"] else ", as classified_fraction is for the primary profiler")
+                 + ". Not comparable between profilers")]
     return out
 
 
@@ -865,8 +867,10 @@ def table_doc(name, group_by=None):
         primary = f"taxonomy_{m.group(3)}" if m.group(3) else "watchlist"
         if re.fullmatch(r"taxonomy_\w+_wide", primary):
             primary = "taxonomy_<rank>_wide"
-        if profiler == "motus" and m.group(3) == "long" and not MOTUS["primary"]:
-            base = _with_motus_count(base)
+        if m.group(3) == "long":
+            # the long table's doc follows this table's own profiler, not the primary's (motus,sylph:
+            # taxonomy_long has motus_count, taxonomy_sylph_long has not)
+            base = _with_motus_count(TABLE_DOCS["taxonomy_long"]) if profiler == "motus" else TABLE_DOCS["taxonomy_long"]
         return dict(base, title=f"{base['title']} ({profiler})",
                     description=f"Profiler {profiler}, a further profiler of --taxonomic_profiler: the same table "
                                 f"as {primary}, which is the primary profiler's. Profilers are never combined. "

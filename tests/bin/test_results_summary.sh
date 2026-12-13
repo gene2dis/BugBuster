@@ -3000,6 +3000,30 @@ assert "mOTUs (the primary profiler): share of the marker-gene inserts" in dic a
 pdf = re.sub(r"\s+", " ", open("mo1_out/results_summary.txt").read())
 assert "marker-gene inserts" in pdf and "GTDB R226" in pdf
 PYEOF
+
+# motus,sylph: mOTUs first. The further profiler's tables are documented as its own (sylph's long table has
+# no motus_count and is not described as a mOTUs table)
+mkdir -p ms && cp -r mo/results ms/results
+mv ms/results/02_taxonomy/tables/Reads_report_taxonomy_motus.csv ms/results/02_taxonomy/tables/Reads_report_taxonomy.csv
+printf 'profiler\tdatabase\tprimary\nmotus\t4.1\ttrue\nsylph\tgtdb\tfalse\n' > ms/results/pipeline_info/taxonomic_profilers.tsv
+check "motus,sylph: the summary runs and every column is documented" \
+    documented ms_out --results ms/results "${TWO_ARGS[@]}"
+check "motus,sylph: taxonomy_* is mOTUs', taxonomy_sylph_* is sylph's and documented as sylph's" py - <<'PYEOF'
+import pandas as pd
+t = "ms_out/tables"
+long, other = pd.read_csv(f"{t}/taxonomy_long.tsv", sep="\t"), pd.read_csv(f"{t}/taxonomy_sylph_long.tsv", sep="\t")
+assert "motus_count" in long.columns and "est_read_pairs" not in long.columns, list(long.columns)
+assert "est_read_pairs" in other.columns and "motus_count" not in other.columns, list(other.columns)
+assert long["taxon_id"].str.startswith("mOTUv4.0_").all()
+qc = pd.read_csv(f"{t}/samples_qc.tsv", sep="\t")
+assert list(qc["taxonomy_db"]) == ["motus_4.1"] * 2
+assert list(qc["motus_marker_inserts"]) == [50690, 10427]
+rows = {l.split("|")[1].strip(): l for l in open("ms_out/README.md") if l.startswith("| `tables/")}
+sy, mo = rows["`tables/taxonomy_sylph_long.tsv`"], rows["`tables/taxonomy_long.tsv`"]
+assert "one row per mOTU" not in sy and "one row per mOTU" in mo, sy
+guide = open("ms_out/LLM_GUIDE.md").read() + open("ms_out/README.md").read()
+assert "motus_count" in guide
+PYEOF
 # a merge of two mOTUs batches keeps the insert counts of both
 make_results moA/results sampleA
 make_results moB/results sampleB

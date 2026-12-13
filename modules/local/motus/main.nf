@@ -32,6 +32,11 @@ process MOTUS_PROFILE {
         # -db is the parent of db_mOTU/, read only: mOTUs writes nothing into it
         # or into its own install directory. A failing run must not stop the
         # script before its log is read (set -e)
+        # mOTUs' own pair check stays on (no --skip-pair-check): it pairs mates
+        # by read name, so with names that differ by more than /1 and /2 or the
+        # Illumina comment (the ".1" / ".2" suffixes of some SRA exports) it
+        # would count each mate as an insert of its own (1,644 inserts against
+        # 998 for the fixture reads) instead of stopping
         status=0
         motus profile \\
             -f ${reads[0]} \\
@@ -53,6 +58,9 @@ process MOTUS_PROFILE {
                 printf 'MGC\\tINSERT_RAW\\tINSERT_NORM\\tINSERT_SCALED\\tBASE_RAW\\tBASE_NORM\\n' >> ${out}.mgc
             else
                 cat ${out}.log >&2
+                if grep -q 'Read headers do not match' ${out}.log; then
+                    echo "ERROR: mOTUs pairs the mates by read name, and the names of ${reads[0]} and ${reads[1]} differ by more than a /1 and /2 ending or the Illumina comment (for example <read>.1 and <read>.2). Give both mates of a pair the same name, or leave motus out of --taxonomic_profiler" >&2
+                fi
                 exit "\${status}"
             fi
         fi

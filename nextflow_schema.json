@@ -257,9 +257,9 @@
                 },
                 "motus_db": {
                     "type": "string",
-                    "default": "4.1",
+                    "default": "v4.1",
                     "enum": [
-                        "4.1"
+                        "v4.1"
                     ],
                     "description": "mOTUs marker gene database version (GTDB R226 taxonomy; 5.55 GB download, 9.1 GB unpacked).",
                     "help_text": "Used when 'motus' is in --taxonomic_profiler. The database is downloaded once into --databases_dir; --custom_motus_db uses a local copy instead.",
@@ -684,7 +684,7 @@
                         "BASE_NORM"
                     ],
                     "description": "mOTUs: unit of the counts table (motus profile -y; mOTUs' default INSERT_SCALED).",
-                    "help_text": "It changes the units of the counts, not which mOTUs are detected. INSERT_SCALED and INSERT_RAW give whole numbers; the other modes give fractional values.",
+                    "help_text": "The same mOTUs are detected in every mode, but mOTUs computes its relative abundance and unassigned share from the chosen unit, so the abundance tables and the Classified value change with it (by up to 3 percentage points per mOTU when measured). Use one mode for all the batches of a study.",
                     "fa_icon": "fas fa-ruler"
                 }
             }

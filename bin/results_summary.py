@@ -660,7 +660,7 @@ def main(argv=None):
         taxonomy, taxonomy_others = load_taxonomy(root)
         tax_classified = {p: load_profiler_classified(root, p) for p in taxonomy_others}
         # mOTUs as a further profiler: its marker-gene inserts (as the primary, load_reads_report has them)
-        tax_inserts = load_marker_inserts(root, primary=False) if "motus" in taxonomy_others else None
+        tax_inserts = load_marker_inserts(root) if "motus" in taxonomy_others else None
         kmarvel, kran = load_kmarvel(root)
         rgi, rgi_kmer, rgi_ran, rgi_kmer_ran = load_rgi(root)
         sarg, sarg_cells, sarg_ran = load_args_oap(root)

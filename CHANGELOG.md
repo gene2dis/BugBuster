@@ -37,10 +37,12 @@ bold label names the full entry below (search for it).
   roadmap Phase 34d). `MOTUS_PROFILE` runs mOTUs 4.1.0 (`motus profile`, 8 CPUs, 20 GB) on R1 and R2 of the
   clean reads and publishes each sample's counts, relative abundance, marker gene cluster table and log under
   `02_taxonomy/motus/`; the alignment is not kept. The database is the mOTUs marker gene database 4.1
-  (`--motus_db 4.1`: 5.6 GB download, size and md5 checked, 9.1 GB stored under `<databases_dir>/motus/4.1/`) or
+  (`--motus_db v4.1`: 5.6 GB download, size and md5 checked, 9.1 GB stored under `<databases_dir>/motus/v4.1/`) or
   a local copy (`--custom_motus_db`, the directory that holds `db_mOTU/`; the launch stops when `db_mOTU/` or its
   `db_mOTU.downloaded` file is missing). `--motus_min_marker_genes` (`-g`, 3) and `--motus_count_mode` (`-y`,
-  `INSERT_SCALED`) are mOTUs' defaults. What differs from the other profilers:
+  `INSERT_SCALED`) are mOTUs' defaults; the count mode also changes mOTUs' relative abundances, so keep one
+  mode within a study. Mates must carry the same read name (mOTUs' own check; a task with `<read>.1` /
+  `<read>.2` names fails with what to do). What differs from the other profilers:
   - mOTUs counts read pairs on marker genes only, a small share of a sample (0.08 to 0.45 % of the reads when
     measured). Its `Classified` is the share of those marker-gene inserts assigned to a mOTU, not a share of
     reads, and is not comparable with another profiler's. Its plot in `02_taxonomy/figures/` is
@@ -51,7 +53,7 @@ bold label names the full entry below (search for it).
   - Abundance in the OTU table and the summary is the share among the assigned mOTUs. Rows are mOTU ids: two
     mOTUs can carry one species name. `motus_<db>_read_counts.tsv` and the summary's `motus_count` column
     (in place of `est_read_pairs`) hold mOTUs' own counts.
-  - The taxonomy is the GTDB release of the mOTUs database (R226 for `4.1`), which can differ from the release
+  - The taxonomy is the GTDB release of the mOTUs database (R226 for `v4.1`), which can differ from the release
     of another profiler's database in the same run.
   - With mOTUs as the primary (first listed) profiler, the read-fate figure has no "classified" panel.
   - A sample with no read on a marker gene gets header-only tables (mOTUs itself stops with an error there).

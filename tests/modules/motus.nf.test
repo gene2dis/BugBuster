@@ -196,6 +196,31 @@ nextflow_process {
         }
     }
 
+    test("mates named <read>.1 and <read>.2 fail the task with what to do") {
+        // mOTUs pairs mates by name; skipping its check would count every mate
+        // as an insert of its own
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'monames' ],
+                    [
+                        file("${TestData.gunzipped(outputDir, projectDir + '/tests/data/motus/motus_test_R1.fastq.gz', '.1')}", checkIfExists: true),
+                        file("${TestData.gunzipped(outputDir, projectDir + '/tests/data/motus/motus_test_R2.fastq.gz', '.2')}", checkIfExists: true)
+                    ]
+                ]
+                input[1] = file("${projectDir}/tests/data/motus/toy_db", checkIfExists: true)
+                input[2] = 'toy'
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).any { line -> line.contains("mOTUs pairs the mates by read name") }
+        }
+    }
+
     test("stub writes header-only tables") {
         options "-stub"
 

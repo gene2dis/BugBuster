@@ -23,12 +23,17 @@ class TestData {
     // An uncompressed copy of a .gz fixture under outputDir, for a test of
     // plain FASTQ input when only the compressed file is committed. Returns
     // its path; call it inside the process block's string ("\${TestData...}"
-    // is evaluated by nf-test, not by the generated workflow)
-    static String gunzipped(outputDir, String gzPath) {
+    // is evaluated by nf-test, not by the generated workflow). nameSuffix is
+    // appended to every read name (".1" / ".2": mates named as some SRA
+    // exports name them)
+    static String gunzipped(outputDir, String gzPath, String nameSuffix = '') {
         def src = new File(gzPath)
         def out = new File("${outputDir}/plain", src.name.replaceAll(/\.gz$/, ''))
         out.parentFile.mkdirs()
-        new java.util.zip.GZIPInputStream(new FileInputStream(src)).withCloseable { gz -> out.bytes = gz.bytes }
+        def lines = new java.util.zip.GZIPInputStream(new FileInputStream(src)).withCloseable { gz -> gz.readLines() }
+        out.text = lines.withIndex().collect { line, i ->
+            (nameSuffix && i % 4 == 0) ? line.replaceFirst(/^(\S+)/, '$1' + nameSuffix) : line
+        }.join('\n') + '\n'
         return out.absolutePath
     }
 

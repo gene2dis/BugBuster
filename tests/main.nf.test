@@ -2792,6 +2792,9 @@ nextflow_pipeline {
                 quality_control       = true
                 assembly_mode         = "none"
                 taxonomic_profiler    = "motus"
+                // the registry key given explicitly: a key that reads as a
+                // number ("4.1") would fail the schema's string check
+                motus_db              = "v4.1"
                 custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
                 custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
                 max_cpus   = 2
@@ -2805,13 +2808,13 @@ nextflow_pipeline {
             assert names.count { n -> n.contains("FORMAT_MOTUS_DB") } == 1
             assert names.count { n -> n.contains("MOTUS_PROFILE (") } == 2
             assert names.count { n -> n.contains("SYLPH") } == 0
-            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (motus-4.1)") }
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (motus-v4.1)") }
 
             // stored by registry key, with the marker file motus profile needs
-            assert path("${outputDir}/../databases/stub/motus/4.1/motus_db/db_mOTU/db_mOTU.downloaded").exists()
+            assert path("${outputDir}/../databases/stub/motus/v4.1/motus_db/db_mOTU/db_mOTU.downloaded").exists()
             def tax = "${outputDir}/02_taxonomy"
-            assert path("${tax}/motus/test_sample1_motus_4.1.motus").exists()
-            assert path("${tax}/tables/motus_4.1_otu_table.tsv").exists()
+            assert path("${tax}/motus/test_sample1_motus_v4.1.motus").exists()
+            assert path("${tax}/tables/motus_v4.1_otu_table.tsv").exists()
             assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
             assert !path("${tax}/tables/Reads_report_taxonomy_motus.csv").exists()
             assert !path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").exists()
