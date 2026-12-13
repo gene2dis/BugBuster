@@ -441,7 +441,11 @@ allowed = {("arg_long", "card_plasmid_associated"), ("arg_long", "candidate_host
            # IntegronFinder's ARG count (tested on a copy of this fixture with integron columns below)
            ("arg_contig_mobile", "arg_genes_in_integron"),
            # ISEScan's ARG count (tested on a copy of this fixture with IS columns below)
-           ("arg_contig_mobile", "arg_genes_near_is")}
+           ("arg_contig_mobile", "arg_genes_near_is"),
+           # sequencing_depth: Nonpareil's columns and ARGs-OAP's (tested on the Nonpareil and argNorm fixtures below)
+           ("sequencing_depth", "nonpareil_coverage"), ("sequencing_depth", "nonpareil_diversity"),
+           ("sequencing_depth", "nonpareil_depth_95pct"), ("sequencing_depth", "arg_richness_args_oap"),
+           ("sequencing_depth", "arg_saturation_args_oap"), ("sequencing_depth", "arg_detection_reads_args_oap")}
 assert unused <= allowed, sorted(unused - allowed)
 PYEOF
 
@@ -999,7 +1003,7 @@ cp -r run1 run1_np
 add_nonpareil run1_np/results sampleA sampleB
 check "Nonpareil: every column documented" \
     documented run1_np_out --results run1_np/results --batch-labels run1 --min-clean-pairs 10000
-check "Nonpareil: three samples_qc columns added, every other table identical" py - <<'PYEOF'
+check "Nonpareil: three columns added to samples_qc and sequencing_depth, every other table identical" py - <<'PYEOF'
 import filecmp, os
 import pandas as pd
 old = pd.read_csv("docs_plain_out/tables/samples_qc.tsv", sep="\t")
@@ -1016,7 +1020,11 @@ assert abs(q.at["sampleB", "nonpareil_coverage"] - 0.04188659059) < 1e-9
 assert pd.isna(q.at["sampleB", "nonpareil_diversity"]) and pd.isna(q.at["sampleB", "nonpareil_depth_95pct"])
 differ = [t for t in sorted(os.listdir("docs_plain_out/tables"))
           if not filecmp.cmp(f"docs_plain_out/tables/{t}", f"run1_np_out/tables/{t}", shallow=False)]
-assert differ == ["samples_qc.tsv"], differ
+assert differ == ["samples_qc.tsv", "sequencing_depth.tsv"], differ
+sd_old = pd.read_csv("docs_plain_out/tables/sequencing_depth.tsv", sep="\t")
+sd_new = pd.read_csv("run1_np_out/tables/sequencing_depth.tsv", sep="\t")
+assert [c for c in sd_new.columns if c not in sd_old.columns] == np_cols, sd_new.columns
+assert sd_new[np_cols].equals(new[np_cols]) and sd_new[list(sd_old.columns)].equals(sd_old)
 md = open("run1_np_out/README.md").read()
 plain = open("docs_plain_out/README.md").read()
 assert "Nonpareil coverage (samples_qc" in md and "Nonpareil coverage (samples_qc" not in plain
@@ -1057,7 +1065,9 @@ assert sorted(q["sample"]) == sorted(["NA"] + [f"s{i}" for i in range(2, 10)]), 
 assert q["nonpareil_coverage"].notna().all()
 src = pd.read_csv("np9_out/figures/nonpareil_curves.csv", keep_default_na=False, na_values=[""])
 assert set(src["sample"]) == set(q["sample"]), set(src["sample"])
-html = open("np9_out/report/index.html").read()
+# the curves are in the Sequencing depth section (roadmap Phase 34e), which Nonpareil alone brings
+assert "nonpareil_curves.svg" not in open("np9_out/report/index.html").read()
+html = open("np9_out/report/depth.html").read()
 try:
     import altair  # noqa: F401
     assert 'id="vis-nonpareil_curves"' in html and '"field":"group"' in html.replace(" ", "")
@@ -1075,7 +1085,9 @@ kinds = src.groupby("sample")["kind"].apply(set).to_dict()
 assert kinds == {"sampleA": {"observed", "model", "sequenced"}, "sampleB": {"observed", "sequenced"}}, kinds
 seq = src[src["kind"] == "sequenced"].set_index("sample")
 assert seq.at["sampleA", "read_pairs"] == 1876407 and abs(seq.at["sampleA", "coverage"] - 0.183501243) < 1e-9
-html = open("run1_np_out/report/index.html").read()
+index = open("run1_np_out/report/index.html").read()
+assert "nonpareil_curves.svg" not in index and 'href="depth.html' in index
+html = open("run1_np_out/report/depth.html").read()
 assert "nonpareil_curves.svg" in html and "below 0.6 (sampleA, sampleB)" in html
 try:
     import altair  # noqa: F401
@@ -1588,7 +1600,9 @@ import filecmp, os
 base, new = set(os.listdir("an_base_out/tables")), set(os.listdir("an_out/tables"))
 assert new - base == {"arg_sarg_card.tsv", "arg_deeparg_card.tsv"}, new - base
 changed = sorted(f for f in base if not filecmp.cmp(f"an_base_out/tables/{f}", f"an_out/tables/{f}", shallow=False))
-assert changed == ["arg_method_comparison.tsv", "arg_method_overlap.tsv", "samples_qc.tsv"], changed
+# ARGs-OAP's depth values come from the same per-hit table (roadmap Phase 34e)
+assert changed == ["arg_method_comparison.tsv", "arg_method_overlap.tsv", "arg_rarefaction.tsv", "diversity.tsv",
+                   "samples_qc.tsv", "sequencing_depth.tsv"], changed
 PYEOF
 check "argNorm: ARGs-OAP in the comparison by strong hits >= the minimum, CARD tiers, NA codes" py - <<'PYEOF'
 import pandas as pd
@@ -2204,7 +2218,7 @@ pages() { (cd "$1/report" && ls -- *.html | sort | tr '\n' ' '); }
 check "QC only: the report has the overview, methods and dictionary pages only" \
     test "$(pages qc)" = "dictionary.html index.html methods.html "
 check "run1: a page per stage that ran (taxonomy, ARGs, comparison, SARG, read functions, contig ARGs)" \
-    test "$(pages out)" = "args.html compare.html contig_args.html dictionary.html functional.html index.html methods.html sarg.html taxonomy.html "
+    test "$(pages out)" = "args.html compare.html contig_args.html depth.html dictionary.html functional.html index.html methods.html sarg.html taxonomy.html "
 check "RGI only: no comparison page" fails test -e rgi1/report/compare.html
 has_pages() {
     # has_pages <summary dir> <page...>: every page is in the report
@@ -2657,7 +2671,8 @@ check "two profilers: the primary's tables, figures and sample columns equal the
 import filecmp, os
 import pandas as pd
 one, two = "one_out", "two_out"
-names = sorted(f for f in os.listdir(f"{one}/tables") if f != "samples_qc.tsv")
+# diversity has one row per sample and profiler: the primary's rows are compared below
+names = sorted(f for f in os.listdir(f"{one}/tables") if f not in ("samples_qc.tsv", "diversity.tsv"))
 assert "taxonomy_long.tsv" in names and "watchlist.tsv" in names
 for f in names:
     assert filecmp.cmp(f"{one}/tables/{f}", f"{two}/tables/{f}", shallow=False), f
@@ -2666,6 +2681,14 @@ b = pd.read_csv(f"{two}/tables/samples_qc.tsv", sep="\t", dtype=str)
 extra = [c for c in b.columns if c not in a.columns]
 assert extra == ["taxonomy_db_kraken2", "n_species_kraken2", "shannon_kraken2", "classified_fraction_kraken2"], extra
 pd.testing.assert_frame_equal(a, b[a.columns])
+d1 = pd.read_csv(f"{one}/tables/diversity.tsv", sep="\t", dtype=str)
+d2 = pd.read_csv(f"{two}/tables/diversity.tsv", sep="\t", dtype=str)
+assert "kraken2" not in set(d1["method"]) and set(d2["method"]) - set(d1["method"]) == {"kraken2"}, d2["method"]
+pd.testing.assert_frame_equal(d1, d2[d2["method"] != "kraken2"].reset_index(drop=True))
+k = d2[d2["method"] == "kraken2"].set_index("sample")
+bq = b.set_index("sample")
+for s in k.index:
+    assert k.at[s, "richness"] == bq.at[s, "n_species_kraken2"] and k.at[s, "shannon"] == bq.at[s, "shannon_kraken2"], s
 figs = sorted(f for f in os.listdir(f"{one}/figures") if f.endswith((".csv", ".svg")))
 assert "taxonomy_species_heatmap.csv" in figs and "taxonomy_genus_bars.svg" in figs, figs
 for f in figs:
@@ -2908,8 +2931,17 @@ check "sylph,motus: the primary's tables equal the one-profiler run's; mOTUs get
 import filecmp, html, os, re
 import pandas as pd
 one, mo = "one_out", "mo_out"
-for f in sorted(f for f in os.listdir(f"{one}/tables") if f != "samples_qc.tsv"):
+for f in sorted(f for f in os.listdir(f"{one}/tables") if f not in ("samples_qc.tsv", "diversity.tsv")):
     assert filecmp.cmp(f"{one}/tables/{f}", f"{mo}/tables/{f}", shallow=False), f
+# diversity: sylph's rows as in the one-profiler run; mOTUs' richness and Shannon are its samples_qc columns
+d1 = pd.read_csv(f"{one}/tables/diversity.tsv", sep="\t", dtype=str)
+d2 = pd.read_csv(f"{mo}/tables/diversity.tsv", sep="\t", dtype=str)
+pd.testing.assert_frame_equal(d1, d2[d2["method"] != "motus"].reset_index(drop=True))
+dm = d2[d2["method"] == "motus"].set_index("sample")
+qm = pd.read_csv(f"{mo}/tables/samples_qc.tsv", sep="\t", dtype=str).set_index("sample")
+assert len(dm) == 2 and set(dm["counted_unit"]) == {"species"}, dm
+for s in dm.index:
+    assert dm.at[s, "richness"] == qm.at[s, "n_species_motus"] and dm.at[s, "shannon"] == qm.at[s, "shannon_motus"], s
 q1 = pd.read_csv(f"{one}/tables/samples_qc.tsv", sep="\t")
 q2 = pd.read_csv(f"{mo}/tables/samples_qc.tsv", sep="\t")
 extra = [c for c in q2.columns if c not in q1.columns]
@@ -3056,6 +3088,176 @@ assert qc.at["sampleA", "motus_marker_inserts"] == 50690 and qc.at["sampleB", "m
 assert qc.at["sampleB", "classified_fraction_motus"] == 0.964966
 long = pd.read_csv("momerge_out/tables/taxonomy_motus_long.tsv", sep="\t")
 assert set(long["sample"]) == {"sampleA", "sampleB"} and "motus_count" in long.columns
+PYEOF
+
+# ---- diversity and ARG sequencing depth (roadmap Phase 34e; estimators in test_summary_depth.sh). an_out: K-MARVEL,
+# RGI and ARGs-OAP's per-hit table on sampleA; sampleB has no gene from any method
+check "depth: sequencing_depth, diversity and arg_rarefaction on the three read-level ARG methods" py - <<'PYEOF'
+import math
+import pandas as pd
+d = pd.read_csv("an_out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+assert list(d.columns) == ["batch", "clean_pairs"] + [f"arg_{k}_{m}" for m in ("kmarvel", "rgi", "args_oap")
+                                                      for k in ("richness", "saturation", "detection_reads")], list(d.columns)
+assert [d.at["sampleA", f"arg_richness_{m}"] for m in ("kmarvel", "rgi", "args_oap")] == [2, 4, 5]
+assert [d.at["sampleA", f"arg_saturation_{m}"] for m in ("kmarvel", "rgi", "args_oap")] == [0.5, 0.75, 0.2]
+# no fastp report in the fixture: 150 bp; K-MARVEL's 90 % and RGI's 80 % coverage, ARGs-OAP's 3 hits at 95 %
+assert [round(d.at["sampleA", f"arg_detection_reads_{m}"], 2) for m in ("kmarvel", "rgi", "args_oap")] == [15.35, 10.73, 6.3]
+# a method that ran and found nothing: 0 genes and no ratio, never a flag
+for m in ("kmarvel", "rgi", "args_oap"):
+    assert d.at["sampleB", f"arg_richness_{m}"] == 0 and pd.isna(d.at["sampleB", f"arg_saturation_{m}"]), m
+q = pd.read_csv("an_out/tables/samples_qc.tsv", sep="\t").set_index("sample")
+assert d["clean_pairs"].equals(q["clean_pairs"])
+v = pd.read_csv("an_out/tables/diversity.tsv", sep="\t")
+assert list(v.columns) == ["sample", "batch", "method_kind", "method", "counted_unit", "counting_rule", "richness", "shannon", "simpson",
+                           "hill_q1", "hill_q2", "pielou"], list(v.columns)
+assert list(zip(v["sample"], v["method"])) == [("sampleA", "sylph"), ("sampleA", "kmarvel"), ("sampleA", "rgi"),
+                                               ("sampleA", "args_oap"), ("sampleB", "kmarvel"), ("sampleB", "rgi"),
+                                               ("sampleB", "args_oap")], list(zip(v["sample"], v["method"]))
+tx = v[v["method_kind"] == "taxonomy"].iloc[0]
+# a profiler's richness and Shannon are samples_qc's n_species and shannon, to the last digit
+assert tx["richness"] == q.at["sampleA", "n_species"] and tx["shannon"] == q.at["sampleA", "shannon"], tx
+assert abs(tx["hill_q1"] - math.exp(tx["shannon"])) < 1e-12 and tx["counted_unit"] == "species"
+a = v[v["method_kind"] == "arg"].set_index(["sample", "method"])
+assert a.at[("sampleA", "args_oap"), "counting_rule"] == "SARG subtypes with >= 3 read hits"
+assert a.at[("sampleA", "rgi"), "counting_rule"] == "ARO terms with coverage >= 80 %"
+for m in ("kmarvel", "rgi", "args_oap"):
+    assert a.at[("sampleA", m), "richness"] == d.at["sampleA", f"arg_richness_{m}"]
+    assert a.at[("sampleB", m), "richness"] == 0 and pd.isna(a.at[("sampleB", m), "shannon"])
+    assert 0 < a.at[("sampleA", m), "simpson"] < 1 and a.at[("sampleA", m), "hill_q2"] <= a.at[("sampleA", m), "hill_q1"]
+c = pd.read_csv("an_out/tables/arg_rarefaction.tsv", sep="\t")
+assert len(c) == 2 * 3 * 14 and set(c["method"]) == {"kmarvel", "rgi", "args_oap"}
+for m in ("kmarvel", "rgi", "args_oap"):
+    cur = c[(c["sample"] == "sampleA") & (c["method"] == m)].set_index("read_fraction")
+    assert cur["expected_richness"].is_monotonic_increasing and cur.at[1.0, "read_pairs_kept"] == 60000, m
+    assert abs(cur.at[0.5, "expected_richness"] / cur.at[1.0, "expected_richness"] - d.at["sampleA", f"arg_saturation_{m}"]) < 1e-12
+assert c[(c["sample"] == "sampleA") & (c["method"] == "args_oap") & (c["read_fraction"] == 1)]["expected_richness"].iloc[0] == 5
+PYEOF
+check "depth: Attention item per method, the report section with both tables and the rarefaction figure" py - <<'PYEOF'
+import os
+md = open("an_out/README.md").read()
+for name in ("K-MARVEL", "RGI", "ARGs-OAP"):
+    assert f"- {name}: 1 sample with an ARG half-depth ratio below 0.8: sampleA (" in md, name
+assert "--min-arg-saturation 0.8" in md and "--kmarvel-min-coverage 90" in md
+guide = open("an_out/LLM_GUIDE.md").read()
+assert "min_arg_saturation: 0.8" in guide
+assert "low_arg_saturation_samples: {kmarvel: [sampleA], rgi: [sampleA], args_oap: [sampleA]}" in guide
+index, page = open("an_out/report/index.html").read(), open("an_out/report/depth.html").read()
+assert "ARG sequencing depth" in index and 'href="depth.html' in index
+assert "<h1>Sequencing depth</h1>" in page and "Resistance genes against depth" in page and "Alpha diversity" in page
+assert "arg_rarefaction_curves.svg" in page and "tables/sequencing_depth.tsv" in page and "tables/diversity.tsv" in page
+# no Nonpareil in this fixture: its part of the section is absent
+assert "Coverage of the community (Nonpareil)" not in page
+for ext in ("pdf", "svg", "png", "csv"):
+    assert os.path.getsize(f"an_out/figures/arg_rarefaction_curves.{ext}") > 0, ext
+try:
+    import altair  # noqa: F401
+    assert 'id="vis-arg_rarefaction_curves"' in page
+except ImportError:
+    pass
+assert os.path.getsize("an_out/results_summary.pdf") > 0
+PYEOF
+check "depth: summaries at other cutoffs" py - "${SUMMARY}" "${AN}/card" <<'PYEOF'
+import subprocess, sys
+import pandas as pd
+def run(out, *extra):
+    r = subprocess.run([sys.executable, sys.argv[1], "--results", "an/results", "--batch-labels", "an", "--outdir", out,
+                        "--min-clean-pairs", "10000", "--no-excel", "--no-pdf", "--kmarvel-db", sys.argv[2], *extra],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return open(f"{out}/README.md").read(), open(f"{out}/report/index.html").read()
+# 0.3: only ARGs-OAP's 0.2 is below
+md, index = run("an_sat03", "--min-arg-saturation", "0.3")
+assert "- ARGs-OAP: 1 sample with an ARG half-depth ratio below 0.3: sampleA (" in md
+assert "K-MARVEL: 1 sample with an ARG half-depth ratio" not in md and "RGI: 1 sample with an ARG half-depth" not in md
+# 0 turns the item off; the tables stay
+md, index = run("an_sat0", "--min-arg-saturation", "0")
+assert "half-depth ratio below" not in md and "ARG sequencing depth" not in index
+a = pd.read_csv("an_out/tables/sequencing_depth.tsv", sep="\t")
+pd.testing.assert_frame_equal(a, pd.read_csv("an_sat0/tables/sequencing_depth.tsv", sep="\t"))
+# the gene rules follow the summary's own cutoffs
+md, index = run("an_cut", "--args-oap-min-hits", "4", "--rgi-min-coverage", "95")
+d = pd.read_csv("an_cut/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+assert d.at["sampleA", "arg_richness_args_oap"] < 5 and d.at["sampleA", "arg_richness_rgi"] <= 4, d.loc["sampleA"]
+assert round(d.at["sampleA", "arg_detection_reads_args_oap"], 2) == 7.75, d.at["sampleA", "arg_detection_reads_args_oap"]
+assert round(d.at["sampleA", "arg_detection_reads_rgi"], 2) == 19.97
+v = pd.read_csv("an_cut/tables/diversity.tsv", sep="\t")
+assert {"SARG subtypes with >= 4 read hits", "ARO terms with coverage >= 95 %"} <= set(v["counting_rule"]), set(v["counting_rule"])
+r = subprocess.run([sys.executable, sys.argv[1], "--results", "an/results", "--outdir", "an_bad", "--no-excel", "--no-pdf",
+                    "--min-arg-saturation", "1.5"], capture_output=True, text=True)
+assert r.returncode != 0 and "--min-arg-saturation" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+# merged directories whose methods ran on different samples (dj_out: K-MARVEL on sampleB, RGI on sampleA): a sample
+# a method did not run on is blank, and each sample's values are those of the run with both samples (out)
+check "depth: a merge gives each sample its own values; blank where the method did not run" py - <<'PYEOF'
+import pandas as pd
+m = pd.read_csv("dj_out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+o = pd.read_csv("out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+for k in ("richness", "saturation", "detection_reads"):
+    assert pd.isna(m.at["sampleA", f"arg_{k}_kmarvel"]) and pd.isna(m.at["sampleB", f"arg_{k}_rgi"]), k
+    for s, meth in (("sampleB", "kmarvel"), ("sampleA", "rgi")):
+        a, b = m.at[s, f"arg_{k}_{meth}"], o.at[s, f"arg_{k}_{meth}"]
+        assert (pd.isna(a) and pd.isna(b)) or a == b, (s, meth, k, a, b)
+v = pd.read_csv("dj_out/tables/diversity.tsv", sep="\t")
+assert set(zip(v["sample"], v["method"])) == {("sampleA", "sylph"), ("sampleA", "rgi"), ("sampleB", "kmarvel")}, v
+vo = pd.read_csv("out/tables/diversity.tsv", sep="\t")
+key = ["sample", "method"]
+cols = ["richness", "shannon", "simpson", "hill_q1", "hill_q2", "pielou"]
+both = v.merge(vo, on=key, suffixes=("", "_one"))
+assert len(both) == 3
+for c in cols:
+    assert (both[c].eq(both[f"{c}_one"]) | (both[c].isna() & both[f"{c}_one"].isna())).all(), c
+c = pd.read_csv("dj_out/tables/arg_rarefaction.tsv", sep="\t")
+assert set(zip(c["sample"], c["method"])) == {("sampleA", "rgi"), ("sampleB", "kmarvel")}
+PYEOF
+# without Nonpareil and without a read-level ARG method there is no depth table, figure or section; diversity still
+# has the profiler's rows
+mkdir -p tax_only && cp -r run1/results tax_only/results
+rm -rf tax_only/results/05_arg_prediction
+check "depth: a taxonomy-only directory" \
+    documented tax_only_out --results tax_only/results --min-clean-pairs 10000 --no-pdf
+check "depth: taxonomy only gives the diversity table and nothing else of the section" py - <<'PYEOF'
+import os
+import pandas as pd
+t = set(os.listdir("tax_only_out/tables"))
+assert "diversity.tsv" in t and not {"sequencing_depth.tsv", "arg_rarefaction.tsv"} & t, sorted(t)
+v = pd.read_csv("tax_only_out/tables/diversity.tsv", sep="\t")
+assert set(v["method_kind"]) == {"taxonomy"} and set(v["method"]) == {"sylph"}
+assert not os.path.exists("tax_only_out/report/depth.html")
+assert not os.path.exists("tax_only_out/figures/arg_rarefaction_curves.png")
+md = open("tax_only_out/README.md").read()
+assert "--min-arg-saturation" not in md and "ARG sequencing depth (" not in md
+PYEOF
+# the read length of the coverage model is the sample's (fastp report); a metadata column named like an ordinary
+# word (source, kind, unit, fraction) keeps its name in every table
+mkdir -p rl && cp -r an/results rl/results
+for s in sampleA sampleB; do
+    mkdir -p "rl/results/01_quality_control/fastp/${s}"
+    echo '{"summary": {"after_filtering": {"read1_mean_length": 100, "read2_mean_length": 100}}}' \
+        > "rl/results/01_quality_control/fastp/${s}/${s}.fastp.json"
+done
+printf 'sample\tsource\tkind\tunit\tfraction\nsampleA\tgut\ta\tu1\t0.5\nsampleB\tsoil\tb\tu2\t0.1\n' > rl_meta.tsv
+check "depth: summary with a fastp report and metadata columns named source / kind / unit / fraction" \
+    documented rl_out --results rl/results --batch-labels an --metadata rl_meta.tsv --min-clean-pairs 10000 \
+        --no-pdf --kmarvel-db "${AN}/card"
+check "depth: the coverage rules use the sample's read length; ARGs-OAP's hit rule does not" py - <<'PYEOF'
+import pandas as pd
+d = pd.read_csv("rl_out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+o = pd.read_csv("an_out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+for m in ("kmarvel", "rgi"):
+    assert abs(d.at["sampleA", f"arg_detection_reads_{m}"] - 1.5 * o.at["sampleA", f"arg_detection_reads_{m}"]) < 1e-9, m
+assert d.at["sampleA", "arg_detection_reads_args_oap"] == o.at["sampleA", "arg_detection_reads_args_oap"]
+assert d.at["sampleA", "arg_saturation_args_oap"] == o.at["sampleA", "arg_saturation_args_oap"]
+assert [d.at["sampleA", f"arg_richness_{m}"] for m in ("kmarvel", "rgi", "args_oap")] == [2, 4, 5]
+meta = ["source", "kind", "unit", "fraction"]
+for name in ("samples_qc", "sequencing_depth", "diversity", "arg_rarefaction", "arg_long"):
+    t = pd.read_csv(f"rl_out/tables/{name}.tsv", sep="\t")
+    assert [c for c in t.columns if c in meta] == meta and not [c for c in t.columns if c.startswith("meta_")], (name, list(t.columns))
+    assert set(t.loc[t["sample"] == "sampleA", "source"]) == {"gut"}, name
+PYEOF
+check "depth: QC only has none of the three tables" py - <<'PYEOF'
+import os
+t = set(os.listdir("qc/tables"))
+assert not {"diversity.tsv", "sequencing_depth.tsv", "arg_rarefaction.tsv"} & t, sorted(t)
 PYEOF
 
 echo

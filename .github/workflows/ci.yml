@@ -219,6 +219,10 @@ jobs:
         run: |
           tests/bin/test_results_summary.sh
 
+      - name: Run summary depth and diversity estimator tests (roadmap Phase 34e)
+        run: |
+          tests/bin/test_summary_depth.sh
+
       - name: Run phyloseq RDS script tests (roadmap Phase 25, RV25)
         run: |
           tests/bin/test_tables_to_phyloseq.sh
