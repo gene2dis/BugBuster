@@ -77,6 +77,37 @@ nextflow_process {
         }
     }
 
+    test("profiles R1 and R2 only when a singleton file is staged, from uncompressed FASTQ too") {
+        // the clean reads can carry a third (singleton) file, and with
+        // --quality_control false the input reads arrive as given, compressed or not
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'motest' ],
+                    [
+                        file("${TestData.gunzipped(outputDir, projectDir + '/tests/data/motus/motus_test_R1.fastq.gz')}", checkIfExists: true),
+                        file("${TestData.gunzipped(outputDir, projectDir + '/tests/data/motus/motus_test_R2.fastq.gz')}", checkIfExists: true),
+                        file("${projectDir}/tests/data/reads/singleton_test_R1.fastq", checkIfExists: true)
+                    ]
+                ]
+                input[1] = file("${projectDir}/tests/data/motus/toy_db", checkIfExists: true)
+                input[2] = 'toy'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            // the same profile as the two compressed files give
+            def rows = file(process.out.counts.get(0).get(1)).readLines()
+            assert rows.size() == 13
+            assert rows.find { r -> r.startsWith("mOTUv4.0_008519\t") }.split('\t')[2] == "44"
+            def log = file(process.out.log.get(0)).text
+            assert !log.contains("singleton_test_R1.fastq")
+        }
+    }
+
     test("--motus_min_marker_genes and --motus_count_mode reach motus profile") {
         when {
             params {

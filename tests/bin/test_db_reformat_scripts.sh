@@ -959,6 +959,41 @@ else
     FAIL=$((FAIL + 1))
 fi
 
+#
+# motus_db_reformat.sh (FORMAT_MOTUS_DB, in the download image; roadmap Phase
+# 34d): tarballs made here from the committed toy database
+# (tests/data/motus/toy_db, version 4.1-toy), as Zenodo ships it: db_mOTU/
+# without the db_mOTU.downloaded marker file
+#
+echo "--- motus_db_reformat.sh ---"
+MO="${TMP_DIR}/motus_src"
+mkdir -p "${MO}/ok" "${MO}/nobwt"
+cp -r "${REPO_DIR}/tests/data/motus/toy_db/db_mOTU" "${MO}/ok/db_mOTU"
+rm -f "${MO}/ok/db_mOTU/db_mOTU.downloaded"
+tar -czf "${FIXTURES}/motus_ok.tar.gz" -C "${MO}/ok" db_mOTU
+cp -r "${MO}/ok/db_mOTU" "${MO}/nobwt/db_mOTU"
+rm "${MO}/nobwt/db_mOTU/mOTUsv4.1-toy.db.fna.gz.bwt"
+tar -czf "${FIXTURES}/motus_nobwt.tar.gz" -C "${MO}/nobwt" db_mOTU
+MOTUS_BYTES=$(stat -c %s "${FIXTURES}/motus_ok.tar.gz")
+MOTUS_MD5=$(md5sum "${FIXTURES}/motus_ok.tar.gz" | cut -d' ' -f1)
+MOTUS_NOBWT_BYTES=$(stat -c %s "${FIXTURES}/motus_nobwt.tar.gz")
+MOTUS_NOBWT_MD5=$(md5sum "${FIXTURES}/motus_nobwt.tar.gz" | cut -d' ' -f1)
+expect_pass "motus: valid database tarball" motus_db_reformat.sh "${BASE_URL}/motus_ok.tar.gz" "${MOTUS_BYTES}" "${MOTUS_MD5}" 4.1-toy
+check_file "motus: db_mOTU under motus_db/ (what motus profile -db takes)" "motus_db/db_mOTU/mOTUsv4.1-toy.db"
+check_file "motus: the marker file motus profile asks for is written" "motus_db/db_mOTU/db_mOTU.downloaded"
+if [ -z "$(ls "${LAST_WORKDIR}" | grep -v '^motus_db$')" ]; then
+    echo "✓ motus: tarball and extract folder removed"
+    PASS=$((PASS + 1))
+else
+    echo "✗ motus: leftover files next to motus_db/"
+    FAIL=$((FAIL + 1))
+fi
+expect_code "motus: wrong byte count fails with 65 (not retried)" 65 motus_db_reformat.sh "${BASE_URL}/motus_ok.tar.gz" 12345 "${MOTUS_MD5}" 4.1-toy
+expect_err "motus: md5 mismatch fails" "db_mOTU.tar.gz: FAILED" motus_db_reformat.sh "${BASE_URL}/motus_ok.tar.gz" "${MOTUS_BYTES}" 00000000000000000000000000000000 4.1-toy
+expect_err "motus: another database version fails" "ERROR: mOTUs database version 4.1-toy, expected 4.1" motus_db_reformat.sh "${BASE_URL}/motus_ok.tar.gz" "${MOTUS_BYTES}" "${MOTUS_MD5}" 4.1
+expect_err "motus: a database without its bwa index fails" "ERROR: mOTUs database file mOTUsv4.1-toy.db.fna.gz.bwt missing or empty" motus_db_reformat.sh "${BASE_URL}/motus_nobwt.tar.gz" "${MOTUS_NOBWT_BYTES}" "${MOTUS_NOBWT_MD5}" 4.1-toy
+expect_err "motus: 404 URL fails" "ERROR 404: File not found." motus_db_reformat.sh "${BASE_URL}/no_such_motus.tar.gz" 100 x 4.1
+
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

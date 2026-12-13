@@ -20,6 +20,18 @@ class TestData {
         return sheet.absolutePath
     }
 
+    // An uncompressed copy of a .gz fixture under outputDir, for a test of
+    // plain FASTQ input when only the compressed file is committed. Returns
+    // its path; call it inside the process block's string ("\${TestData...}"
+    // is evaluated by nf-test, not by the generated workflow)
+    static String gunzipped(outputDir, String gzPath) {
+        def src = new File(gzPath)
+        def out = new File("${outputDir}/plain", src.name.replaceAll(/\.gz$/, ''))
+        out.parentFile.mkdirs()
+        new java.util.zip.GZIPInputStream(new FileInputStream(src)).withCloseable { gz -> out.bytes = gz.bytes }
+        return out.absolutePath
+    }
+
     // Three samples (test_sample3 reuses test_sample1's reads), for the
     // co-assembly group tests: two groups, one of them a one-sample group
     static String localSamplesheet3(outputDir, projectDir) {
