@@ -28,6 +28,7 @@ PORTRAIT_MM = 183  # text width of a portrait page; a wider PDF table goes on a 
 # (id, title, HTML page)
 SECTIONS = [
     ("overview", "Overview", "index.html"),
+    ("depth", "Sequencing depth", "depth.html"),
     ("taxonomy", "Taxonomy", "taxonomy.html"),
     ("args", "Antimicrobial resistance genes", "args.html"),
     ("compare", "Comparison of ARG methods", "compare.html"),
@@ -307,8 +308,9 @@ def caveats(ctx):
 FLAG_TITLES = {"tier1": "Tier 1 genes", "single": "Tier 1 genes found by one method only",
                "homolog": "Tier 1 calls that may be commensal relatives", "low_depth": "Depth",
                "low_coverage": "Sequencing coverage (Nonpareil)", "empty_assembly": "Assemblies without contigs",
+               "low_arg_saturation": "ARG sequencing depth",
                "profiler_left_out": "Taxonomic profilers left out"}
-FLAG_SECTION = {"args": "args", "compare": "compare", "qc": "overview", "assembly": "assembly",
+FLAG_SECTION = {"args": "args", "compare": "compare", "qc": "overview", "depth": "depth", "assembly": "assembly",
                 "taxonomy": "taxonomy"}
 
 
@@ -437,7 +439,8 @@ def build(ctx, assets):
         cards.append((s["n_species"], "species detected (any sample)", False))
     ov.lists["cards"] = [{"value": fmt(v), "label": lab, "warn": bool(w)} for v, lab, w in cards]
     att = []
-    for kind in ("tier1", "single", "homolog", "low_depth", "low_coverage", "empty_assembly", "profiler_left_out"):
+    for kind in ("tier1", "single", "homolog", "low_depth", "low_coverage", "low_arg_saturation", "empty_assembly",
+                 "profiler_left_out"):
         sub = [f for f in s.get("attention", []) if f[0] == kind]
         if sub:
             att.append({"kind": kind, "title": FLAG_TITLES[kind],
@@ -453,10 +456,6 @@ def build(ctx, assets):
              "Pipeline stages: whether each ran in each results directory (from software_versions.yml) and what "
              "this summary takes from it.", tsv="")
     ov.fig("qc_read_fate")
-    if s.get("nonpareil"):
-        ov.facts.update({"n_low_cov": s["n_low_coverage"], "min_cov": f"{s['min_nonpareil_coverage']:g}",
-                         "low_cov_samples": ", ".join(s["low_coverage_samples"])})
-    ov.fig("nonpareil_curves")
     qc_cols = [c for c in qc.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
     pdf_qc = [c for c in ["sample", "batch"] + ctx["key_meta"] + ["raw_pairs", "clean_pairs", "pct_clean",
                                                                   "low_depth", "depth_class", "classified_fraction",
@@ -469,6 +468,60 @@ def build(ctx, assets):
     ov.table("samples", qc[qc_cols], "samples_qc", "Per-sample summary: read pairs per step, depth class, profile "
              "and ARG counts (samples_qc; every column is described in the data dictionary).", pdf_columns=pdf_qc)
     secs.append(ov)
+
+    # sequencing depth (roadmap Phase 34e): Nonpareil's coverage of the community and, per read-level ARG method,
+    # the richness rarefaction; present when either ran
+    ad = s.get("arg_depth")
+    if s.get("nonpareil") or ad:
+        dp = Section("depth", nums, records)
+        dp.facts = {"n_samples": s["n_samples"], "nonpareil": bool(s.get("nonpareil")), "arg": bool(ad),
+                    "diversity": "diversity" in t}
+        if s.get("nonpareil"):
+            dp.facts.update({"n_low_cov": s["n_low_coverage"], "min_cov": f"{s['min_nonpareil_coverage']:g}",
+                             "low_cov_samples": ", ".join(s["low_coverage_samples"])})
+            dp.fig("nonpareil_curves")
+        sd = t["sequencing_depth"][0]
+        if ad:
+            per = []
+            for m in ad["methods"]:
+                ratio = pd.to_numeric(sd[f"arg_saturation_{m}"], errors="coerce").dropna()
+                det = pd.to_numeric(sd[f"arg_detection_reads_{m}"], errors="coerce").dropna()
+                low = ad["low"].get(m, [])
+                text = f"{METHOD_LABELS[m]}: "
+                if len(ratio):
+                    text += (f"half-depth ratio {ratio.min():.2f} to {ratio.max():.2f} (median {ratio.median():.2f}) "
+                             f"in the {len(ratio)} sample{'s' if len(ratio) != 1 else ''} with a gene")
+                    if ad["threshold"] > 0:
+                        text += (f"; {len(low)} below {ad['threshold']:g}" + (f" ({', '.join(low)})" if low else ""))
+                else:
+                    text += "no gene in any sample, so no ratio"
+                if len(det):
+                    text += (f"; a 1 kb gene needs about {det.median():.1f} expected read hits to pass the hit "
+                             "rule with 95 % probability"
+                             if m == "args_oap" else
+                             f"; a 1 kb gene needs about {det.median():.1f} reads to reach the coverage cutoff")
+                per.append(text + ".")
+            dp.lists["methods"] = per
+            dp.facts.update({"threshold": f"{ad['threshold']:g}",
+                             "method_names": ", ".join(METHOD_LABELS[m] for m in ad["methods"])})
+            dp.fig("arg_rarefaction_curves")
+        dcols = [c for c in sd.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
+        dp.table("depth", sd[dcols], "sequencing_depth", "Sequencing depth per sample: clean read pairs"
+                 + (", Nonpareil's coverage, diversity index and read pairs for 95 % coverage" if s.get("nonpareil")
+                    else "")
+                 + (", and per read-level ARG method the genes counted, the half-depth ratio and the reads a 1 kb "
+                    "gene needs (sequencing_depth; every column is described in the data dictionary)." if ad
+                    else " (sequencing_depth)."))
+        if "diversity" in t:
+            dv = t["diversity"][0]
+            vcols = [c for c in dv.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
+            dp.table("diversity", dv[vcols], "diversity", "Alpha diversity per sample: each profiler's species and "
+                     "each read-level ARG method's genes (richness, Shannon, Gini-Simpson, Hill numbers of order 1 "
+                     "and 2, Pielou's evenness). Methods are never combined.",
+                     pdf_columns=[c for c in ["sample", "method", "counted_unit"] + ["richness", "shannon", "simpson",
+                                                                             "hill_q1", "hill_q2", "pielou"]
+                                  if c in vcols])
+        secs.append(dp)
 
     # one taxonomy section per profiler of --taxonomic_profiler, the primary (first listed) first. With one
     # profiler: the section "Taxonomy" on taxonomy.html, as before the option took a list

@@ -34,6 +34,7 @@ NA_NO_ARO = "NA_no_aro_mapping"
 ARGNORM_COLUMNS = ["ARO", "ARO_name", "Cut_Off", "resistance_to_drug_classes_names"]
 # ARGs-OAP 4.0.0 blastout.filtered.txt, read by argNorm without its header: columns named 0-17
 SARG_ID, SARG_SUBTYPE, SARG_TYPE = "1", "12", "13"
+SARG_COPY = "15"  # the hit's share of a SARG copy; the diversity table's abundance (bin/summary_depth.py)
 DEEPARG_COLUMNS = ["#ARG", "read_id", "predicted_ARG-class", "best-hit"]
 AMRFINDERPLUS_SUFFIX = ".amrfinderplus.argnorm.tsv"
 AMRFINDERPLUS_COLUMNS = ["Contig id", "Start", "Stop", "Element symbol", "Type"]
@@ -77,7 +78,8 @@ def load_argnorm(root):
         sarg.append(pd.DataFrame({
             "sample": sample, "sarg_type": df[SARG_TYPE], "sarg_subtype": df[SARG_SUBTYPE],
             "sarg_id": df[SARG_ID], "aro_id": df["ARO"], "argnorm_aro_name": df["ARO_name"],
-            "cut_off": df["Cut_Off"], "drug_classes": df["resistance_to_drug_classes_names"].map(_classes)}))
+            "cut_off": df["Cut_Off"], "drug_classes": df["resistance_to_drug_classes_names"].map(_classes),
+            "copy": df[SARG_COPY] if SARG_COPY in df.columns else ""}))
     ddir = root / "05_arg_prediction" / "contig_level" / "deeparg"
     deep, dran = [], set()
     paths = (sorted(ddir.glob(f"*/*{DEEPARG_SUFFIX}")) + sorted(ddir.glob(f"coassembly/*/*{DEEPARG_SUFFIX}"))

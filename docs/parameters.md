@@ -753,6 +753,12 @@ clean read pairs, and ARG calls carry a reporting tier. See the manual, section 
 - **Description**: With `--nonpareil`: samples whose Nonpareil coverage is below this get a note in the report's overview and README (a large part of their community is unsampled, so a taxon or gene missing there is weak evidence, and an assembly recovers mainly the dominant populations). It does not change the low-depth flag (`--summary_min_clean_pairs`) or any table value
 - **Example**: `--summary_min_nonpareil_coverage 0.8`
 
+### `--summary_min_arg_saturation`
+- **Type**: Number (0-1)
+- **Default**: `0.8`
+- **Description**: With a read-level ARG method (`--kmarvel_prediction`, `--rgi_prediction`, `--args_oap_prediction`): the summary's `sequencing_depth` table gives each sample and method a half-depth ratio (`arg_saturation_<method>`), the genes the method would be expected to report with half the sample's reads over the genes it reports now. Samples below this value are listed under Attention ("ARG sequencing depth"): more reads would probably add genes. The default is provisional; `0` turns the item off. It changes no table value
+- **Example**: `--summary_min_arg_saturation 0.7`
+
 ### `--summary_top_n`
 - **Type**: Integer
 - **Default**: `40`

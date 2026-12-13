@@ -848,7 +848,89 @@ def fig_nonpareil(fw, npar, cols, groups, low, threshold):
             + (f"the dashed vermillion line is the low-coverage note's cutoff ({threshold:g}; {n_low} of "
                f"{len(samples)} samples below). " if threshold > 0 else "")
             + "No model is drawn for a sample whose curve Nonpareil could not fit.",
-            src, "overview", {"kind": "nonpareil", "frame": src, "samples": samples,
+            src, "depth", {"kind": "nonpareil", "frame": src, "samples": samples,
                               "groups": [group_of[s] for s in samples], "low": sorted(low),
                               "threshold": threshold, "by_sample": by_sample,
                               "colors": [color[s] for s in samples] if by_sample else None})
+
+
+def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold):
+    """ARG richness rarefaction (bin/summary_depth.py): one panel per read-level ARG method, one line per sample,
+    the genes the method would report against the read pairs kept; the point is the sample at its full depth, ringed
+    when its half-depth ratio is below the Attention cutoff. Colours as the Nonpareil curves."""
+    methods = [m for m in methods if (curves["method"] == m).any()]
+    has = curves[curves["expected_richness"] > 0].groupby("sample")["method"].nunique()
+    samples = [s for s in cols if s in has.index]
+    if not methods or not samples:
+        return
+    group_of = dict(zip(cols, groups))
+    palette = [c for c in fs.CATEGORY if c != fs.LOW_DEPTH]
+    by_sample = len(samples) <= len(palette)
+    gnames = list(dict.fromkeys(group_of[s] for s in samples if group_of[s] != ""))
+    if by_sample:
+        color = {s: palette[i] for i, s in enumerate(samples)}
+    elif gnames:
+        pal = fs.category_colors(gnames)
+        color = {s: pal.get(group_of[s], fs.OTHER) for s in samples}
+    else:
+        color = {s: fs.CATEGORY[0] for s in samples}
+    alpha = 1.0 if by_sample else 0.55
+    fig, axes = plt.subplots(1, len(methods), figsize=fs.figsize("double", 72), layout="constrained", squeeze=False)
+    rows, n_low = [], 0
+    # without a read count for every sample (no reads report) the x axis is the share of the reads
+    has_pairs = bool(curves.loc[curves["sample"].isin(samples), "read_pairs"].notna().all())
+    for ax, m in zip(axes[0], methods):
+        sub = curves[curves["method"] == m]
+        sat = depth.get(f"arg_saturation_{m}", pd.Series(dtype=float)).astype(float)
+        for s in samples:
+            c = sub[sub["sample"] == s].sort_values("fraction")
+            if c.empty or not (c["expected_richness"] > 0).any():
+                continue
+            x = c["read_pairs"] if has_pairs else c["fraction"]
+            ax.plot(x, c["expected_richness"], color=color[s], lw=0.9, alpha=alpha)
+            flagged = bool(threshold > 0 and np.isfinite(sat.get(s, np.nan)) and sat[s] < threshold)
+            n_low += flagged
+            ax.plot([x.iloc[-1]], [c["expected_richness"].iloc[-1]], "o", color=color[s], ms=3.2,
+                    mec=fs.LOW_DEPTH if flagged else "white", mew=0.9 if flagged else 0.4, alpha=alpha, zorder=3)
+            for f, xv, y in zip(c["fraction"], c["read_pairs"], c["expected_richness"]):
+                rows.append({"sample": s, "group": group_of[s], "method": METHOD_LABELS[m], "fraction": f,
+                             "read_pairs": xv, "expected_richness": y,
+                             "half_depth_ratio": sat.get(s, np.nan), "below_cutoff": flagged})
+        ax.set_title(METHOD_LABELS[m])
+        ax.set_ylim(bottom=0)
+        if has_pairs:
+            # samples of one run can differ tenfold in depth: a log axis keeps the shallow ones readable
+            ax.set_xscale("log")
+            fs.count_axis(ax.xaxis)
+            ax.set_xlabel("read pairs kept")
+        else:
+            ax.set_xlim(0, 1)
+            ax.set_xlabel("share of the reads kept")
+    axes[0][0].set_ylabel("expected genes reported")
+    if by_sample:
+        handles = [Line2D([], [], color=color[s], lw=1.2, label=fs.label_text(s, low)) for s in samples]
+    elif gnames:
+        handles = [Line2D([], [], color=pal[g], lw=1.2, label=g) for g in gnames]
+    else:
+        handles = []
+    handles.append(Line2D([], [], color="#555555", marker="o", ls="", ms=3.2, label="full depth"))
+    if threshold > 0:
+        handles.append(Line2D([], [], color="#555555", marker="o", ls="", ms=3.2, mec=fs.LOW_DEPTH, mew=0.9,
+                              label=f"half-depth ratio < {threshold:g}"))
+    fig.legend(handles=handles, loc="outside lower center", ncol=min(6, len(handles)), handlelength=1.6,
+               columnspacing=1.0)
+    src = pd.DataFrame(rows)
+    names = ", ".join(METHOD_LABELS[m] for m in methods)
+    fw.save(fig, "arg_rarefaction_curves", "ARG richness against sequencing depth",
+            f"Expected number of resistance genes each read-level method ({names}) would report with a share of the "
+            "sample's reads, against the read pairs kept; the point is the sample at its full depth (arg_rarefaction; "
+            "sequencing_depth arg_richness_<method>). ARGs-OAP: binomial thinning of each SARG subtype's read hits. "
+            "K-MARVEL and RGI: a coverage model, so their curves move in steps and are less exact. A curve that is "
+            "still rising at full depth means more reads would add genes; the half-depth ratio "
+            "(arg_saturation_<method>) is the curve's value at half the reads over its value at full depth"
+            + (f", and a ringed point marks a ratio below {threshold:g} ({n_low} sample x method "
+               f"pair{'s' if n_low != 1 else ''})." if threshold > 0 else "."),
+            src, "depth", {"kind": "arg_rarefaction", "frame": src, "samples": samples,
+                           "groups": [group_of[s] for s in samples], "by_sample": by_sample,
+                           "methods": [METHOD_LABELS[m] for m in methods],
+                           "colors": [color[s] for s in samples] if by_sample else None})

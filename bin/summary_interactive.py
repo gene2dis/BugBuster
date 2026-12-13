@@ -232,7 +232,51 @@ def nonpareil(d):
     return alt.layer(*layers).properties(width=620, height=320)
 
 
-BUILDERS = {"heatmap": heatmap, "read_fate": read_fate, "nonpareil": nonpareil}
+def arg_rarefaction(d):
+    """ARG richness rarefaction: one panel per method, a line per sample (expected genes against read pairs kept)
+    and its full-depth point; hover for values, the group menu filters."""
+    import altair as alt
+    f = d["frame"].copy()
+    f = f[f["expected_richness"].notna()]
+    xcol = "read_pairs" if f["read_pairs"].notna().all() else "fraction"
+    samples = d["samples"]
+    tip_g = [alt.Tooltip("group:N")] if any(g != "" for g in d["groups"]) else []
+    sel = _group_select(alt, d["groups"])
+    if d.get("by_sample", True):
+        color = alt.Color("sample:N", sort=samples,
+                          scale=alt.Scale(domain=samples, range=d["colors"]) if d.get("colors") else alt.Undefined,
+                          legend=alt.Legend(title=None, orient="bottom", columns=6, labelLimit=300))
+    else:
+        names = list(dict.fromkeys(g for g in d["groups"] if g != ""))
+        color = (alt.Color("group:N", sort=names, legend=alt.Legend(title=None, orient="bottom", columns=6,
+                                                                     labelLimit=300))
+                 if names else alt.value(fs.CATEGORY[0]))
+    tips = [alt.Tooltip("sample:N")] + tip_g + [
+        alt.Tooltip("fraction:Q", format=".2f", title="share of reads"),
+        alt.Tooltip("read_pairs:Q", format=",.0f"), alt.Tooltip("expected_richness:Q", format=".1f"),
+        alt.Tooltip("half_depth_ratio:Q", format=".2f")]
+    panels = []
+    for m in d["methods"]:
+        sub = f[f["method"] == m]
+        x = (alt.X("read_pairs:Q", title="read pairs kept", scale=alt.Scale(type="log"),
+                   axis=alt.Axis(labelExpr=COUNT_LABEL, tickCount=5))
+             if xcol == "read_pairs" else alt.X("fraction:Q", title="share of the reads kept"))
+        y = alt.Y("expected_richness:Q", title="expected genes reported")
+        lines = alt.Chart(sub).mark_line(strokeWidth=1.6).encode(x=x, y=y, color=color, detail="sample:N",
+                                                                 tooltip=tips)
+        points = alt.Chart(sub[sub["fraction"] >= 1]).mark_point(filled=True, size=50).encode(
+            x=x, y=y, color=color, tooltip=tips,
+            stroke=alt.condition("datum.below_cutoff", alt.value(fs.LOW_DEPTH), alt.value("white")))
+        if sel is not None:
+            lines, points = lines.transform_filter(sel), points.transform_filter(sel)
+        panels.append(alt.layer(lines, points).properties(width=max(200, 640 // len(d["methods"]) - 40), height=280,
+                                                          title=m))
+    chart = alt.hconcat(*panels, spacing=14)
+    return chart.add_params(sel) if sel is not None else chart
+
+
+BUILDERS = {"heatmap": heatmap, "read_fate": read_fate, "nonpareil": nonpareil,
+            "arg_rarefaction": arg_rarefaction}
 
 
 def spec_json(key, data):

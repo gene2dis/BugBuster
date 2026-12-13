@@ -1376,6 +1376,14 @@
                     "description": "With --nonpareil: samples whose Nonpareil coverage (0-1) is below this get a note in the summary's overview (a large part of their community is unsampled). The low-depth flag (--summary_min_clean_pairs) is not changed.",
                     "fa_icon": "fas fa-filter"
                 },
+                "summary_min_arg_saturation": {
+                    "type": "number",
+                    "default": 0.8,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "With a read-level ARG method (K-MARVEL, RGI, ARGs-OAP): samples whose half-depth ratio (sequencing_depth arg_saturation_<method>: genes expected with half the reads over genes at full depth) is below this are listed under Attention in the summary. Provisional default; 0 turns the item off. No table value changes.",
+                    "fa_icon": "fas fa-filter"
+                },
                 "summary_top_n": {
                     "type": "integer",
                     "default": 40,

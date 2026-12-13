@@ -254,12 +254,28 @@ contig table as `checkv_*` columns.
 `NONPAREIL` runs in k-mer mode on R1 of each sample's clean reads; `bin/nonpareil_fit.R` fits the curve.
 
 - **Taken:** `samples_qc` `nonpareil_coverage`, `nonpareil_diversity` and `nonpareil_depth_95pct` (read pairs), the
-  `nonpareil_curves` figure (static and interactive) and an overview note for samples below
-  `--summary_min_nonpareil_coverage` (0.6).
+  `nonpareil_curves` figure (static and interactive; in the report's Sequencing depth section since roadmap
+  Phase 34e) and an Attention item for samples below `--summary_min_nonpareil_coverage` (0.6).
 - **Verified** on a 3-sample, 2 M-pair fixture: coverage 0.09-0.18, every sample noted. A second run moved coverage by
   at most 0.003 and the 95 % depth by 9-20 % (k-mer mode has no seed), and 10 M pairs of one sample projected about
   4 times the 95 % depth of its 2 M-pair subsample: the depth is an order of magnitude, which the caveat says.
 - **Report (roadmap Phase 19):** a Methods line.
+
+## Diversity and ARG sequencing depth (roadmap Phase 34e)
+
+Computed by the summary itself (`bin/summary_depth.py`) from tables it already reads; no process.
+
+- **Taken:** `diversity` (alpha diversity per sample and source: a profiler's species, a read-level ARG method's
+  genes), `sequencing_depth` (per sample: Nonpareil's values and, per method, genes counted, half-depth ratio and
+  detection limit), `arg_rarefaction` and the figure `arg_rarefaction_curves`; an Attention item below
+  `--summary_min_arg_saturation` (0.8).
+- **Counted as a gene:** a K-MARVEL call; an RGI ARO term covered over `--rgi_summary_min_coverage`; a SARG subtype
+  with at least `--summary_args_oap_min_hits` read hits (hits counted from the per-hit argNorm table, because
+  `args_oap_long`'s read count is fractional).
+- **Not taken:** richness estimators (Chao1, iChao1), a share of genes observed, read pairs to a target, Good's
+  coverage: on real subsamples they did not hold for genes counted under a cutoff.
+- **Limits:** the ARGs-OAP curve was within about 8 % of real subsamples; the K-MARVEL / RGI coverage model was off
+  by up to 23 % on the one sample tested and reads low for RGI. The 0.8 cutoff is provisional.
 
 ## Multi-sample binning and run-level dereplication (roadmap Phase 18b, verified 2026-11-09)
 

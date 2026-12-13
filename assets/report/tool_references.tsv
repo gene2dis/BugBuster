@@ -90,6 +90,7 @@ python	Python	helper		helper
 pandas	pandas	helper		helper	
 numpy	NumPy	helper		helper	
 matplotlib	Matplotlib	helper		helper	
+scipy	SciPy	helper		helper	
 h5py	h5py	helper		helper	
 openpyxl	openpyxl	helper		helper	
 biopython	Biopython	helper		helper	

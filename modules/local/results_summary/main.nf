@@ -218,6 +218,7 @@ process RESULTS_SUMMARY {
         python: \$(python --version 2>&1 | sed 's/Python //')
         pandas: \$(python -c "import pandas; print(pandas.__version__)")
         matplotlib: \$(python -c "import matplotlib; print(matplotlib.__version__)")
+        scipy: \$(python -c "import scipy; print(scipy.__version__)")
         openpyxl: \$(python -c "import openpyxl; print(openpyxl.__version__)")
         typst: \$(typst --version | sed 's/typst //; s/ .*//')
         jinja2: \$(python -c "import jinja2; print(jinja2.__version__)")
@@ -238,6 +239,7 @@ process RESULTS_SUMMARY {
         python: 3.13.18
         pandas: 3.1.0
         matplotlib: 3.11.2
+        scipy: 1.18.1
         openpyxl: 3.1.5
         typst: 0.15.1
         jinja2: 3.1.6

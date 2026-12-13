@@ -33,6 +33,20 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **Diversity and ARG sequencing depth in the results summary** (roadmap Phase 34e). Three new tables, computed by
+  the summary from files it already reads (no new process, and the same values in a merge of batches):
+  `diversity` (one row per sample and method: each profiler's species and each read-level ARG method's genes, with
+  richness, Shannon, Gini-Simpson, Hill numbers of order 1 and 2 and Pielou's evenness), `sequencing_depth` (one
+  row per sample: clean read pairs, Nonpareil's values and, per read-level ARG method, `arg_richness_<method>`,
+  the half-depth ratio `arg_saturation_<method>` and the detection limit `arg_detection_reads_<method>`) and
+  `arg_rarefaction` (the expected genes at 5 % to 100 % of the reads). ARGs-OAP's curve is a binomial thinning of
+  each SARG subtype's read hits; K-MARVEL's and RGI's come from a coverage model at the sample's mean read length,
+  which is less exact. Each method is counted after the summary's own cutoff (K-MARVEL's `--kmarvel_min_coverage`,
+  `--rgi_summary_min_coverage`, `--summary_args_oap_min_hits`). New figure `arg_rarefaction_curves` (static and
+  interactive) and a new report section, Sequencing depth, which also takes the Nonpareil curves from the
+  overview. New parameter `--summary_min_arg_saturation` (0.8, provisional; 0 turns it off): samples whose ratio
+  is below it are listed under Attention as "ARG sequencing depth". `samples_qc` and every other existing table
+  are unchanged.
 - **mOTUs as a taxonomic profiler** (`--taxonomic_profiler motus`, alone or in a list such as `sylph,motus`;
   roadmap Phase 34d). `MOTUS_PROFILE` runs mOTUs 4.1.0 (`motus profile`, 8 CPUs, 20 GB) on R1 and R2 of the
   clean reads and publishes each sample's counts, relative abundance, marker gene cluster table and log under

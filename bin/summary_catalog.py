@@ -21,28 +21,31 @@ STAGES = [
         "key": "nonpareil", "title": "Sequencing coverage and diversity (Nonpareil)",
         "params": "--nonpareil, --summary_min_nonpareil_coverage",
         "processes": ["NONPAREIL"],
-        "summary": "samples_qc nonpareil_coverage, nonpareil_diversity, nonpareil_depth_95pct; figure "
-                   "nonpareil_curves; overview note for samples below the coverage cutoff",
+        "summary": "samples_qc nonpareil_coverage, nonpareil_diversity, nonpareil_depth_95pct (also in "
+                   "sequencing_depth); figure nonpareil_curves; Attention item for samples below the coverage cutoff",
     },
     {
         "key": "taxonomy", "title": "Taxonomic profiling",
         "params": "--taxonomic_profiler (sylph | kraken2 | sourmash | motus, one or a comma-separated list; none)",
         "processes": ["SYLPH_PROFILE", "SYLPH_TAXPROF", "KRAKEN2", "BRACKEN", "SOURMASH", "MOTUS_PROFILE",
                       "TAXONOMY_PHYLOSEQ"],
-        "summary": "taxonomy_long, taxonomy_<rank>_wide, taxonomy_species_prevalence, watchlist; taxonomy heatmaps",
+        "summary": "taxonomy_long, taxonomy_<rank>_wide, taxonomy_species_prevalence, watchlist; taxonomy heatmaps; "
+                   "diversity (alpha diversity of the species per sample)",
     },
     {
-        "key": "kmarvel", "title": "Read-level ARGs: K-MARVEL (CARD)", "params": "--kmarvel_prediction",
+        "key": "kmarvel", "title": "Read-level ARGs: K-MARVEL (CARD)", "params": "--kmarvel_prediction (--kmarvel_min_coverage)",
         "processes": ["KMARVEL"],
         "summary": "arg_long (method kmarvel), arg_gene_rpkm and the other ARG matrices when K-MARVEL is the primary "
-                   "method, arg_method_comparison",
+                   "method, arg_method_comparison; diversity, sequencing_depth and arg_rarefaction (gene "
+                   "richness against depth, --summary_min_arg_saturation)",
     },
     {
         "key": "rgi", "title": "Read-level ARGs: RGI bwt + k-mer pathogen of origin (CARD + WildCARD)",
         "params": "--rgi_prediction (--rgi_include_wildcard, --rgi_summary_min_coverage)",
         "processes": ["RGI_BWT", "RGI_KMER", "RGI_REPORT"],
         "summary": "arg_long (method rgi, genes at >= --rgi_summary_min_coverage), arg_method_comparison, "
-                   "rgi_kmer_hosts / rgi_host_check",
+                   "rgi_kmer_hosts / rgi_host_check; diversity, sequencing_depth and arg_rarefaction (gene richness "
+                   "against depth, --summary_min_arg_saturation)",
     },
     {
         "key": "args_oap", "title": "Read-level ARGs: ARGs-OAP (SARG)",
@@ -51,7 +54,9 @@ STAGES = [
         "summary": "arg_sarg_long, arg_sarg_type_cpc, arg_sarg_subtype_cpc; samples_qc args_oap_n16S / "
                    "args_oap_ncell / sarg_*; figure arg_sarg_type_heatmap; argNorm's CARD mapping of the hits "
                    "(ARGNORM_SARG): arg_sarg_card, and ARGs-OAP in arg_method_comparison (with a CARD method; "
-                   "--summary_args_oap_min_hits) and samples_qc n_genes_args_oap",
+                   "--summary_args_oap_min_hits) and samples_qc n_genes_args_oap; from the same per-hit table: "
+                   "diversity, sequencing_depth and arg_rarefaction (subtype richness against depth, "
+                   "--summary_min_arg_saturation)",
     },
     {
         "key": "read_functional", "title": "Read-level functional profile",
