@@ -39,6 +39,12 @@ def kraken2DbLabel() {
     return params.custom_kraken_db ? file(params.custom_kraken_db).name : params.kraken2_db
 }
 
+// mOTUs' database is a directory (the parent of db_mOTU/): the --motus_db
+// registry key, or the custom directory's whole name (4.1 keeps its dot)
+def motusDbLabel() {
+    return params.custom_motus_db ? file(params.custom_motus_db).name : params.motus_db
+}
+
 def sourmashDbLabel() {
     if (!params.custom_sourmash_db) {
         return params.sourmash_db
@@ -63,7 +69,7 @@ def sourmashCustomFiles() {
 // The profilers --taxonomic_profiler accepts, besides 'none' (roadmap Phase
 // 34c: the option is a comma-separated list)
 def taxonomyProfilerNames() {
-    return ['kraken2', 'sourmash', 'sylph']
+    return ['kraken2', 'sourmash', 'sylph', 'motus']
 }
 
 // The entries of --taxonomic_profiler as written, trimmed and lower-cased; an
@@ -119,13 +125,14 @@ def taxonomicProfilersError(value) {
 
 // Database label of each listed profiler (file names, DB columns, the summary)
 def taxonomyDbLabels(profilers) {
-    def labels = [kraken2: { kraken2DbLabel() }, sourmash: { sourmashDbLabel() }, sylph: { sylphDbLabel() }]
+    def labels = [kraken2: { kraken2DbLabel() }, sourmash: { sourmashDbLabel() }, sylph: { sylphDbLabel() }, motus: { motusDbLabel() }]
     return profilers.collectEntries { p -> [(p): labels[p]()] }
 }
 
 // The launch error of the listed profilers' custom databases, or null:
 // sylph's database and sylph-tax metadata must come together, sourmash's
-// custom database is a pair of files, and with --create_phyloseq_rds two
+// custom database is a pair of files, mOTUs' is the parent of db_mOTU/ with
+// its marker file, and with --create_phyloseq_rds two
 // profilers cannot share a database label (<label>_phyloseq.RDS)
 def taxonomyDatabaseError(profilers) {
     // A sylph database and its sylph-tax metadata must come from the same
@@ -139,6 +146,18 @@ def taxonomyDatabaseError(profilers) {
     // pair (sourmashCustomFiles). One entry would leave the lineages unset
     if ('sourmash' in profilers && params.custom_sourmash_db && sourmashCustomFiles().size() != 2) {
         return "--custom_sourmash_db needs exactly two files, the sourmash k-mer database and its lineages CSV, got ${sourmashCustomFiles().size()}: ${sourmashCustomFiles().join(', ') ?: '(none)'}. On the command line: --custom_sourmash_db 'kmers.zip,lineages.csv' (or '[\"kmers.zip\",\"lineages.csv\"]'); in a params file, a list of two paths".toString()
+    }
+    // motus profile -db takes the parent of db_mOTU/ and refuses a database
+    // without the empty marker file "motus downloadMGDB" writes: a tarball
+    // extracted by hand has none, and the task would fail after staging
+    if ('motus' in profilers && params.custom_motus_db) {
+        def motus_dir = file(params.custom_motus_db)
+        if (!motus_dir.resolve('db_mOTU').isDirectory()) {
+            return "--custom_motus_db ${params.custom_motus_db} holds no db_mOTU/ directory: give the directory that contains db_mOTU/ (what motus profile takes as -db), not db_mOTU itself".toString()
+        }
+        if (!motus_dir.resolve('db_mOTU/db_mOTU.downloaded').exists()) {
+            return "--custom_motus_db ${params.custom_motus_db}: db_mOTU/ has no db_mOTU.downloaded file, and motus profile refuses a database without it. 'motus downloadMGDB' writes it; for a tarball extracted by hand, create the empty file (touch db_mOTU/db_mOTU.downloaded)".toString()
+        }
     }
     if (flagOn(params.create_phyloseq_rds)) {
         def shared = taxonomyDbLabels(profilers).groupBy { _p, label -> label }.findAll { _label, group -> group.size() > 1 }
@@ -156,7 +175,7 @@ def taxonomyDatabaseError(profilers) {
 // that names only another profiler's database would download the sylph
 // database and ignore its own, so say so before the downloads start
 def taxonomyDatabaseWarning(profilers) {
-    def custom_tax_dbs = [kraken2: params.custom_kraken_db, sourmash: params.custom_sourmash_db, sylph: params.custom_sylph_db]
+    def custom_tax_dbs = [kraken2: params.custom_kraken_db, sourmash: params.custom_sourmash_db, sylph: params.custom_sylph_db, motus: params.custom_motus_db]
     def other_tax_dbs = custom_tax_dbs.findAll { profiler, db -> db && !(profiler in profilers) }.keySet()
     def without_custom = profilers.findAll { p -> !custom_tax_dbs[p] }
     if (!profilers || !without_custom || !other_tax_dbs) {

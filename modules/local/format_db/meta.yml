@@ -149,6 +149,22 @@ processes:
           description: Tool versions of the download and formatting, stored with the database and re-emitted when the store is reused; absent for a store built before BugBuster recorded them (software_versions.yml then says not recorded)
           pattern: "versions.yml"
 
+  - name: FORMAT_MOTUS_DB
+    description: Runs bin/motus_db_reformat.sh in the shared wget image - downloads the mOTUs marker gene database tarball (Zenodo), checks its byte count and md5, extracts it, checks database_version and the files motus profile needs, and writes the empty db_mOTU.downloaded marker file motus profile asks for
+    input:
+      - key:
+          type: value
+          description: mOTUs database registry key (params.motus_db)
+    output:
+      - motus_db:
+          type: directory
+          description: Directory that holds db_mOTU/ (what motus profile -db takes)
+          pattern: "motus_db"
+      - versions:
+          type: file
+          description: Tool versions of the download and formatting, stored with the database and re-emitted when the store is reused; absent for a store built before BugBuster recorded them (software_versions.yml then says not recorded)
+          pattern: "versions.yml"
+
   - name: FORMAT_AMRFINDERPLUS_DB
     description: Runs bin/amrfinderplus_db_reformat.sh in the AMRFinderPlus image - downloads every file of the pinned AMRFinderPlus database version folder (NCBI; amrfinder_update would fetch the latest), checks version.txt against the registry's version, indexes it with amrfinder_index and checks that amrfinder loads it as that version
     input:

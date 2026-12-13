@@ -8,9 +8,15 @@ from summary_common import ACCESSION, NA_LOW_DEPTH, die, norm_taxon, warn
 
 
 # profilers of --taxonomic_profiler: a table label is <profiler>_<database>
-PROFILERS = ("kraken2", "sourmash", "sylph")
+PROFILERS = ("kraken2", "sourmash", "sylph", "motus")
 # the profiler's database column in TAXONOMY_REPORT's reads report
-DB_COLUMNS = {"kraken2": "Kraken DB", "sourmash": "Sourmash DB", "sylph": "Sylph DB"}
+DB_COLUMNS = {"kraken2": "Kraken DB", "sourmash": "Sourmash DB", "sylph": "Sylph DB", "motus": "mOTUs DB"}
+# TAXONOMY_REPORT's column of a mOTUs reads report: the marker-gene inserts the profile rests on (not a read
+# count step)
+MOTUS_INSERTS_COLUMN = "Marker inserts"
+# GTDB release of the taxonomy of each mOTUs database label (GTDB_VERSION in its taxonomy tables).
+# The registry key, and the bare version for a custom database whose directory carries it
+MOTUS_GTDB = {"v4.1": "R226", "4.1": "R226"}
 PROFILERS_FILE = "taxonomic_profilers.tsv"
 
 
@@ -130,6 +136,20 @@ def load_profiler_classified(root, profiler):
     return pd.Series(classified.values, index=df["Id"].values)
 
 
+def load_marker_inserts(root):
+    """sample -> marker-gene inserts of mOTUs as a further profiler, from its reads report
+    (Reads_report_taxonomy_motus.csv); None without the column. As the primary profiler the column comes
+    with load_reads_report()."""
+    path = root / "02_taxonomy" / "tables" / "Reads_report_taxonomy_motus.csv"
+    if not path.exists():
+        return None
+    header = pd.read_csv(path, nrows=0).columns
+    if MOTUS_INSERTS_COLUMN not in header or "Id" not in header:
+        return None
+    df = read_table(path, ["Id"] + [c for c in header if c.endswith(" DB")])
+    return pd.Series(pd.to_numeric(df[MOTUS_INSERTS_COLUMN], errors="coerce").values, index=df["Id"].values)
+
+
 def load_sylph_details(root, label):
     """Per-genome ANI and coverage from the raw sylph profile TSVs (sylph runs only)."""
     sylph_dir = root / "02_taxonomy" / "sylph"
@@ -208,7 +228,9 @@ def merge_taxonomy(tax_batches, order):
     counts = None
     if all(t["counts"] is not None for t in tax_batches):
         counts = pd.concat([t["counts"] for t in tax_batches], axis=1).reindex(otu.index).fillna(0)
-        counts = counts.round().astype("int64")  # the outer join made them float
+        # the outer join made them float. mOTUs' counts are whole numbers in its default -y mode only
+        if profiler_of(next(iter(labels))) != "motus" or (counts.values == counts.values.round()).all():
+            counts = counts.round().astype("int64")
     sylph = [t["sylph"] for t in tax_batches if t["sylph"] is not None]
     sylph = pd.concat(sylph, ignore_index=True) if sylph else None
     totals = otu.sum(axis=0).replace(0, np.nan)
@@ -221,8 +243,10 @@ def merge_taxonomy(tax_batches, order):
     long.columns = ["taxon_id", "sample", "relative_abundance"]
     long = long[long["relative_abundance"] > 0]
     if counts is not None:
-        cstack = counts.stack().rename("est_read_pairs").reset_index()
-        cstack.columns = ["taxon_id", "sample", "est_read_pairs"]
+        # mOTUs' counts are (scaled) marker-gene inserts, not read pairs: a column of their own
+        count_col = "motus_count" if profiler_of(next(iter(labels))) == "motus" else "est_read_pairs"
+        cstack = counts.stack().rename(count_col).reset_index()
+        cstack.columns = ["taxon_id", "sample", count_col]
         long = long.merge(cstack, on=["taxon_id", "sample"], how="left")
     if sylph is not None:
         long = long.merge(sylph, on=["sample", "taxon_id"], how="left")

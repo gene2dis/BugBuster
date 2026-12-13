@@ -1,5 +1,5 @@
 name: taxonomy_phyloseq
-description: Generate phyloseq-compatible tables and visualizations from Kraken2/Bracken, Sourmash or Sylph taxonomy data
+description: Generate phyloseq-compatible tables and visualizations from Kraken2/Bracken, Sourmash, Sylph or mOTUs taxonomy data
 keywords:
   - taxonomy
   - phyloseq
@@ -7,6 +7,7 @@ keywords:
   - bracken
   - sourmash
   - sylph
+  - motus
   - abundance
   - visualization
 tools:
@@ -20,14 +21,14 @@ tools:
 input:
   - profiler:
       type: value
-      description: Taxonomic profiler of this item ('kraken2', 'sourmash' or 'sylph'); one item, and one task, per profiler listed in --taxonomic_profiler
+      description: Taxonomic profiler of this item ('kraken2', 'sourmash', 'sylph' or 'motus'); one item, and one task, per profiler listed in --taxonomic_profiler
   - db_name:
       type: value
       description: Database name for labeling outputs
   - input_files:
       type: file
-      description: Input files - kraken-style Bracken reports for Kraken2, gather CSV files with lineages for Sourmash, or sylph-tax .sylphmpa profiles plus the SYLPH_PROFILE per-sample report TSVs (for the read-pair counts) for Sylph
-      pattern: "*.{txt,csv,sylphmpa,tsv}"
+      description: Input files - kraken-style Bracken reports for Kraken2, gather CSV files with lineages for Sourmash, or sylph-tax .sylphmpa profiles plus the SYLPH_PROFILE per-sample report TSVs (for the read-pair counts) for Sylph, or the .motus counts and .motus.relab tables for mOTUs
+      pattern: "*.{txt,csv,sylphmpa,tsv,motus,relab}"
   - plot_levels:
       type: value
       description: Comma-separated taxonomic levels to plot (e.g., 'Phylum,Family,Genus,Species')
@@ -62,7 +63,7 @@ output:
       pattern: "*_phyloseq_data.h5"
   - read_counts:
       type: file
-      description: Sylph only - estimated read pairs per genome (taxa × samples, same rows as the OTU table, which holds relative abundance), sequence_abundance / 100 × the sample's read pairs
+      description: Sylph - estimated read pairs per genome (taxa × samples, same rows as the OTU table, which holds relative abundance), sequence_abundance / 100 × the sample's read pairs. mOTUs - its own counts per mOTU (the .motus tables, in the unit of --motus_count_mode). Not written for Kraken2 or Sourmash
       pattern: "*_read_counts.tsv"
   - plots:
       type: file

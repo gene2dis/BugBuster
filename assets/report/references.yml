@@ -168,6 +168,16 @@ ditommaso2017:
   number: "4"
   pages: "316--319"
   doi: "10.1038/nbt.3820"
+dmitrijeva2025:
+  type: "article"
+  author: "Dmitrijeva, Marija and Ruscheweyh, Hans-Joachim and Feer, Lilith and Li, Kang and Miravet-Verde, Samuel and Sintsova, Anna and Mende, Daniel R and Zeller, Georg and Sunagawa, Shinichi"
+  title: "The mOTUs online database provides web-accessible genomic context to taxonomic profiling of microbial communities"
+  journal: "Nucleic Acids Research"
+  year: 2025
+  volume: "53"
+  number: "D1"
+  pages: "D797--D805"
+  doi: "10.1093/nar/gkae1004"
 galperin2025:
   type: "article"
   author: "Galperin, Michael Y and Vera Alvarez, Roberto and Karamycheva, Svetlana and Makarova, Kira S and Wolf, Yuri I and Landsman, David and Koonin, Eugene V"
@@ -403,6 +413,16 @@ quinlan2010:
   number: "6"
   pages: "841--842"
   doi: "10.1093/bioinformatics/btq033"
+ruscheweyh2022:
+  type: "article"
+  author: "Ruscheweyh, Hans-Joachim and Milanese, Alessio and Paoli, Lucas and Karcher, Nicolai and Clayssen, Quentin and Keller, Marisa Isabell and Wirbel, Jakob and Bork, Peer and Mende, Daniel R and Zeller, Georg and Sunagawa, Shinichi"
+  title: "Cultivation-independent genomes greatly expand taxonomic-profiling capabilities of mOTUs across various environments"
+  journal: "Microbiome"
+  year: 2022
+  volume: "10"
+  number: "1"
+  pages: "212"
+  doi: "10.1186/s40168-022-01410-z"
 schwengers2021:
   type: "article"
   author: "Schwengers, Oliver and Jelonek, Lukas and Dieckmann, Marius Alfred and Beyvers, Sebastian and Blom, Jochen and Goesmann, Alexander"

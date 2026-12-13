@@ -15,6 +15,8 @@ bracken	Bracken	tool	lu2017	PMID 40271438	Read-level taxonomic profiling
 kraken2_db	Kraken 2 (database)	database	wood2019	PMID 31779668; RefSeq standard or GTDB builds, no separate database paper; cite the tool	Read-level taxonomic profiling
 sourmash	sourmash	tool	irber2024	crossref; JOSS sourmash v4 paper named in README	Read-level taxonomic profiling
 sourmash_db	GTDB (database)	database	parks2026	PMID 41123020 (GTDB R10 paper, newest; the registry database is GTDB R220)	Read-level taxonomic profiling
+motus	mOTUs	tool	ruscheweyh2022	PMID 36464731 (mOTUs v3 profiler paper, the one the 4.1.0 README gives for the profiler)	Read-level taxonomic profiling
+motus_db	mOTUs marker gene database (database)	database	dmitrijeva2025	PMID 39526369 (mOTUs database v4 paper named in the README; pipeline uses database 4.1, Zenodo 10.5281/zenodo.20322482)	Read-level taxonomic profiling
 args_oap	ARGs-OAP	tool	yin2023	crossref; ARGs-OAP v3.0 paper (v4.0 adds no database or pipeline changes)	Read-level ARG prediction
 argnorm	argNorm	tool	ugarcinaperovic2025	PMID 40238188	Read-level ARG prediction
 rgi	RGI	tool	alcock2023	PMID 36263822 (README citation)	Read-level ARG prediction

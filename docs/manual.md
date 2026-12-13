@@ -297,7 +297,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--nonpareil` | `true` | `true`, `false` | Nonpareil sequencing coverage, diversity (Nd) and read pairs for 95 % coverage per sample, from R1 of the clean reads; see 7.3 |
 | `--assembly_mode` | `assembly` | `assembly`, `coassembly`, `none` | Genome assembly strategy |
 | `--coassembly_group_by` | — | a `--sample_metadata` column | With `coassembly`: one co-assembly per value of the column (see 5.6) |
-| `--taxonomic_profiler` | `sylph` | `kraken2`, `sourmash`, `sylph`, a comma-separated list of them, `none` | Taxonomic profiling tool or tools; the first listed is the primary one (default `sourmash` before 2.0.0) |
+| `--taxonomic_profiler` | `sylph` | `kraken2`, `sourmash`, `sylph`, `motus`, a comma-separated list of them, `none` | Taxonomic profiling tool or tools; the first listed is the primary one (default `sourmash` before 2.0.0) |
 | `--include_binning` | `false` | `true`, `false` | Enable binning and refinement |
 | `--binners` | `semibin` | `comebin`, `semibin`, `metabat2` | Comma-separated binners to run; ≥2 enables Binette refinement |
 | `--multisample_binning` | `false` | `true`, `false` | Per-sample assemblies: MetaBAT2 gets a depth column per sample of the group (needs `metabat2` in `--binners`); see 5.7 |
@@ -379,11 +379,11 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
 
 - **Does:** profiles the clean reads with one profiler or several: sylph (default; GTDB
   genomes, relative abundance and estimated read pairs per genome), Kraken2 with Bracken
-  abundance re-estimation, or sourmash. Tables, figures per rank and phyloseq-ready
-  files follow.
-- **Switch:** `--taxonomic_profiler sylph | kraken2 | sourmash | none`, or a
+  abundance re-estimation, sourmash, or mOTUs (marker genes; GTDB taxonomy). Tables,
+  figures per rank and phyloseq-ready files follow.
+- **Switch:** `--taxonomic_profiler sylph | kraken2 | sourmash | motus | none`, or a
   comma-separated list (`sylph,kraken2`), with the database key `--sylph_db`,
-  `--kraken2_db` or `--sourmash_db` of each listed profiler.
+  `--kraken2_db`, `--sourmash_db` or `--motus_db` of each listed profiler.
 - **Several profilers:** each one runs on the same clean reads and keeps its own files,
   summary tables and report section; nothing is combined across them, because their
   databases, taxonomies and abundance definitions differ. The first listed is the
@@ -396,15 +396,21 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
   profiler and its database must be the same in all of them; a further profiler run
   against different databases is left out of the merged summary, with a note.
 - **Needs:** the profiler's database: sylph `gtdb_r232` 19 GB, Kraken2 `standard-8`
-  7.5 GB (`gtdb_220` 497 GB), sourmash 17 GB (table in section 8).
+  7.5 GB (`gtdb_220` 497 GB), sourmash 17 GB, mOTUs `v4.1` 5.6 GB to download and
+  9.1 GB on disk (table in section 8).
 - **Costs:** Kraken2 needs about 1.1 × its database's `hash.k2d` + 2 GB of RAM, which
   rules out `gtdb_220` on most nodes
   ([troubleshooting](troubleshooting.md#kraken2-is-killed-exit-137-or-runs-for-hours-with-a-large-kraken2-database)).
   The sourmash k-mer database is fetched again into every new work directory unless it
-  is passed with `--custom_sourmash_db` (section 8).
+  is passed with `--custom_sourmash_db` (section 8). `MOTUS_PROFILE` takes 8 CPUs and
+  20 GB per sample (measured: 16 GB peak whatever the sample size, about 0.17 CPU-h per
+  million reads).
 - **Outputs:** `02_taxonomy/`, explained in section 7.3.
-- **Caveats:** sylph and Kraken2 profile R1 and R2 only, not the singleton file;
-  sourmash uses the singletons as well. Sylph's classified fraction depends on its
+- **Caveats:** sylph, Kraken2 and mOTUs profile R1 and R2 only, not the singleton
+  file; sourmash uses the singletons as well. mOTUs uses only the reads on its marker
+  genes (0.08 to 0.45 % of the reads when measured), so its classified fraction is a
+  share of marker-gene inserts, not of reads, and a profile resting on few inserts (a
+  small or low-biomass sample) is low-confidence: see the mOTUs point of section 7.3. Sylph's classified fraction depends on its
   read-identity estimate, which reads from genomes absent from the database skew;
   `--sylph_read_seq_id 99.5` corrects it (see
   [`--sylph_read_seq_id`](parameters.md#--sylph_read_seq_id)).
@@ -1333,9 +1339,15 @@ results/
 │   ├── sylph/                                  # Sylph results (if taxonomic_profiler lists sylph)
 │   │   ├── {sample}_sylph_{db}.tsv             # Per-sample sylph genome profile (sylph profile -u)
 │   │   └── {sample}_sylph_{db}.sylphmpa        # Per-sample lineage profile (sylph-tax, every rank down to t__ genome)
+│   ├── motus/                                  # mOTUs results (if taxonomic_profiler lists motus)
+│   │   ├── {sample}_motus_{db}.motus           # Per-sample counts per mOTU (unit of --motus_count_mode)
+│   │   ├── {sample}_motus_{db}.motus.relab     # The same as fractions, the unassigned row included
+│   │   ├── {sample}_motus_{db}.motus.mgc       # Counts per marker gene cluster (inserts and bases)
+│   │   └── {sample}_motus_{db}.motus.log       # mOTUs' log
 │   ├── tables/                                 # Taxonomy tables
 │   │   ├── *_otu_table.tsv, *_tax_table.tsv, *_sample_metadata.tsv  # Abundance, lineage and per-sample tables (7.3)
 │   │   ├── sylph_{db}_read_counts.tsv          # Sylph: estimated read pairs per genome
+│   │   ├── motus_{db}_read_counts.tsv          # mOTUs: its own counts per mOTU (marker-gene inserts, not read pairs)
 │   │   ├── Reads_report_taxonomy.csv           # Reads_report.csv plus the profiler's DB, Unclassified, Classified (scale per profiler, 7.3)
 │   │   └── Reads_report_taxonomy_{profiler}.csv  # The same for each further profiler of a --taxonomic_profiler list
 │   ├── phyloseq/                               # Phyloseq objects
@@ -1608,13 +1620,15 @@ table with the profiler's columns added (next point).
 - `Reads_report_taxonomy.csv`: `Reads_report.csv` plus the profiler's database,
   `Unclassified` and `Classified`. With a list of profilers it is the first listed
   one's, and each further profiler has `Reads_report_taxonomy_<profiler>.csv`. **Their scale depends on the profiler**: Kraken2
-  writes percentages (0-100, from its report's unclassified row), sylph and sourmash
-  fractions (0-1). Convert before comparing runs with different profilers; the
-  summary and the classified-reads figure already do.
+  writes percentages (0-100, from its report's unclassified row), sylph, sourmash and
+  mOTUs fractions (0-1). Convert before comparing runs with different profilers; the
+  summary and the classified-reads figure already do. mOTUs' fraction is of marker-gene
+  inserts, not of reads (below), and its report has one more column, `Marker inserts`.
 - `<profiler>_<db>_otu_table.tsv`: taxa as rows, samples as columns. The values are
   sylph's relative (taxonomic) abundance of each genome, Kraken2's Bracken-re-estimated
-  reads per species, or sourmash's abundance-weighted k-mer count (unique k-mers ×
-  average abundance) per genome.
+  reads per species, sourmash's abundance-weighted k-mer count (unique k-mers ×
+  average abundance) per genome, or mOTUs' abundance in percent among the mOTUs it
+  assigned (rows are mOTU ids).
 - `<profiler>_<db>_tax_table.tsv`: the lineage of each row of the OTU table, one column
   per rank; `<profiler>_<db>_sample_metadata.tsv`: per sample, the profiler, the
   database, the total abundance and the taxa detected. Together they are what the
@@ -1625,6 +1639,32 @@ table with the profiler's columns added (next point).
   input reads, unknown included, and the column sums to the classified pairs. Its
   `Classified` is the sum of `sequence_abundance / 100` (capped at 1.0); see
   `--sylph_read_seq_id` when it looks too high.
+- mOTUs only:
+  - **What it counts.** mOTUs aligns the reads to marker genes and counts inserts
+    (read pairs) on them, so it uses a small share of a sample: 0.08 % of the reads
+    of three 2 M-pair samples (about 1,800 inserts each) and 0.29 to 0.45 % of four
+    larger ones when measured. `motus_<db>_read_counts.tsv` holds its counts per mOTU
+    in the unit of `--motus_count_mode` (default `INSERT_SCALED`); they are not read
+    pairs. mOTUs computes its relative abundance and unassigned share from that unit,
+    so another mode gives somewhat different abundances and `Classified` values: keep
+    one mode within a study.
+  - **Classified.** Its table has a row for inserts it could not assign to a mOTU.
+    `Classified` is 1 minus that row's share: the share of marker-gene inserts
+    assigned, not of reads, and not comparable with another profiler's. `Marker
+    inserts` (the summary's `motus_marker_inserts`) is the number of inserts the
+    profile rests on, the sum of `INSERT_RAW` in the sample's `.mgc` table.
+  - **Low confidence.** A profile resting on few marker inserts calls few species and
+    leaves a large unassigned share (23 to 36 % on the 2 M-pair samples, 2 to 6 % on
+    the larger ones). The pipeline sets no threshold and no flag: read
+    `motus_marker_inserts` next to the profile.
+  - **Abundance.** The OTU table and the summary drop the unassigned row and rescale
+    the rest to 100 %. The per-sample `.relab` files keep mOTUs' own fractions.
+  - **Taxonomy.** GTDB, in the release the mOTUs database was built with (R226 for
+    database `4.1`), which can differ from the release of the sylph or sourmash
+    database of the same run. A row is a mOTU: two mOTUs can carry one species name,
+    and tables by species name sum them.
+  - **No mOTU.** A sample with no read on a marker gene gets header-only tables
+    (mOTUs itself stops with an error there) and has `Classified` 0.
 
 
 #### Sequencing coverage (Nonpareil)
@@ -1953,7 +1993,7 @@ The following outputs are only generated when specific parameters are enabled:
 | `00_summary/` | `results_summary=true` (default) | Run-level summary: tables, Excel workbook, figures, HTML report |
 | `01_quality_control/fastp/` | `quality_control=true` | FastP reports per sample |
 | `01_quality_control/nonpareil/` | `nonpareil=true` | Nonpareil curve, values and model per sample |
-| `01_quality_control/summary/` | always | Read-count report (`Reads_report.csv`, single reads; with a profiler, `02_taxonomy/tables/Reads_report_taxonomy.csv` adds `Unclassified` and `Classified`, percentages for Kraken2 and fractions for sylph and sourmash: 7.3) |
+| `01_quality_control/summary/` | always | Read-count report (`Reads_report.csv`, single reads; with a profiler, `02_taxonomy/tables/Reads_report_taxonomy.csv` adds `Unclassified` and `Classified`, percentages for Kraken2 and fractions for sylph, sourmash and mOTUs: 7.3) |
 | `02_taxonomy/` | `taxonomic_profiler != 'none'` | Taxonomic profiling results |
 | `02_taxonomy/phyloseq/*.RDS` | `create_phyloseq_rds=true` | R phyloseq object for downstream analysis |
 | `03_assembly/` | `assembly_mode != 'none'` | Assembly results |
@@ -2006,6 +2046,7 @@ BugBuster automatically downloads required databases on first use and stores the
 | **Kraken2 GTDB r220** | 497 GB; `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory`: several hundred GB for this one | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
 | **Sourmash GTDB r220** | 17 GB | Taxonomic profiling | `taxonomic_profiler='sourmash'` | `--custom_sourmash_db` |
 | **Sylph GTDB r232 (c200 .syl2db) + sylph-tax metadata** | 19 GB + 5.5 MB (`gtdb_r226` 18 GB, `gtdb_r220` 13.1 GB) | Taxonomic profiling | `taxonomic_profiler='sylph'` | `--custom_sylph_db` with `--custom_sylph_taxonomy` |
+| **mOTUs 4.1 marker gene database** | 5.6 GB download, 9.1 GB unpacked | Taxonomic profiling | `taxonomic_profiler` lists `motus` | `--custom_motus_db` (the directory that holds `db_mOTU/`) |
 | **Metabuli refseq_standard** | 80 GB download, 110 GB unpacked | Contig taxonomy; its own NCBI taxdump (2026-04-03) feeds BlobTools | `contig_tax_and_arg=true` | `--custom_metabuli_db` |
 | **geNomad 1.9** | 0.84 GB download, 2.2 GB unpacked | Plasmid / virus / provirus classification of contigs | `genomad_prediction=true` | `--custom_genomad_db` |
 | **CheckV 1.5** | 1.68 GB download, 6.4 GB unpacked with its DIAMOND index | Quality of geNomad's virus contigs and proviruses | `checkv_prediction=true` | `--custom_checkv_db` |
@@ -2031,6 +2072,7 @@ BugBuster automatically downloads required databases on first use and stores the
 - **kraken2_db**: [`kraken2 index`](https://benlangmead.github.io/aws-indexes/k2)
 - **sourmash_db**: [`sourmash kmers`](https://farm.cse.ucdavis.edu/~ctbrown/sourmash-db/gtdb-rs220/)
 - **sylph_db**: [`sylph pre-built databases`](https://sylph-docs.github.io/pre%E2%80%90built-databases/) + [`sylph-tax metadata`](https://github.com/bluenote-1577/sylph-tax)
+- **motus_db**: [`mOTUs marker gene database 4.1`](https://zenodo.org/records/20322482) (CC BY 4.0; GTDB R226 taxonomy)
 - **metabuli_db**: [`Metabuli databases`](https://jaebeom-kim.github.io/metabuli-doc/databases/new-database/) (`refseq_standard`: the Kraken2 PlusPF genome set)
 - **genomad_db**: [`geNomad database 1.9`](https://zenodo.org/records/14886553) (pinned; `genomad download-database` would take the latest)
 - **deeparg_db**: [`deeparg`](https://github.com/gaarangoa/deeparg)
@@ -2072,6 +2114,15 @@ wget -P /shared/databases/bugbuster/sylph/ \
     https://faust.compbio.cs.cmu.edu/sylph-stuff/gtdb-r232-c200-dbv2.syl2db
 wget -P /shared/databases/bugbuster/sylph/ \
     https://zenodo.org/records/19646381/files/gtdb_r232_metadata.tsv.gz
+
+# Download the mOTUs 4.1 marker gene database (5.6 GB, 9.1 GB unpacked)
+# -> --custom_motus_db /shared/databases/bugbuster/motus/4.1   (the directory that holds db_mOTU/)
+mkdir -p /shared/databases/bugbuster/motus/4.1
+wget -O /shared/databases/bugbuster/motus/db_mOTU.tar.gz \
+    https://zenodo.org/records/20322482/files/db_mOTU.tar.gz
+tar -xzf /shared/databases/bugbuster/motus/db_mOTU.tar.gz -C /shared/databases/bugbuster/motus/4.1
+# motus profile refuses a database without this empty marker file
+touch /shared/databases/bugbuster/motus/4.1/db_mOTU/db_mOTU.downloaded
 
 # Download CheckM2
 wget -O /shared/databases/bugbuster/checkm2_db.tar.gz \
@@ -2237,6 +2288,7 @@ databases/                            # Database storage (configurable via --dat
 ├── kraken/standard-8/                # Kraken2 database (--kraken2_db), k2_ref_db/
 ├── sourmash/gtdb_220_k31/            # sourmash taxonomy (taxonomy.sqldb)
 ├── sylph/gtdb_r232/                  # Sylph database (sylph_db/*.syl2db) + sylph-tax metadata (sylph_db/*.tsv.gz)
+├── motus/v4.1/                       # mOTUs marker gene database (motus_db/db_mOTU/, ~9.1 GB)
 ├── metabuli/refseq_standard/         # Metabuli database for contig taxonomy (metabuli_db/, ~110 GB, with its taxdump)
 ├── genomad/v1.9/                     # geNomad database 1.9 (genomad_db/, ~2.2 GB)
 ├── checkv/v1.5/                      # CheckV database 1.5 (checkv_db/, ~6.4 GB with its DIAMOND index)

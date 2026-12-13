@@ -1,0 +1,3 @@
+Id,Raw reads,Fastp,Clean reads (contaminants removed),mOTUs DB,Unclassified,Classified,Marker inserts
+sampleA,130000,124000,120000,4.1,0.01414,0.98586,50690
+sampleB,5000,4400,4000,4.1,0.035034,0.964966,10427

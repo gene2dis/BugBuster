@@ -80,6 +80,7 @@ process RESULTS_SUMMARY {
             *"Kraken DB"*)   p=kraken2 ;;
             *"Sourmash DB"*) p=sourmash ;;
             *"Sylph DB"*)    p=sylph ;;
+            *"mOTUs DB"*)    p=motus ;;
             *) echo "WARNING: RESULTS_SUMMARY found no profiler database column in \$f; skipped" >&2; continue ;;
         esac
         ln -s "\$PWD/\$f" ${run_dir}/02_taxonomy/tables/Reads_report_taxonomy_\$p.csv

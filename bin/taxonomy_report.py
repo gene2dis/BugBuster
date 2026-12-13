@@ -2,7 +2,7 @@
 """
 Unified Taxonomy Report Generator for BugBuster Pipeline
 
-Generates classification reports and plots for the Kraken2, Sourmash and Sylph taxonomic profilers.
+Generates classification reports and plots for the Kraken2, Sourmash, Sylph and mOTUs taxonomic profilers.
 Replaces Tax_unify_report.R and SM_unify_report.R with improved performance and maintainability.
 
 Author: BugBuster Development Team
@@ -23,6 +23,7 @@ sys.dont_write_bytecode = True
 from summary_common import natural_key  # noqa: E402
 import figure_style as fs  # noqa: E402
 from id_columns import read_table  # noqa: E402
+from motus_tables import is_unassigned, read_motus_table  # noqa: E402
 
 fs.setup()
 import matplotlib.pyplot as plt  # noqa: E402
@@ -32,6 +33,9 @@ PROFILERS = {
     'kraken2': ('Kraken2', 'Kraken DB', 'Kraken_plot.png'),
     'sourmash': ('Sourmash', 'Sourmash DB', 'sourmash_tax_classified_reads.png'),
     'sylph': ('Sylph', 'Sylph DB', 'sylph_tax_classified_reads.png'),
+    # mOTUs' Classified is a share of marker-gene inserts, not of reads: its
+    # plot says so in its name, axis and legend
+    'motus': ('mOTUs', 'mOTUs DB', 'motus_assigned_marker_inserts.png'),
 }
 
 
@@ -43,7 +47,7 @@ class TaxonomyReportGenerator:
         Initialize the report generator.
         
         Args:
-            profiler: Taxonomic profiler used ('kraken2', 'sourmash' or 'sylph')
+            profiler: Taxonomic profiler used ('kraken2', 'sourmash', 'sylph' or 'motus')
             db_name: Database name for labeling
             output_dir: Output directory for reports and plots
         """
@@ -154,6 +158,56 @@ class TaxonomyReportGenerator:
         combined = pd.concat(all_reports, ignore_index=True)
         return combined
     
+    def parse_motus_profiles(self, report_files: List[Path]) -> pd.DataFrame:
+        """
+        Parse the MOTUS_PROFILE tables of every sample:
+        <id>_motus_<db>.motus.relab (relative abundances, the unassigned row
+        included) and <id>_motus_<db>.motus.mgc (one row per marker gene
+        cluster). <db> = --db-name, stripped as an exact suffix.
+
+        Unclassified is the unassigned row's share and Classified 1 minus it:
+        shares of the marker-gene inserts, not of the reads (a sample with no
+        mOTU has Classified 0). Marker inserts is the sum of INSERT_RAW over
+        the marker gene clusters: the number of inserts the profile rests on.
+
+        Returns:
+            DataFrame with columns Id, mOTUs DB, Unclassified, Classified,
+            Marker inserts
+        """
+        relab_suffix = f"_motus_{self.db_name}.motus.relab"
+        mgc_suffix = f"_motus_{self.db_name}.motus.mgc"
+        relabs = sorted(f for f in report_files if f.name.endswith('.motus.relab'))
+        mgcs = {}
+        for f in report_files:
+            if f.name.endswith('.motus.mgc'):
+                if not f.name.endswith(mgc_suffix) or f.name == mgc_suffix:
+                    raise ValueError(f"{f} is not named <sample>{mgc_suffix}")
+                mgcs[f.name[:-len(mgc_suffix)]] = f
+        if not relabs:
+            raise ValueError("No .motus.relab files among the mOTUs inputs")
+        rows = []
+        for relab in relabs:
+            if not relab.name.endswith(relab_suffix) or relab.name == relab_suffix:
+                raise ValueError(f"{relab} is not named <sample>{relab_suffix}")
+            sample = relab.name[:-len(relab_suffix)]
+            df = read_motus_table(relab)
+            total = df['value'].sum()
+            unassigned = df.loc[is_unassigned(df['motu']), 'value'].sum()
+            unclassified = unassigned / total if total > 0 else 1.0
+            if sample not in mgcs:
+                raise ValueError(f"No marker gene cluster table (<sample>{mgc_suffix}) for sample {sample}")
+            mgc = pd.read_csv(mgcs[sample], sep='\t', comment='#')
+            if 'INSERT_RAW' not in mgc.columns:
+                raise ValueError(f"{mgcs[sample]} has no INSERT_RAW column")
+            rows.append({
+                'Id': sample,
+                'mOTUs DB': self.db_name,
+                'Unclassified': round(float(unclassified), 6),
+                'Classified': round(1.0 - float(unclassified), 6),
+                'Marker inserts': int(round(float(mgc['INSERT_RAW'].sum()))),
+            })
+        return pd.DataFrame(rows, columns=['Id', 'mOTUs DB', 'Unclassified', 'Classified', 'Marker inserts'])
+
     def merge_with_reads_report(
         self,
         taxonomy_data: pd.DataFrame,
@@ -238,20 +292,29 @@ class TaxonomyReportGenerator:
         width = fs.width_class(n_samples)
         fig, ax = plt.subplots(figsize=fs.figsize(width, n_samples * lay['cell_mm'] + 24), layout='constrained')
         y = range(n_samples)
-        ax.barh(y, classified, color=fs.CATEGORY[0], height=0.8, lw=0, label='classified')
-        ax.barh(y, unclassified, left=classified, color=fs.NOT_DETECTED, height=0.8, lw=0, label='unclassified')
+        # mOTUs: shares of the marker-gene inserts, never of the reads
+        motus = self.profiler == 'motus'
+        ax.barh(y, classified, color=fs.CATEGORY[0], height=0.8, lw=0,
+                label='assigned to a mOTU' if motus else 'classified')
+        ax.barh(y, unclassified, left=classified, color=fs.NOT_DETECTED, height=0.8, lw=0,
+                label='unassigned' if motus else 'unclassified')
         fs.sample_ticks(ax, samples, set(), 'y', lay['fs'])
         ax.tick_params(axis='y', length=0)
         ax.set_ylim(n_samples - 0.5, -0.5)
         ax.set_xlim(0, 100)
-        ax.set_xlabel('% of reads')
+        ax.set_xlabel('% of marker-gene inserts' if motus else '% of reads')
         db = ''
         if db_col in plot_data.columns:
             db_names = plot_data[db_col].astype(str).unique()
             db = db_names[0] if len(db_names) == 1 else ', '.join(db_names)
         fig.legend(loc='outside lower center', ncol=2, handlelength=1.2,
                    title=f'{plot_title_prefix}{f" ({db})" if db else ""}')
-        source = pd.DataFrame({'sample': samples, 'pct_classified': classified, 'pct_unclassified': unclassified})
+        if motus:
+            source = pd.DataFrame({'sample': samples, 'pct_inserts_assigned': classified,
+                                   'pct_inserts_unassigned': unclassified,
+                                   'marker_inserts': rows['Marker inserts'].values})
+        else:
+            source = pd.DataFrame({'sample': samples, 'pct_classified': classified, 'pct_unclassified': unclassified})
         if db:
             source['database'] = db
         fs.save(fig, output_path.parent, output_path.stem, source)
@@ -275,6 +338,8 @@ class TaxonomyReportGenerator:
         # Parse reports based on profiler type
         if self.profiler == 'kraken2':
             taxonomy_data = self.parse_kraken2_reports(report_files)
+        elif self.profiler == 'motus':
+            taxonomy_data = self.parse_motus_profiles(report_files)
         else:
             taxonomy_data = self.parse_per_sample_reports(report_files)
         

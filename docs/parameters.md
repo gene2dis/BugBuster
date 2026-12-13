@@ -94,8 +94,8 @@ Complete reference for all BugBuster pipeline parameters.
 ### `--taxonomic_profiler`
 - **Type**: String
 - **Default**: `sylph` (was `sourmash` before 2.0.0)
-- **Options**: `kraken2`, `sourmash`, `sylph`, a comma-separated list of them (`sylph,kraken2`), or `none`
-- **Description**: Tool, or tools, for taxonomic profiling at read level. With a list, every listed profiler runs on the same clean reads and keeps its own files under `02_taxonomy/`, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: it keeps the names of a one-profiler run (`Reads_report_taxonomy.csv`, the summary's `taxonomy_*` tables and the `samples_qc` columns `n_species`, `shannon`, `classified_fraction`, `taxonomy_db`), and each further profiler gets `Reads_report_taxonomy_<profiler>.csv`, `taxonomy_<profiler>_*`, `watchlist_<profiler>` and the same four sample columns ending in `_<profiler>`. A list writes `pipeline_info/taxonomic_profilers.tsv` (profiler, database, primary). Each listed profiler needs its database; a name listed twice, an unknown name or `none` in a list stops the launch, as do two listed profilers with the same database label under `--create_phyloseq_rds` (their `<db>_phyloseq.RDS` would share a name). `sylph` profiles the paired clean reads by containment ANI against a sylph genome database (`sylph profile -u`) and turns the genome hits into lineages with sylph-tax; like `kraken2`, it uses R1/R2 only (a singleton file would be a separate sylph sample). The default `sylph` downloads its database (GTDB r232, 19 GB) unless `--custom_sylph_db` and `--custom_sylph_taxonomy` are set. Results from different profilers (or databases) are not comparable, so keep `--taxonomic_profiler sourmash` to extend a series of runs made with the old default
+- **Options**: `kraken2`, `sourmash`, `sylph`, `motus`, a comma-separated list of them (`sylph,kraken2`), or `none`
+- **Description**: Tool, or tools, for taxonomic profiling at read level. With a list, every listed profiler runs on the same clean reads and keeps its own files under `02_taxonomy/`, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: it keeps the names of a one-profiler run (`Reads_report_taxonomy.csv`, the summary's `taxonomy_*` tables and the `samples_qc` columns `n_species`, `shannon`, `classified_fraction`, `taxonomy_db`), and each further profiler gets `Reads_report_taxonomy_<profiler>.csv`, `taxonomy_<profiler>_*`, `watchlist_<profiler>` and the same four sample columns ending in `_<profiler>`. A list writes `pipeline_info/taxonomic_profilers.tsv` (profiler, database, primary). Each listed profiler needs its database; a name listed twice, an unknown name or `none` in a list stops the launch, as do two listed profilers with the same database label under `--create_phyloseq_rds` (their `<db>_phyloseq.RDS` would share a name). `sylph` profiles the paired clean reads by containment ANI against a sylph genome database (`sylph profile -u`) and turns the genome hits into lineages with sylph-tax; like `kraken2`, it uses R1/R2 only (a singleton file would be a separate sylph sample). `motus` profiles them with mOTUs 4.1 on marker genes (R1/R2 only; database `--motus_db`, 5.6 GB): its classified fraction is a share of marker-gene inserts, not of reads, and a profile on few inserts is low-confidence ([section 7.3](manual.md#taxonomy-tables-02_taxonomytables)). The default `sylph` downloads its database (GTDB r232, 19 GB) unless `--custom_sylph_db` and `--custom_sylph_taxonomy` are set. Results from different profilers (or databases) are not comparable, so keep `--taxonomic_profiler sourmash` to extend a series of runs made with the old default
 - **Example**: `--taxonomic_profiler kraken2`, `--taxonomic_profiler sylph,kraken2`
 
 ### `--include_binning`
@@ -282,6 +282,14 @@ Complete reference for all BugBuster pipeline parameters.
 - **Description**: Sylph database selection: GTDB representative genomes (c200 builds), downloaded together with the sylph-tax taxonomy metadata of the same release (~5-13 MB) into `<databases_dir>/sylph/<key>/sylph_db/`
 - **Example**: `--sylph_db gtdb_r226`
 
+### `--motus_db`
+- **Type**: String
+- **Default**: `4.1`
+- **Options**: `4.1`
+- **Description**: mOTUs marker gene database, used when `--taxonomic_profiler` lists `motus`: `db_mOTU.tar.gz` of Zenodo record 20322482 (size and md5 checked), extracted into `<databases_dir>/motus/<key>/motus_db/db_mOTU/`. 124,295 mOTUs with GTDB R226 lineages; CC BY 4.0
+- **Size**: 5.6 GB download, 9.1 GB stored
+- **Example**: `--motus_db v4.1`
+
 ### `--kmarvel_db`
 - **Type**: String
 - **Default**: `card_v4.0.1`
@@ -460,6 +468,11 @@ Override automatic downloads by providing custom database paths:
 - **Type**: String (file path)
 - **Description**: Path to a local sylph-tax metadata file matching the sylph database: genome accession, a tab, and a `d__...;p__...;...;s__...` lineage per line (`.tsv` or `.tsv.gz`). Use the file `sylph-tax download` fetches for a pre-built database (e.g. `gtdb_r232_metadata.tsv.gz`), or write your own for custom genomes. Must be given together with `--custom_sylph_db`
 - **Example**: `--custom_sylph_taxonomy /path/to/gtdb_r232_metadata.tsv.gz`
+
+### `--custom_motus_db`
+- **Type**: String (directory path)
+- **Description**: Path to a local mOTUs database: the directory that holds `db_mOTU/` (what `motus profile -db` takes), not `db_mOTU/` itself. It skips the download. A copy extracted by hand needs the empty file `db_mOTU/db_mOTU.downloaded`, which `motus downloadMGDB` writes and `motus profile` asks for; both are checked at launch. Outputs are then labelled with the directory's name (`motus_<name>_otu_table.tsv`, `<name>` in the `mOTUs DB` column) instead of the `--motus_db` key
+- **Example**: `--custom_motus_db /path/to/motus/4.1`
 
 ### `--custom_checkm2_db`
 - **Type**: String (file path)
@@ -642,6 +655,23 @@ FastP's filters below; the switches are `--quality_control` and `--nonpareil` (s
 - **Default**: unset (sylph's automatic estimate)
 - **Description**: Read sequence identity passed to `sylph profile --read-seq-id`. It drives sylph's unknown-fraction estimate (`-u`), i.e. the `Classified` column of `02_taxonomy/tables/Reads_report_taxonomy.csv` and the estimated read pairs per genome; relative abundance is not affected. Reads from genomes absent from the database can skew the automatic estimate towards 100% classified (on simulated reads with 1/3 unknown: automatic 100%, `100` gave 66.1% against a true 66.7%), so set it when `Classified` looks too high
 - **Example**: `--sylph_read_seq_id 99.5` (typical Illumina)
+
+### `--motus_min_marker_genes`
+- **Type**: Integer (1 to 10)
+- **Default**: `3` (mOTUs' default)
+- **Description**: `motus profile -g`: the number of marker genes that must be detected to call a mOTU. Higher is stricter (fewer mOTUs, fewer false positives), lower more sensitive
+- **Example**: `--motus_min_marker_genes 5`
+
+### `--motus_count_mode`
+- **Type**: String
+- **Default**: `INSERT_SCALED` (mOTUs' default)
+- **Options**: `INSERT_RAW`, `INSERT_NORM`, `INSERT_SCALED`, `BASE_RAW`, `BASE_NORM`
+- **Description**: `motus profile -y`: the unit of mOTUs' counts (`02_taxonomy/motus/<sample>*.motus`, `motus_<db>_read_counts.tsv`, the summary's `motus_count`): inserts or bases on the marker genes, raw, normalised by gene length, or scaled back to whole numbers. The same mOTUs are detected in every mode, but mOTUs computes its relative abundance and its unassigned share from the chosen unit: the OTU table, the summary's `relative_abundance` and `Classified` change with it (on 10,000 public read pairs: up to 3 percentage points per mOTU, unassigned 3.5 % with `INSERT_SCALED` against 1.9 % with `INSERT_RAW`). Use one mode for all the batches of a study; the summary does not check it when merging batches. The marker-insert count of the sample (`Marker inserts`, `motus_marker_inserts`) is always `INSERT_RAW`
+- **Example**: `--motus_count_mode INSERT_RAW`
+
+### mOTUs outputs
+What mOTUs' tables hold (marker-gene inserts, the meaning of `Classified`, abundance among the
+assigned mOTUs, GTDB R226) is explained in the manual, [section 7.3](manual.md#taxonomy-tables-02_taxonomytables).
 
 ### Sylph outputs
 The sylph tables (relative abundance, estimated read pairs per genome, the `Classified`

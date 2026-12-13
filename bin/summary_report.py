@@ -277,6 +277,16 @@ def caveats(ctx):
                    "profiled community.")
     elif profiler:
         out.append("Taxonomic abundance is relative to the profiled community.")
+    mo = s.get("motus")
+    if mo:
+        few = (f" Here the profiles rest on {mo['inserts_min']:,} to {mo['inserts_max']:,} marker-gene inserts per "
+               "sample (samples_qc motus_marker_inserts)." if mo.get("inserts_min") is not None else "")
+        out.append("mOTUs profiles the reads on its marker genes only, a small share of a sample, and its classified "
+                   "fraction is the share of those marker-gene inserts assigned to a mOTU, not a share of reads. A "
+                   "profile resting on few marker inserts (a small or low-biomass sample) is low-confidence: mOTUs "
+                   "then calls few species and leaves a large unassigned share." + few + " Its taxonomy is the GTDB "
+                   + (f"release {mo['gtdb']}" if mo.get("gtdb") else "release") + " of the mOTUs database, which can "
+                   "differ from the release another profiler's database uses.")
     # the watchlist is read only by the taxonomy section and RGI's host check, so its caveats need one of them
     watch = ctx.get("watchlist") is not None and (bool(profiler) or "RGI" in am)
     editable = (["tier rules (assets/arg_priority_tiers.tsv)"] if am else []) + \
@@ -452,6 +462,10 @@ def build(ctx, assets):
                                                                   "low_depth", "depth_class", "classified_fraction",
                                                                   "n_species", "shannon", "acquired_genes"]
               if c in qc_cols]
+    # mOTUs as the primary profiler: its classified fraction is a share of marker-gene inserts, shown in the
+    # taxonomy section with the insert count, not in the overview's read columns
+    if (s.get("motus") or {}).get("primary"):
+        pdf_qc.remove("classified_fraction") if "classified_fraction" in pdf_qc else None
     ov.table("samples", qc[qc_cols], "samples_qc", "Per-sample summary: read pairs per step, depth class, profile "
              "and ARG counts (samples_qc; every column is described in the data dictionary).", pdf_columns=pdf_qc)
     secs.append(ov)
@@ -477,6 +491,19 @@ def build(ctx, assets):
                     "profiler": entry.get("profiler", ""), "several": bool(several),
                     "primary": bool(entry["primary"]), "primary_profiler": primary_name,
                     "table_stem": stem}
+        # the mOTUs section: marker-gene inserts and the assigned share (only when this section is mOTUs', so
+        # the other sections' facts are as before)
+        mo = s.get("motus")
+        if mo and mo["primary"] == bool(entry["primary"]) and (entry.get("profiler", "motus") == "motus"):
+            # the numbers as text, so the HTML and the PDF format them the same way
+            rest = ""
+            if mo.get("inserts_min") is not None:
+                rest = (f"Here the profiles rest on {mo['inserts_min']:,} to {mo['inserts_max']:,} marker-gene inserts "
+                        f"per sample (median {mo['inserts_median']:,}, column motus_marker_inserts of the sample table)")
+                if mo.get("assigned_min") is not None:
+                    rest += f", of which {mo['assigned_min']:.1f} to {mo['assigned_max']:.1f} % were assigned to a mOTU"
+                rest += ". That share is of marker-gene inserts, not of reads."
+            tx.facts["motus"] = dict(mo, inserts_text=rest)
         for k in tx.facts["keys"].values():
             tx.fig(k)
         of = f" ({entry['profiler']})" if several else ""

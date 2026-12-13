@@ -88,19 +88,24 @@
 
   <text class="rl" x="364" y="157">Taxonomy</text>
   <g class="box on" transform="translate(452,134)">
-    <rect width="184" height="36" rx="6"/>
-    <text class="n" x="92" y="15">sylph + sylph-tax</text>
-    <text class="d" x="92" y="28">GTDB r232</text>
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">sylph + sylph-tax</text>
+    <text class="d" x="68" y="28">GTDB r232</text>
   </g>
-  <g class="box" transform="translate(645,134)">
-    <rect width="184" height="36" rx="6"/>
-    <text class="n" x="92" y="15">Kraken2 + Bracken</text>
-    <text class="d" x="92" y="28">standard-8</text>
+  <g class="box" transform="translate(597,134)">
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">Kraken2 + Bracken</text>
+    <text class="d" x="68" y="28">standard-8</text>
   </g>
-  <g class="box" transform="translate(838,134)">
-    <rect width="184" height="36" rx="6"/>
-    <text class="n" x="92" y="15">sourmash</text>
-    <text class="d" x="92" y="28">GTDB R220 k31</text>
+  <g class="box" transform="translate(742,134)">
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">sourmash</text>
+    <text class="d" x="68" y="28">GTDB R220 k31</text>
+  </g>
+  <g class="box" transform="translate(887,134)">
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">mOTUs</text>
+    <text class="d" x="68" y="28">marker genes, 4.1</text>
   </g>
 
   <text class="rl" x="364" y="203">ARGs</text>

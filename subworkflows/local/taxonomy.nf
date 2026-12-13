@@ -8,6 +8,7 @@
         kraken2:  KRAKEN2 (nf-core kraken2/kraken2) -> BRACKEN (nf-core bracken/bracken)
         sourmash: SOURMASH (sketch, gather, tax annotate)
         sylph:    SYLPH_PROFILE -> SYLPH_TAXPROF (sylph-tax)
+        motus:    MOTUS_PROFILE (mOTUs 4, marker genes)
     then, once per profiler, TAXONOMY_REPORT (Python: Reads_report.csv with
     the classified fraction, composition plots) and TAXONOMY_PHYLOSEQ
     (Python: phyloseq-compatible OTU / taxonomy / read-count tables), and
@@ -31,6 +32,7 @@ include { BRACKEN_BRACKEN as BRACKEN } from '../../modules/nf-core/bracken/brack
 include { SOURMASH             } from '../../modules/local/sourmash/main'
 include { SYLPH_PROFILE        } from '../../modules/local/sylph_profile/main'
 include { SYLPH_TAXPROF        } from '../../modules/local/sylph_taxprof/main'
+include { MOTUS_PROFILE        } from '../../modules/local/motus/main'
 include { TAXONOMY_REPORT      } from '../../modules/local/taxonomy_report/main'
 include { TAXONOMY_PHYLOSEQ    } from '../../modules/local/taxonomy_phyloseq/main'
 include { PHYLOSEQ_CONVERTER   } from '../../modules/local/phyloseq_converter/main'
@@ -44,6 +46,7 @@ workflow TAXONOMY {
     sourmash_db     // channel: path(sourmash_db)
     sylph_db        // channel: path(sylph_db)
     sylph_taxonomy  // channel: path(sylph-tax metadata)
+    motus_db        // channel: path(mOTUs database: the parent of db_mOTU/)
 
     main:
     ch_versions = channel.empty()
@@ -149,6 +152,37 @@ workflow TAXONOMY {
                 .collect(sort: true)
                 .map { files -> [ 'sylph', sylph_db_name, files ] })
         ch_sylph_profiles = SYLPH_PROFILE.out.profile.map { _meta, profile -> profile }
+    }
+
+    //
+    // mOTUs taxonomic profiling (marker genes)
+    //
+    if ( 'motus' in profilers ) {
+        // Paired reads only, as for kraken2 and sylph: mOTUs' -s (unpaired
+        // reads) was not measured (roadmap Phase 34a)
+        MOTUS_PROFILE(
+            reads.map { meta, reads_files ->
+                [ meta, reads_files.size() > 2 ? reads_files[0..1] : reads_files ]
+            },
+            motus_db.first(),
+            db_labels.motus
+        )
+        ch_versions = ch_versions.mix(MOTUS_PROFILE.out.versions.first())
+
+        // the report reads each sample's relative abundances (the unassigned
+        // share) and marker gene cluster table (the marker inserts)
+        ch_report_in = ch_report_in.mix(
+            MOTUS_PROFILE.out.relab.map { _meta, relab -> relab }
+                .mix(MOTUS_PROFILE.out.mgc.map { _meta, mgc -> mgc })
+                .collect(sort: true)
+                .map { files -> [ 'motus', db_labels.motus, files ] })
+        // Phyloseq-compatible tables and plots: relative abundance among the
+        // assigned mOTUs in the OTU table, mOTUs' own counts beside it
+        ch_phyloseq_in = ch_phyloseq_in.mix(
+            MOTUS_PROFILE.out.counts.map { _meta, counts -> counts }
+                .mix(MOTUS_PROFILE.out.relab.map { _meta, relab -> relab })
+                .collect(sort: true)
+                .map { files -> [ 'motus', db_labels.motus, files ] })
     }
 
     if ( profilers ) {

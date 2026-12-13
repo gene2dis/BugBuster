@@ -33,7 +33,7 @@ input:
       pattern: "*.fastp.json"
   - taxonomy_tables:
       type: file
-      description: TAXONOMY_PHYLOSEQ OTU, taxonomy and (sylph) read-count tables; empty without a profiler
+      description: TAXONOMY_PHYLOSEQ OTU, taxonomy and (sylph, mOTUs) read-count tables; empty without a profiler
       pattern: "*_{otu_table,tax_table,read_counts}.tsv"
   - sylph_profiles:
       type: file

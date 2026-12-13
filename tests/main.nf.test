@@ -2731,6 +2731,145 @@ nextflow_pipeline {
         }
     }
 
+    test("Stub run with sylph,motus runs mOTUs as a further profiler") {
+        // roadmap Phase 34d (TP2): mOTUs is one more value of the profiler list
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "sylph,motus"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_motus_db       = "${projectDir}/tests/data/motus/toy_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def names = workflow.trace.tasks().collect { task -> task.name }
+            assert names.count { n -> n.contains("MOTUS_PROFILE (") } == 2
+            assert names.count { n -> n.contains("SYLPH_PROFILE (") } == 2
+            assert names.count { n -> n.contains("FORMAT_MOTUS_DB") } == 0
+            assert names.count { n -> n.contains("TAXONOMY_REPORT (") } == 2
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (motus-toy_db)") }
+            assert names.count { n -> n.contains("TAXONOMY_PHYLOSEQ (") } == 2
+
+            def tax = "${outputDir}/02_taxonomy"
+            // the three tables and the log per sample; the label is the custom directory's name
+            ["motus", "motus.relab", "motus.mgc", "motus.log"].each { ext ->
+                assert path("${tax}/motus/test_sample1_motus_toy_db.${ext}").exists()
+                assert path("${tax}/motus/test_sample2_motus_toy_db.${ext}").exists()
+            }
+            assert path("${tax}/tables/motus_toy_db_otu_table.tsv").exists()
+            assert path("${tax}/tables/motus_toy_db_tax_table.tsv").exists()
+            assert path("${tax}/tables/motus_toy_db_read_counts.tsv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy_motus.csv").exists()
+            assert path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").text ==
+                "profiler\tdatabase\tprimary\nsylph\tsylph_test_db\ttrue\nmotus\ttoy_db\tfalse\n"
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("MOTUS_PROFILE")
+            assert vtext.contains("motus: 4.1.0")
+        }
+    }
+
+    test("Stub run with motus alone prepares the registry database") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "motus"
+                // the registry key given explicitly: a key that reads as a
+                // number ("4.1") would fail the schema's string check
+                motus_db              = "v4.1"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def names = workflow.trace.tasks().collect { task -> task.name }
+            assert names.count { n -> n.contains("FORMAT_MOTUS_DB") } == 1
+            assert names.count { n -> n.contains("MOTUS_PROFILE (") } == 2
+            assert names.count { n -> n.contains("SYLPH") } == 0
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (motus-v4.1)") }
+
+            // stored by registry key, with the marker file motus profile needs
+            assert path("${outputDir}/../databases/stub/motus/v4.1/motus_db/db_mOTU/db_mOTU.downloaded").exists()
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/motus/test_sample1_motus_v4.1.motus").exists()
+            assert path("${tax}/tables/motus_v4.1_otu_table.tsv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert !path("${tax}/tables/Reads_report_taxonomy_motus.csv").exists()
+            assert !path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").exists()
+        }
+    }
+
+    test("Rejects --custom_motus_db without the db_mOTU.downloaded marker file") {
+        // a tarball extracted by hand has no marker, and motus profile would
+        // refuse it in every task
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode      = "none"
+                taxonomic_profiler = "sylph,motus"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_motus_db    = "${projectDir}/tests/data/motus/no_marker"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert (workflow.stdout + workflow.stderr).join("\n").contains("has no db_mOTU.downloaded file")
+        }
+    }
+
+    test("Rejects --custom_motus_db that is db_mOTU itself") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode      = "none"
+                taxonomic_profiler = "motus"
+                // db_mOTU/ itself, not its parent
+                custom_motus_db    = "${projectDir}/tests/data/motus/toy_db/db_mOTU"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert (workflow.stdout + workflow.stderr).join("\n").contains("holds no db_mOTU/ directory")
+        }
+    }
+
     test("A one-profiler run publishes no taxonomic_profilers.tsv and removes a stale one") {
         options "-stub"
 

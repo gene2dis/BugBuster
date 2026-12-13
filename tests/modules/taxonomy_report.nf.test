@@ -106,4 +106,40 @@ nextflow_process {
             assert process.out.report.get(0)[0] == 'kraken2'
         }
     }
+
+    test("merges mOTUs' assigned share and marker inserts (.relab and .mgc tables)") {
+        // roadmap Phase 34d: Classified = 1 - the unassigned row's share (marker-gene inserts, not reads)
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            process {
+                """
+                input[0] = [ 'motus', '4.1', [
+                    file("${projectDir}/tests/data/taxonomy/sampleA_motus_4.1.motus.relab", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleA_motus_4.1.motus.mgc", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleB_motus_4.1.motus.relab", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleB_motus_4.1.motus.mgc", checkIfExists: true)
+                ] ]
+                def reads = file("${outputDir}/reads/Reads_report.csv")
+                reads.parent.mkdirs()
+                reads.text = "Id,Raw reads,Fastp,Clean reads (contaminants removed)\\nsampleA,130000,124000,120000\\nsampleB,5000,4400,4000\\n"
+                input[1] = reads
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.report.get(0)[0] == 'motus'
+
+            def lines = path(process.out.report.get(0)[1]).readLines()
+            assert lines[0] == "Id,Raw reads,Fastp,Clean reads (contaminants removed),mOTUs DB,Unclassified,Classified,Marker inserts"
+            assert lines.contains("sampleA,130000,124000,120000,4.1,0.01414,0.98586,50690")
+            assert lines.contains("sampleB,5000,4400,4000,4.1,0.035034,0.964966,10427")
+            assert process.out.plots.get(0).collect { f -> file(f).name }.sort() ==
+                ["motus_assigned_marker_inserts.csv", "motus_assigned_marker_inserts.pdf",
+                 "motus_assigned_marker_inserts.png", "motus_assigned_marker_inserts.svg"]
+        }
+    }
 }

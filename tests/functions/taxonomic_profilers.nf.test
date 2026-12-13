@@ -54,6 +54,15 @@ nextflow_function {
         }
     }
 
+    test("motus is a valid profiler, alone or in a list") {
+        function "taxonomicProfilersError"
+        when { function { """input[0] = 'sylph,motus'""" } }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     test("'none' alone has no error") {
         function "taxonomicProfilersError"
         when { function { """input[0] = 'none'""" } }

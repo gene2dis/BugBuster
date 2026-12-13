@@ -33,8 +33,34 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **mOTUs as a taxonomic profiler** (`--taxonomic_profiler motus`, alone or in a list such as `sylph,motus`;
+  roadmap Phase 34d). `MOTUS_PROFILE` runs mOTUs 4.1.0 (`motus profile`, 8 CPUs, 20 GB) on R1 and R2 of the
+  clean reads and publishes each sample's counts, relative abundance, marker gene cluster table and log under
+  `02_taxonomy/motus/`; the alignment is not kept. The database is the mOTUs marker gene database 4.1
+  (`--motus_db v4.1`: 5.6 GB download, size and md5 checked, 9.1 GB stored under `<databases_dir>/motus/v4.1/`) or
+  a local copy (`--custom_motus_db`, the directory that holds `db_mOTU/`; the launch stops when `db_mOTU/` or its
+  `db_mOTU.downloaded` file is missing). `--motus_min_marker_genes` (`-g`, 3) and `--motus_count_mode` (`-y`,
+  `INSERT_SCALED`) are mOTUs' defaults; the count mode also changes mOTUs' relative abundances, so keep one
+  mode within a study. Mates must carry the same read name (mOTUs' own check; a task with `<read>.1` /
+  `<read>.2` names fails with what to do). What differs from the other profilers:
+  - mOTUs counts read pairs on marker genes only, a small share of a sample (0.08 to 0.45 % of the reads when
+    measured). Its `Classified` is the share of those marker-gene inserts assigned to a mOTU, not a share of
+    reads, and is not comparable with another profiler's. Its plot in `02_taxonomy/figures/` is
+    `motus_assigned_marker_inserts`.
+  - `Reads_report_taxonomy*.csv` gains `Marker inserts` and the summary's `samples_qc` gains
+    `motus_marker_inserts`: the number of inserts a sample's profile rests on. A profile on few inserts (about
+    1,800 on a 2 M-pair sample, with 23 to 36 % unassigned) is low-confidence; there is no threshold and no flag.
+  - Abundance in the OTU table and the summary is the share among the assigned mOTUs. Rows are mOTU ids: two
+    mOTUs can carry one species name. `motus_<db>_read_counts.tsv` and the summary's `motus_count` column
+    (in place of `est_read_pairs`) hold mOTUs' own counts.
+  - The taxonomy is the GTDB release of the mOTUs database (R226 for `v4.1`), which can differ from the release
+    of another profiler's database in the same run.
+  - With mOTUs as the primary (first listed) profiler, the read-fate figure has no "classified" panel.
+  - A sample with no read on a marker gene gets header-only tables (mOTUs itself stops with an error there).
+  A run that does not list `motus` keeps every output; in its summary only the list of
+  `--taxonomic_profiler` values in `LLM_GUIDE.md` names it.
 - **Several taxonomic profilers in one run** (`--taxonomic_profiler sylph,kraken2`; roadmap Phase 34c). The
-  option takes a comma-separated list of `sylph`, `kraken2` and `sourmash`: every listed profiler runs on the
+  option takes a comma-separated list of `sylph`, `kraken2`, `sourmash` and `motus`: every listed profiler runs on the
   same clean reads and keeps its own files under `02_taxonomy/`, its own summary tables and its own report
   section. Nothing is combined across profilers. The first listed is the primary one and keeps every name of a
   one-profiler run; each further profiler gets `02_taxonomy/tables/Reads_report_taxonomy_<profiler>.csv`, the
