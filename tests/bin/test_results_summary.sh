@@ -3182,6 +3182,13 @@ assert round(d.at["sampleA", "arg_detection_reads_args_oap"], 2) == 7.75, d.at["
 assert round(d.at["sampleA", "arg_detection_reads_rgi"], 2) == 19.97
 v = pd.read_csv("an_cut/tables/diversity.tsv", sep="\t")
 assert {"SARG subtypes with >= 4 read hits", "ARO terms with coverage >= 95 %"} <= set(v["counting_rule"]), set(v["counting_rule"])
+# cutoffs of 100 %: no crash, a finite detection limit, and the curve's full-depth value is the richness
+md, index = run("an_cut100", "--rgi-min-coverage", "100", "--kmarvel-min-coverage", "100")
+d = pd.read_csv("an_cut100/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+c = pd.read_csv("an_cut100/tables/arg_rarefaction.tsv", sep="\t")
+full = c[(c["sample"] == "sampleA") & (c["method"] == "rgi") & (c["read_fraction"] == 1)]["expected_richness"].iloc[0]
+assert full == d.at["sampleA", "arg_richness_rgi"], (full, d.at["sampleA", "arg_richness_rgi"])
+assert round(d.at["sampleA", "arg_detection_reads_rgi"], 2) == round(d.at["sampleA", "arg_detection_reads_kmarvel"], 2) == 46.05
 r = subprocess.run([sys.executable, sys.argv[1], "--results", "an/results", "--outdir", "an_bad", "--no-excel", "--no-pdf",
                     "--min-arg-saturation", "1.5"], capture_output=True, text=True)
 assert r.returncode != 0 and "--min-arg-saturation" in r.stdout + r.stderr, r.stdout + r.stderr

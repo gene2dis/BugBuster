@@ -8,7 +8,8 @@ merge of results directories gives each sample the values of its own directory.
   ARGs-OAP: binomial thinning of each SARG subtype's read hits. K-MARVEL and RGI report a gene from the share of
   its reference the reads cover, so their curve is a coverage model (Lander-Waterman), not a thinning.
 - half-depth ratio (arg_saturation_<method>): expected richness at half the reads / richness at full depth.
-- detection limit: the reads a 1 kb gene needs to pass the method's rule with 95 % probability.
+- detection limit: the reads a gene needs to pass the method's rule (a 1 kb gene for a coverage rule; any gene
+  for a hit rule, with 95 % probability).
 
 What Phase 34a found against real subsamples: the thinning predicts ARGs-OAP's richness within about 8 %; the
 coverage model was off by up to 23 % on the one sample where K-MARVEL and RGI found genes, and reads low for RGI.
@@ -80,6 +81,8 @@ def rarefy_coverage(counts, lengths_nt, coverage, fractions=FRACTIONS, min_cov=0
     (reads x read length / gene length), never below the lam of 99.9 %. A gene counts when its predicted
     coverage reaches min_cov: a step, not a probability."""
     floor = -math.log(1.0 - FULL_COVERAGE)
+    # a cutoff above 99.9 % (100 has no finite depth) is met by the genes reported as fully covered
+    min_cov = min(min_cov, FULL_COVERAGE)
     lam = []
     for n, g, cv in zip(counts, lengths_nt, coverage):
         if cv < FULL_COVERAGE:
@@ -105,8 +108,8 @@ def detection_limit_hits(min_hits=1, prob=DETECTION_PROB):
 
 def detection_limit_coverage(min_cov, read_len=DEFAULT_READ_LENGTH, gene_nt=DETECTION_GENE_NT):
     """Reads that cover min_cov (0-1) of a gene of gene_nt bases under the same coverage model (its expected
-    covered share reaches min_cov; a threshold, not a probability)."""
-    return -math.log(1.0 - min_cov) * gene_nt / read_len
+    covered share reaches min_cov; a threshold, not a probability). A cutoff above 99.9 % is taken as 99.9 %."""
+    return -math.log(1.0 - min(min_cov, FULL_COVERAGE)) * gene_nt / read_len
 
 
 # ---------------------------------------------------------------- each method's gene rows
@@ -129,18 +132,24 @@ def rgi_rows(rgi_all, min_coverage_pct):
     length = r["gene_length_nt"].astype(float)
     reads = r["rgi_mapped_reads"].astype(float)
     return _rows(r["sample"].to_numpy(), r["aro_full_name"].to_numpy(), reads.to_numpy(), length.to_numpy(),
-                 cov.to_numpy(), (reads / length).to_numpy(), (cov * 100.0 >= min_coverage_pct).to_numpy())
+                 cov.to_numpy(), (reads / length).to_numpy(),
+                 (r["assembly_coverage"].astype(float) >= min_coverage_pct).to_numpy())
 
 
 def kmarvel_rows(calls):
-    """K-MARVEL: one row per published call (annotate_args' frame). reads = supporting read pairs; every published
-    call counts (K-MARVEL applied its own coverage cutoff, --kmarvel_min_coverage)."""
+    """K-MARVEL: one row per gene of its published calls (annotate_args' frame): the gene's representative call,
+    because alleles of one gene mostly share their reads (as samples_qc n_genes_kmarvel counts them). reads =
+    2 x supporting read pairs (K-MARVEL counts pairs; the coverage model and RGI count single reads); every
+    published gene counts (K-MARVEL applied its own coverage cutoff, --kmarvel_min_coverage)."""
     if calls is None or calls.empty:
         return _rows([], [], [], [], [], [], [])
-    reads = calls["supporting_reads"].astype(float).fillna(0)
+    if "gene_representative" in calls:
+        calls = calls[calls["gene_representative"].astype(bool)]
+    reads = 2.0 * calls["supporting_reads"].astype(float).fillna(0)
     length = calls["gene_length_nt"].astype(float)
     cov = (calls["assembly_coverage"].astype(float) / 100.0).clip(0, 1).fillna(0)
-    return _rows(calls["sample"].to_numpy(), calls["aro_full_name"].to_numpy(), reads.to_numpy(),
+    name = calls["gene"] if "gene" in calls else calls["aro_full_name"]
+    return _rows(calls["sample"].to_numpy(), name.to_numpy(), reads.to_numpy(),
                  length.to_numpy(), cov.to_numpy(), (reads / length).to_numpy(), np.ones(len(calls), dtype=bool))
 
 
@@ -175,6 +184,7 @@ def arg_depth(rows_by_method, ran_by_method, order, clean_pairs, read_length, rg
     richness 0 and a blank half-depth ratio."""
     div, curves = [], []
     depth = pd.DataFrame(index=pd.Index(order, name="sample"))
+    hit_limit = detection_limit_hits(args_oap_min_hits) if "args_oap" in ran_by_method else NAN
     for m in METHODS:
         if m not in ran_by_method:
             continue
@@ -195,11 +205,14 @@ def arg_depth(rows_by_method, ran_by_method, order, clean_pairs, read_length, rg
             div.append({"sample": s, "kind": "arg", "source": m, "unit": "gene", "filter": rule, **d})
             if m == "args_oap":
                 cur = rarefy(counted["reads"] if counted is not None else [], FRACTIONS, args_oap_min_hits)
-                det[s] = detection_limit_hits(args_oap_min_hits)
+                det[s] = hit_limit
             else:
                 min_cov = (rgi_min_coverage if m == "rgi" else kmarvel_min_coverage) / 100.0
-                cur = (rarefy_coverage(r["reads"], r["length_nt"], r["coverage"], FRACTIONS, min_cov, rl)
-                       if r is not None else [0.0] * len(FRACTIONS))
+                # RGI: over the counted genes (one under the cutoff now cannot pass it with fewer reads), so the
+                # curve's full-depth value is the richness whatever the cutoff
+                g = counted if m == "rgi" else r
+                cur = (rarefy_coverage(g["reads"], g["length_nt"], g["coverage"], FRACTIONS, min_cov, rl)
+                       if g is not None else [0.0] * len(FRACTIONS))
                 det[s] = detection_limit_coverage(min_cov, rl)
             rich[s] = d["richness"]
             sat[s] = cur[HALF] / cur[-1] if cur[-1] > 0 else NAN

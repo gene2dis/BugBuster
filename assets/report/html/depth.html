@@ -10,11 +10,11 @@
 {% endif %}
 {% if f.arg %}
 <h2>Resistance genes against depth</h2>
-<p>The rarefaction curves show how many genes each method would report with a share of the sample's reads{{ m.refs(s, figs=["arg_rarefaction_curves"]) }}. The half-depth ratio is the expected number of genes at half the reads over the number at full depth: near 1, halving the reads would lose few genes, so doubling them would probably add few; a low ratio means genes are still being gained with depth{% if f.threshold != "0" %}, and a ratio below {{ f.threshold }} is listed under Attention{% endif %}. A sample with no gene has no ratio.</p>
+<p>{% if f.curves %}The rarefaction curves show how many genes each method would report with a share of the sample's reads{{ m.refs(s, figs=["arg_rarefaction_curves"]) }}. {% endif %}The half-depth ratio is the expected number of genes at half the reads over the number at full depth: near 1, halving the reads would lose few genes, so doubling them would probably add few; a low ratio means genes are still being gained with depth{% if f.threshold != "0" %}, and a ratio below {{ f.threshold }} is listed under Attention{% endif %}. A sample with no gene has no ratio.</p>
 <ul>
 {% for line in s.lists.methods %}<li>{{ line }}</li>
 {% endfor %}</ul>
-<p>How far to trust it: for ARGs-OAP the curve is a thinning of its read hits, and it predicted the genes found in real subsamples within about 8 %. For K-MARVEL and RGI it is a coverage model, off by up to 23 % on the one sample tested, and it reads low for RGI (0.63 predicted where the real subsample gave 0.80). The ratio describes the genes a method reports under its own cutoff, not the genes present, and the Attention cutoff is provisional. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the arg_*_rpkg tables.</p>
+<p>How far to trust it. {{ f.trust }} The ratio describes the genes a method reports under its own cutoff, not the genes present, and the Attention cutoff is provisional. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the arg_*_rpkg tables.</p>
 {{ m.figure(s, "arg_rarefaction_curves", specs) }}
 {% endif %}
 {{ m.table(s, "depth") }}

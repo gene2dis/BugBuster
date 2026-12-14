@@ -63,7 +63,7 @@ TABLE_DOCS = {
             ("mean_read_length", "mean read length after fastp (mean of R1 and R2), bp"),
             ("nonpareil_coverage", "Nonpareil (--nonpareil): estimated average coverage (0-1) of the sample's "
                                    "community at its sequenced depth, from the redundancy of the k-mers of its R1 "
-                                   "reads; below --summary_min_nonpareil_coverage the overview adds a note"),
+                                   "reads; below --summary_min_nonpareil_coverage the sample is listed under Attention"),
             ("nonpareil_diversity", "Nonpareil's sequence diversity index Nd (the fitted curve's location on a log "
                                     "scale of sequencing effort; higher = more diverse); blank when the curve could "
                                     "not be fitted"),
@@ -119,7 +119,8 @@ TABLE_DOCS = {
             ("method", "the taxonomic profiler's name (as in --taxonomic_profiler) or the read-level ARG method "
                        "(kmarvel, rgi, args_oap)"),
             ("counted_unit", "what is counted: species (named species of the profile, as samples_qc n_species) or gene "
-                     "(K-MARVEL: a published call; RGI: an ARO term; ARGs-OAP: a SARG subtype)"),
+                     "(K-MARVEL: a gene of its published calls, alleles collapsed; RGI: an ARO term; ARGs-OAP: a SARG "
+                             "subtype)"),
             ("counting_rule", "the rule an entry passes to be counted, with the cutoff used"),
             ("richness", "entries counted (a profiler: samples_qc n_species; an ARG method: sequencing_depth "
                          "arg_richness_<method>). 0 = the method ran and counted nothing; the other columns are "
@@ -144,7 +145,8 @@ TABLE_DOCS = {
             ("nonpareil_coverage, nonpareil_diversity, nonpareil_depth_95pct", "Nonpareil's values, as in "
                                                                                "samples_qc (when --nonpareil ran)"),
             ("arg_richness_kmarvel, arg_richness_rgi, arg_richness_args_oap",
-             "genes the method reports in the sample after the summary's cutoff: K-MARVEL calls; RGI ARO terms "
+             "genes the method reports in the sample after the summary's cutoff: K-MARVEL genes (alleles of one gene "
+             "count once, as samples_qc n_genes_kmarvel); RGI ARO terms "
              "covered over at least --rgi_summary_min_coverage; SARG subtypes with at least "
              "--summary_args_oap_min_hits read hits"),
             ("arg_saturation_kmarvel, arg_saturation_rgi, arg_saturation_args_oap",
@@ -154,10 +156,11 @@ TABLE_DOCS = {
              "ARGs-OAP: from thinning its read hits (within about 8 % of real subsamples); K-MARVEL and RGI: from "
              "a coverage model that was off by up to 23 % on the one sample tested and reads low for RGI"),
             ("arg_detection_reads_kmarvel, arg_detection_reads_rgi, arg_detection_reads_args_oap",
-             "detection limit: the reads a 1 kb gene needs to pass the method's rule. ARGs-OAP: expected read hits "
-             "for at least --summary_args_oap_min_hits of them with 95 % probability. K-MARVEL and RGI: reads "
-             "whose expected coverage of the gene reaches the cutoff (--kmarvel_min_coverage; "
-             "--rgi_summary_min_coverage), at the sample's mean read length (150 without a fastp report)"),
+             "detection limit: the reads a gene needs to pass the method's rule. K-MARVEL and RGI: single reads "
+             "(not pairs) on a 1 kb gene whose expected coverage of it reaches the cutoff (--kmarvel_min_coverage; "
+             "--rgi_summary_min_coverage; a cutoff above 99.9 % is taken as 99.9 %), at the sample's mean read "
+             "length (150 without a fastp report). ARGs-OAP: expected read hits of a subtype for at least "
+             "--summary_args_oap_min_hits of them with 95 % probability, whatever its length"),
         ],
     },
     "arg_rarefaction": {
@@ -1267,16 +1270,23 @@ STAGE_PITFALLS = {
 }
 
 
-ARG_DEPTH_PITFALL = (
-    "ARG sequencing depth (sequencing_depth, arg_rarefaction): the half-depth ratio arg_saturation_<method> says "
-    "how much of what a method reports now it would still report with half the reads; it does not estimate how "
-    "many genes the sample holds, and a ratio near 1 does not rule out rare genes below the method's detection "
-    "limit (arg_detection_reads_<method>). It describes the genes that pass the summary's cutoffs (K-MARVEL's "
-    "coverage, --rgi_summary_min_coverage, --summary_args_oap_min_hits), so a stricter cutoff lowers it. Against "
-    "real subsamples the ARGs-OAP curve (thinning of read hits) was within about 8 %; the K-MARVEL and RGI curves "
-    "(a coverage model) were off by up to 23 % on the one sample tested, and the ratio read low for RGI (0.63 "
-    "predicted, 0.80 real). The Attention cutoff --summary_min_arg_saturation (0.8) is provisional. Diversity "
-    "values (diversity) of different methods are not comparable, and richness depends on depth.")
+def arg_depth_pitfall(methods):
+    """The caveat of the ARG depth tables, naming only the read-level methods of this summary."""
+    cov = [m for m in ("K-MARVEL", "RGI") if {"K-MARVEL": "kmarvel", "RGI": "rgi"}[m] in methods]
+    checked = []
+    if "args_oap" in methods:
+        checked.append("the ARGs-OAP curve (thinning of read hits) was within about 8 %")
+    if cov:
+        checked.append(f"the {' and '.join(cov)} curve{'s' if len(cov) > 1 else ''} (a coverage model) "
+                       f"{'were' if len(cov) > 1 else 'was'} off by up to 23 % on the one sample tested"
+                       + (", and the ratio read low for RGI (0.63 predicted, 0.80 real)" if "rgi" in methods else ""))
+    return ("ARG sequencing depth (sequencing_depth, arg_rarefaction): the half-depth ratio arg_saturation_<method> "
+            "says how much of what a method reports now it would still report with half the reads; it does not "
+            "estimate how many genes the sample holds, and a ratio near 1 does not rule out rare genes below the "
+            "method's detection limit (arg_detection_reads_<method>). It describes the genes that pass the summary's "
+            "cutoffs, so a stricter cutoff lowers it. Against real subsamples " + "; ".join(checked) + ". The "
+            "Attention cutoff --summary_min_arg_saturation (0.8) is provisional. Diversity values (diversity) of "
+            "different methods are not comparable, and richness depends on depth.")
 
 
 def stage_pitfalls(ctx):
@@ -1284,7 +1294,8 @@ def stage_pitfalls(ctx):
     ran = {st["key"] for statuses in ctx.get("stage_status", {}).values() for st, status in statuses
            if status.startswith("ran")}
     out = [text for key, text in STAGE_PITFALLS.items() if key in ran]
-    return out + ([ARG_DEPTH_PITFALL] if ctx.get("summary", {}).get("arg_depth") else [])
+    ad = ctx.get("summary", {}).get("arg_depth")
+    return out + ([arg_depth_pitfall(ad["methods"])] if ad else [])
 
 
 def pitfalls(ctx):
@@ -1489,7 +1500,7 @@ def llm_guide(ctx):
             "`rgi_host_check` for the likely host.",
             *(["- Was a sample sequenced deeply enough for its resistance genes? `tables/sequencing_depth.tsv`: "
                "`arg_saturation_<method>` (half-depth ratio; near 1 = few genes lost at half the reads) and "
-               "`arg_detection_reads_<method>` (reads a 1 kb gene needs to be reported); the curves are in "
+               "`arg_detection_reads_<method>` (reads a gene needs to be reported); the curves are in "
                "`tables/arg_rarefaction.tsv`. Read each method on its own, and treat the K-MARVEL and RGI ratios as "
                "approximate."] if s.get("arg_depth") else []),
             *(["- Alpha diversity of a sample: `tables/diversity.tsv`, one row per `method` (a profiler's species "

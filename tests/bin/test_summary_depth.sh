@@ -116,6 +116,32 @@ assert round(sd.detection_limit_coverage(0.9, 150), 2) == 15.35
 assert close(sd.detection_limit_coverage(0.8, 100), 1.5 * sd.detection_limit_coverage(0.8, 150))
 '
 
+check "a coverage cutoff of 100 %: a finite detection limit, and the fully covered genes counted" run '
+assert close(sd.detection_limit_coverage(1.0, 150), sd.detection_limit_coverage(0.999, 150))
+assert sd.rarefy_coverage([40, 40], [1000, 1000], [1.0, 0.98], [0.5, 1.0], 1.0, 150) == [0.0, 1.0]
+'
+
+check "rgi_rows: a gene exactly at the cutoff counts, whatever the cutoff" run '
+for cut in (29.0, 57.0, 58.0, 80.0, 100.0):
+    rgi = pd.DataFrame({"sample": ["s1", "s1"], "aro_full_name": ["x", "y"], "rgi_mapped_reads": [10, 10],
+                        "gene_length_nt": [1000, 1000], "assembly_coverage": [cut, cut - 0.01]})
+    r = sd.rgi_rows(rgi, cut).set_index("name")
+    assert bool(r.at["x", "counted"]) and not bool(r.at["y", "counted"]), (cut, r)
+    # the curve at full depth is the number counted
+    _, depth, curves = sd.arg_depth({"rgi": sd.rgi_rows(rgi, cut)}, {"rgi": {"s1"}}, ["s1"], {"s1": 1000.0}, {}, cut, 90.0, 3)
+    assert depth.at["s1", "arg_richness_rgi"] == 1 and curves["expected_richness"].iloc[-1] == 1.0, (cut, curves)
+'
+
+check "kmarvel_rows: one row per gene (its representative call), reads = 2 x supporting read pairs" run '
+calls = pd.DataFrame({"sample": ["s1"] * 3, "gene": ["TEM", "TEM", "KPC"], "aro_full_name": ["TEM-1", "TEM-256", "KPC-2"],
+                      "gene_representative": [True, False, True], "supporting_reads": [100.0, 99.0, 10.0],
+                      "gene_length_nt": [1000.0, 1000.0, 500.0], "assembly_coverage": [100.0, 100.0, 95.0]})
+r = sd.kmarvel_rows(calls).set_index("name")
+assert list(r.index) == ["TEM", "KPC"] and r.at["TEM", "reads"] == 200 and r.at["KPC", "reads"] == 20, r
+assert close(r.at["TEM", "abundance"], 0.2) and close(r.at["KPC", "abundance"], 0.04) and r["counted"].all()
+assert sd.kmarvel_rows(None).empty
+'
+
 check "args_oap_rows: hits counted per subtype, copies summed, the hit rule applied" run '
 hits = pd.DataFrame({"sample": ["s1"] * 5 + ["s2"], "sarg_subtype": ["a", "a", "a", "b", "b", "a"],
                      "copy": ["0.5", "0.25", "0.25", "0.1", "0.1", "1"]})

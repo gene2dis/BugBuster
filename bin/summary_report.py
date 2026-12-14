@@ -496,20 +496,31 @@ def build(ctx, assets):
                 else:
                     text += "no gene in any sample, so no ratio"
                 if len(det):
-                    text += (f"; a 1 kb gene needs about {det.median():.1f} expected read hits to pass the hit "
-                             "rule with 95 % probability"
+                    text += (f"; a subtype needs about {det.median():.1f} expected read hits to pass the hit "
+                             "rule with 95 % probability, whatever its length"
                              if m == "args_oap" else
                              f"; a 1 kb gene needs about {det.median():.1f} reads to reach the coverage cutoff")
                 per.append(text + ".")
             dp.lists["methods"] = per
-            dp.facts.update({"threshold": f"{ad['threshold']:g}",
+            # how far to trust the curves: only the methods of this summary are named
+            cov = [METHOD_LABELS[m] for m in ad["methods"] if m != "args_oap"]
+            trust = []
+            if "args_oap" in ad["methods"]:
+                trust.append("For ARGs-OAP the curve is a thinning of its read hits, and it predicted the genes "
+                             "found in real subsamples within about 8 %.")
+            if cov:
+                trust.append(f"For {' and '.join(cov)} it is a coverage model, off by up to 23 % on the one sample "
+                             "tested" + (", and it reads low for RGI (0.63 predicted where the real subsample gave "
+                                         "0.80)." if "rgi" in ad["methods"] else "."))
+            dp.facts.update({"threshold": f"{ad['threshold']:g}", "trust": " ".join(trust),
+                             "curves": any(r["key"] == "arg_rarefaction_curves" for r in records),
                              "method_names": ", ".join(METHOD_LABELS[m] for m in ad["methods"])})
             dp.fig("arg_rarefaction_curves")
         dcols = [c for c in sd.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
         dp.table("depth", sd[dcols], "sequencing_depth", "Sequencing depth per sample: clean read pairs"
                  + (", Nonpareil's coverage, diversity index and read pairs for 95 % coverage" if s.get("nonpareil")
                     else "")
-                 + (", and per read-level ARG method the genes counted, the half-depth ratio and the reads a 1 kb "
+                 + (", and per read-level ARG method the genes counted, the half-depth ratio and the reads a "
                     "gene needs (sequencing_depth; every column is described in the data dictionary)." if ad
                     else " (sequencing_depth)."))
         if "diversity" in t:

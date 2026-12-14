@@ -750,7 +750,7 @@ clean read pairs, and ARG calls carry a reporting tier. See the manual, section 
 ### `--summary_min_nonpareil_coverage`
 - **Type**: Number (0-1)
 - **Default**: `0.6`
-- **Description**: With `--nonpareil`: samples whose Nonpareil coverage is below this get a note in the report's overview and README (a large part of their community is unsampled, so a taxon or gene missing there is weak evidence, and an assembly recovers mainly the dominant populations). It does not change the low-depth flag (`--summary_min_clean_pairs`) or any table value
+- **Description**: With `--nonpareil`: samples whose Nonpareil coverage is below this are listed under Attention in the report's overview and in the README (a large part of their community is unsampled, so a taxon or gene missing there is weak evidence, and an assembly recovers mainly the dominant populations). It does not change the low-depth flag (`--summary_min_clean_pairs`) or any table value
 - **Example**: `--summary_min_nonpareil_coverage 0.8`
 
 ### `--summary_min_arg_saturation`

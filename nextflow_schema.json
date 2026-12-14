@@ -1373,7 +1373,7 @@
                     "default": 0.6,
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "With --nonpareil: samples whose Nonpareil coverage (0-1) is below this get a note in the summary's overview (a large part of their community is unsampled). The low-depth flag (--summary_min_clean_pairs) is not changed.",
+                    "description": "With --nonpareil: samples whose Nonpareil coverage (0-1) is below this are listed under Attention in the summary's overview (a large part of their community is unsampled). The low-depth flag (--summary_min_clean_pairs) is not changed.",
                     "fa_icon": "fas fa-filter"
                 },
                 "summary_min_arg_saturation": {

@@ -272,7 +272,13 @@ def arg_rarefaction(d):
         panels.append(alt.layer(lines, points).properties(width=max(200, 640 // len(d["methods"]) - 40), height=280,
                                                           title=m))
     chart = alt.hconcat(*panels, spacing=14)
-    return chart.add_params(sel) if sel is not None else chart
+    if sel is None:
+        return chart
+    import warnings
+    with warnings.catch_warnings():
+        # one group menu for every panel: Altair says it merged the copies of the selection, which is the intent
+        warnings.simplefilter("ignore", UserWarning)
+        return chart.add_params(sel)
 
 
 BUILDERS = {"heatmap": heatmap, "read_fate": read_fate, "nonpareil": nonpareil,
