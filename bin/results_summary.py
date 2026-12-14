@@ -108,12 +108,14 @@ from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_contig_
                              arg_sarg_card_table, card_catalog, follow_tiers, load_argnorm,
                              load_argnorm_amrfinderplus, rgi_contig_hits, sarg_calls, unmapped_warning)
 from summary_nonpareil import load_nonpareil, low_coverage, merge_nonpareil, sample_columns  # noqa: E402
+import summary_depth  # noqa: E402
 from summary_contigs import (arg_contig_hosts_table, arg_contig_is_elements_table,  # noqa: E402
                              arg_contig_long_table, arg_rows, contig_integrons_table, contig_mobile_table,
                              has_amrfinderplus, has_checkv, has_genomad, has_integron, has_isescan, has_rgi_contig,
                              load_arg_gene_abundance, load_contig_table, load_integrons, load_is_elements)
 from summary_figures import (FigureWriter, fig_args, fig_arg_contig_hosts, fig_cog, fig_mag_abundance,  # noqa: E402
-                             fig_mag_quality, fig_method_by_category, fig_method_upset, fig_nonpareil, fig_qc,
+                             fig_arg_rarefaction, fig_mag_quality, fig_method_by_category, fig_method_upset,
+                             fig_nonpareil, fig_qc,
                              fig_sarg, fig_taxonomy, fig_watchlist, short_count)
 from summary_html import write_excel, write_tables  # noqa: E402
 from summary_docs import set_further_profilers, set_motus, undocumented_columns, write_docs  # noqa: E402
@@ -242,6 +244,12 @@ RESERVED_COLUMNS = {
     # argNorm's CARD mapping of the ARGs-OAP hits (arg_sarg_card, arg_method_comparison, samples_qc; Phase 27b)
     "n_genes_args_oap", "detected_args_oap", "args_oap_read_hits", "aro_name", "cut_off", "read_hits",
     "drug_classes", "in_comparison",
+    # diversity, sequencing_depth and arg_rarefaction (bin/summary_depth.py; roadmap Phase 34e)
+    # (named so that an ordinary metadata column such as source, kind, unit or fraction is not renamed meta_*)
+    "method_kind", "counted_unit", "counting_rule", "richness", "simpson", "hill_q1", "hill_q2", "pielou",
+    "read_fraction", "read_pairs_kept", "expected_richness",
+    *(f"{col}_{m}" for m in summary_depth.METHODS
+      for col in ("arg_richness", "arg_saturation", "arg_detection_reads")),
 }
 # the sample columns of a further profiler (--taxonomic_profiler as a list; roadmap Phase 34c)
 RESERVED_COLUMNS |= {f"{col}_{profiler}" for profiler in PROFILERS
@@ -354,7 +362,7 @@ def outside_comparison(calls_by, comparison):
 
 
 def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_samples=(), min_coverage=None,
-                    empty_asm=(), dropped_profilers=()):
+                    empty_asm=(), dropped_profilers=(), arg_depth=None):
     """Short findings for the report header: [(kind, text, anchor)].
 
     Tier 1 genes come from the method comparison when several ARG methods ran (so a gene only one method found
@@ -423,7 +431,16 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
         flags.append(("low_coverage", f"{n} sample{'s' if n > 1 else ''} with Nonpareil coverage below "
                                       f"{min_coverage:g}: {', '.join(low_coverage_samples)} (a large part of the "
                                       "community is unsampled: a taxon or gene missing there is weak evidence, and "
-                                      "an assembly recovers mainly the dominant populations)", "qc"))
+                                      "an assembly recovers mainly the dominant populations)", "depth"))
+    for m, hit in ((arg_depth or {}).get("low") or {}).items():
+        n, thr = len(hit), arg_depth["threshold"]
+        lowd = [s for s in hit if s in set(low_samples)]
+        flags.append(("low_arg_saturation",
+                      f"{METHOD_LABELS[m]}: {n} sample{'s' if n > 1 else ''} with an ARG half-depth ratio below "
+                      f"{thr:g}: {', '.join(hit)} (with half the reads {METHOD_LABELS[m]} would report under "
+                      f"{thr * 100:g} % of the genes it reports now, so genes are still being gained with depth and "
+                      "a gene missing there is weak evidence"
+                      + (f"; low-depth: {', '.join(lowd)}" if lowd else "") + ")", "depth"))
     for name, members, minlen in empty_asm:
         flags.append(("empty_assembly",
                       f"assembly {name} ({', '.join(members)}) kept no contig"
@@ -479,6 +496,28 @@ def method_notes(ctx):
                             " SARG names differ from CARD's, so it is not compared gene by gene with K-MARVEL and "
                             "RGI."))
     notes += arg_notes
+    if s.get("arg_depth"):
+        ad = s["arg_depth"]
+        rules = {"kmarvel": f"K-MARVEL calls (its coverage cutoff, {ad['kmarvel_min_coverage']:g} %)",
+                 "rgi": f"RGI ARO terms covered over at least {ctx['rgi_min_coverage']:g} %",
+                 "args_oap": f"SARG subtypes with at least {ctx['args_oap_min_hits']} read hits"}
+        notes.append("ARG sequencing depth (sequencing_depth, arg_rarefaction, diversity): computed by the summary "
+                     "from each read-level method's own table. Genes counted: "
+                     + "; ".join(rules[m] for m in ad["methods"]) + ". Rarefaction: "
+                     + ("binomial thinning of each subtype's read hits for ARGs-OAP" if "args_oap" in ad["methods"]
+                        else "")
+                     + ("; " if "args_oap" in ad["methods"] and len(ad["methods"]) > 1 else "")
+                     + ("each gene's coverage of its reference scaled with the reads (Lander-Waterman, at the "
+                        "sample's mean read length; 150 bp without a fastp report) for "
+                        + " and ".join(METHOD_LABELS[m] for m in ad["methods"] if m != "args_oap")
+                        if set(ad["methods"]) - {"args_oap"} else "")
+                     + ". The half-depth ratio is the expected genes at half the reads over the genes at full depth"
+                     + (f"; below {ad['threshold']:g} a sample is listed under Attention." if ad["threshold"] > 0
+                        else "."))
+    if "diversity" in ctx["tables"]:
+        notes.append("Alpha diversity (diversity): richness, Shannon (natural logarithm), Gini-Simpson, Hill numbers "
+                     "of order 1 and 2 and Pielou's evenness, per sample and method, from the profiler's named "
+                     "species and from each read-level ARG method's counted genes; never combined across methods.")
     if ctx.get("functional"):
         f = ctx["functional"]
         notes.append(f"Read functional profile: {f['backend']} ({', '.join(f['ontologies'])}), in "
@@ -604,6 +643,13 @@ def parse_args(argv=None):
                    help="ARGs-OAP in the method comparison: a sample x CARD gene counts as detected when at least "
                         "this many filtered read hits map to it with a Perfect, Strict or Manual argNorm mapping "
                         "(default 3; Loose mappings never count)")
+    p.add_argument("--kmarvel-min-coverage", type=float, default=90,
+                   help="the coverage cutoff (%%) K-MARVEL ran with (--kmarvel_min_coverage, default 90): the "
+                        "K-MARVEL rarefaction model and detection limit of sequencing_depth use it")
+    p.add_argument("--min-arg-saturation", type=float, default=0.8,
+                   help="Attention item for samples whose ARG half-depth ratio (expected gene richness at half the "
+                        "reads / richness at full depth, sequencing_depth arg_saturation_<method>) is below this "
+                        "in a read-level ARG method (default 0.8; 0 for none)")
     p.add_argument("--arg-primary", choices=("auto", "kmarvel", "rgi"), default="auto",
                    help="read-level ARG method behind the ARG matrices and figures (default auto: K-MARVEL when "
                         "present, else RGI); every method's calls are in arg_long.tsv")
@@ -623,6 +669,8 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    if not 0 <= args.min_arg_saturation <= 1:
+        die(f"--min-arg-saturation {args.min_arg_saturation:g}: must be between 0 and 1")
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     if args.order_by and not args.group_by:
@@ -807,6 +855,8 @@ def main(argv=None):
 
     # ---- taxonomy: the primary profiler under the taxonomy_* names, then every further profiler of
     # --taxonomic_profiler under taxonomy_<profiler>_* (roadmap Phase 34c); nothing is combined across profilers
+    diversity_parts = []
+
     def add_taxonomy(tx, other=None):
         """One profiler's sample columns, tables and figures; other: a further profiler's name. Returns
         ({sample: species}, number of species)."""
@@ -828,6 +878,10 @@ def main(argv=None):
         no_tax = [s for s in order if s not in tx["rel"].columns]
         # a merged results directory without a profile: no profiler label either
         samples.loc[no_tax, [f"taxonomy_db{sfx}", f"n_species{sfx}", f"shannon{sfx}"]] = np.nan
+        with_tax = [s for s in order if s not in no_tax]
+        diversity_parts.append(summary_depth.taxonomy_diversity(
+            tx["profiler"], p[with_tax].fillna(0), samples.loc[with_tax, f"n_species{sfx}"].to_dict(),
+            samples.loc[with_tax, f"shannon{sfx}"].to_dict()))
         long = with_meta(tx["long"], samples, meta_cols, order, ["relative_abundance"], ascending=[False],
                          lead=["taxon_id"] + tx["ranks"])
         tables[f"{name}long"] = (long, False)
@@ -1095,6 +1149,45 @@ def main(argv=None):
             tables["arg_sarg_card"] = (with_meta(scard, samples, meta_cols, order,
                                                  ["sarg_type", "sarg_subtype", "aro_id"]), False)
 
+    # ---- alpha diversity and ARG sequencing depth (roadmap Phase 34e): per sample, from the frames above; the
+    # tables are new, samples_qc takes nothing from them
+    depth_rows, depth_ran = {}, {}
+    if "kmarvel" in methods_ran:
+        depth_rows["kmarvel"], depth_ran["kmarvel"] = summary_depth.kmarvel_rows(calls_by["kmarvel"]), kran
+    if "rgi" in methods_ran:
+        depth_rows["rgi"], depth_ran["rgi"] = summary_depth.rgi_rows(rgi_all, args.rgi_min_coverage), rgi_ran
+    if an_sran:
+        hit_parts = [b["an_sarg"] for b in batches if b["an_sarg"] is not None and not b["an_sarg"].empty]
+        depth_rows["args_oap"] = summary_depth.args_oap_rows(
+            pd.concat(hit_parts, ignore_index=True) if hit_parts else None, args.args_oap_min_hits)
+        depth_ran["args_oap"] = an_sran
+    arg_div, arg_depth, arg_curves = summary_depth.arg_depth(
+        depth_rows, depth_ran, order,
+        samples["clean_pairs"].to_dict() if "clean_pairs" in samples else {},
+        samples["mean_read_length"].to_dict() if "mean_read_length" in samples else {},
+        args.rgi_min_coverage, args.kmarvel_min_coverage, args.args_oap_min_hits)
+    div = pd.concat([d for d in diversity_parts + [arg_div] if not d.empty], ignore_index=True) \
+        if any(not d.empty for d in diversity_parts + [arg_div]) else None
+    depth_tables = {}
+    if div is not None:
+        div["_k"] = (div["kind"] != "taxonomy").astype(int)  # taxonomy first, then the ARG methods; sources as added
+        div["_s"] = pd.factorize(div["source"])[0]
+        div = div.rename(columns=summary_depth.DIVERSITY_PUBLIC)
+        depth_tables["diversity"] = (with_meta(div, samples, meta_cols, order, ["_k", "_s"])
+                                     .drop(columns=["_k", "_s"]), False)
+    if depth_ran or npar is not None:
+        dcols = [c for c in ("clean_pairs", "nonpareil_coverage", "nonpareil_diversity", "nonpareil_depth_95pct")
+                 if c in samples.columns]
+        sdepth = samples.loc[order, ["batch"] + meta_cols + dcols].join(arg_depth)
+        depth_tables["sequencing_depth"] = (sdepth.reset_index(), False)
+    if depth_ran:
+        depth_tables["arg_rarefaction"] = (with_meta(arg_curves.rename(columns=summary_depth.RAREFACTION_PUBLIC),
+                                                     samples, meta_cols, order, []), False)
+        low_sat = summary_depth.low_saturation(arg_depth, args.min_arg_saturation)
+        summary["arg_depth"] = {"methods": [m for m in summary_depth.METHODS if m in depth_ran],
+                                "threshold": args.min_arg_saturation, "low": low_sat,
+                                "kmarvel_min_coverage": args.kmarvel_min_coverage}
+
     # ---- contig-level ARGs on geNomad's plasmids, viruses and proviruses (per assembly: a co-assembly is one
     # row set, not a sample)
     integ = contig_integrons_table([(b["label"], b["integrons"]) for b in batches])
@@ -1284,17 +1377,20 @@ def main(argv=None):
     summary["attention"] = attention_flags(tier1_view, comparison, summary["low_depth_samples"], calls_by,
                                            summary.get("low_coverage_samples", ()), args.min_nonpareil_coverage,
                                            summary.get("empty_assemblies", ()),
-                                           summary.get("taxonomy_dropped", ()))
+                                           summary.get("taxonomy_dropped", ()), summary.get("arg_depth"))
 
     qc_lead = ["batch"] + meta_cols
     qc = samples[qc_lead + [c for c in samples.columns if c not in qc_lead]]
-    tables = {"samples_qc": (qc.reset_index(), False), **tables}
+    tables = {"samples_qc": (qc.reset_index(), False), **depth_tables, **tables}
     # mOTUs as the primary profiler: its classified fraction is a share of marker-gene inserts, so the read
     # fate has no '% classified' panel (owner decision 2026-12-13)
     fig_qc(figs, samples, fig_cols, fig_groups, low, args.min_clean_pairs, depth_marks,
            show_classified=not summary.get("motus", {}).get("primary", False))
     if npar is not None:
         fig_nonpareil(figs, npar, fig_cols, fig_groups, low, args.min_nonpareil_coverage)
+    if depth_ran:
+        fig_arg_rarefaction(figs, arg_curves, arg_depth, summary["arg_depth"]["methods"], fig_cols, fig_groups, low,
+                            args.min_arg_saturation)
 
     write_tables(outdir, tables)
     if not args.no_excel:
@@ -1315,7 +1411,10 @@ def main(argv=None):
                       ("arg-primary", args.arg_primary), ("depth-marks", args.depth_marks),
                       ("taxa-per-sample", args.taxa_per_sample),
                       # listed only when Nonpareil ran, the only stage it applies to
-                      ("min-nonpareil-coverage", args.min_nonpareil_coverage if npar is not None else None)):
+                      ("min-nonpareil-coverage", args.min_nonpareil_coverage if npar is not None else None),
+                      # listed only with a read-level ARG method, the stages they apply to
+                      ("min-arg-saturation", args.min_arg_saturation if depth_ran else None),
+                      ("kmarvel-min-coverage", args.kmarvel_min_coverage if "kmarvel" in depth_ran else None)):
         if val is not None and val != "":  # a 0 cutoff is a setting too
             inputs.append(f"--{flag} {Path(val).resolve().name if flag in file_flags else val}")
     stage_by_batch = {b["label"]: stage_status(b["processes"], b["found"]) for b in batches}

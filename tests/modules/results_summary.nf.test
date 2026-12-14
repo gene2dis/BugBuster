@@ -28,6 +28,7 @@ nextflow_process {
                 summary_min_clean_pairs = 10000
                 summary_group_by        = "subject"
                 summary_order_by        = "visit"
+                summary_min_arg_saturation = 0.6
                 summary_batch_label     = "batch1"
                 rgi_summary_min_coverage = 80
             }
@@ -133,6 +134,17 @@ nextflow_process {
             assert !(readme =~ /--[a-z-]+ \/\w/) && readme.contains("--arg-priority arg_priority_tiers.tsv")
             assert guide.contains("`tables/samples_qc.tsv`")
             assert !file("${taskDir}/README.docx").exists()
+
+            // diversity and ARG sequencing depth (roadmap Phase 34e): the tables, the page, and the two options
+            // the module passes (the Attention cutoff from --summary_min_arg_saturation, K-MARVEL's coverage)
+            assert tables.keySet().containsAll(["diversity.tsv", "sequencing_depth.tsv", "arg_rarefaction.tsv"])
+            assert tables["sequencing_depth.tsv"][0].split("\t").contains("arg_saturation_kmarvel")
+            assert file("${site}/depth.html").exists()
+            assert process.out.figures.get(0).any { f -> file(f).name == "arg_rarefaction_curves.svg" }
+            assert readme.contains("--min-arg-saturation 0.6") && readme.contains("--kmarvel-min-coverage 90")
+            // sampleA: K-MARVEL 0.5 is below 0.6, RGI 0.75 is not
+            assert readme.contains("K-MARVEL: 1 sample with an ARG half-depth ratio below 0.6: sampleA")
+            assert !readme.contains("RGI: 1 sample with an ARG half-depth ratio")
         }
     }
 

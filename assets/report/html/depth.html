@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% import "macros.html" as m %}
+{% set f = s.facts %}
+{% block body %}
+<h1>Sequencing depth</h1>
+<p>Whether a sample was sequenced deeply enough depends on the question: its community as a whole{% if f.nonpareil %} (Nonpareil){% endif %}{% if f.arg %}, or the resistance genes a read-level method reports ({{ f.method_names }}){% endif %}. Every value here is computed per sample{{ m.refs(s, tabs=["depth"]) }}.</p>
+{% if f.nonpareil %}
+<h2>Coverage of the community (Nonpareil)</h2>
+<p>Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads{{ m.refs(s, figs=["nonpareil_curves"]) }}: {{ f.n_low_cov }} of {{ f.n_samples }} samples are below {{ f.min_cov }}{% if f.n_low_cov %} ({{ f.low_cov_samples }}){% endif %}. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage (nonpareil_depth_95pct).</p>
+{{ m.figure(s, "nonpareil_curves", specs) }}
+{% endif %}
+{% if f.arg %}
+<h2>Resistance genes against depth</h2>
+<p>{% if f.curves %}The rarefaction curves show how many genes each method would report with a share of the sample's reads{{ m.refs(s, figs=["arg_rarefaction_curves"]) }}. {% endif %}The half-depth ratio is the expected number of genes at half the reads over the number at full depth: near 1, halving the reads would lose few genes, so doubling them would probably add few; a low ratio means genes are still being gained with depth{% if f.threshold != "0" %}, and a ratio below {{ f.threshold }} is listed under Attention{% endif %}. A sample with no gene has no ratio.</p>
+<ul>
+{% for line in s.lists.methods %}<li>{{ line }}</li>
+{% endfor %}</ul>
+<p>How far to trust it. {{ f.trust }} The ratio describes the genes a method reports under its own cutoff, not the genes present, and the Attention cutoff is provisional. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the arg_*_rpkg tables.</p>
+{{ m.figure(s, "arg_rarefaction_curves", specs) }}
+{% endif %}
+{{ m.table(s, "depth") }}
+{% if f.diversity %}
+<h2>Alpha diversity</h2>
+<p>Richness, Shannon, Gini-Simpson, the Hill numbers of order 1 and 2 and Pielou's evenness, for each profiler's species and each read-level ARG method's genes{{ m.refs(s, tabs=["diversity"]) }}. Richness and Shannon of a profiler are samples_qc's n_species and shannon. Richness grows with depth, so compare samples of similar depth, and never one method with another: each has its own unit and cutoff.</p>
+{{ m.table(s, "diversity") }}
+{% endif %}
+{% endblock %}
