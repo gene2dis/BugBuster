@@ -261,6 +261,21 @@ contig table as `checkv_*` columns.
   4 times the 95 % depth of its 2 M-pair subsample: the depth is an order of magnitude, which the caveat says.
 - **Report (roadmap Phase 19):** a Methods line.
 
+## Per-sample pages (roadmap Phase 34f)
+
+One page per sample in the HTML report (`report/samples/<sample>.html`, index `report/samples.html`), built by
+`bin/summary_samples.py` from the report model; no process, no table and no figure file.
+
+- **Shown:** the sample's `samples_qc` read counts, its `sequencing_depth` row and `arg_rarefaction` curve, its
+  `diversity` rows, the ten most abundant species and the watchlist taxa of each profiler, its `arg_long` calls
+  (tier 1 first, then by RPKM, 40 rows unless there are more tier 1 calls), its 15 most abundant SARG subtypes, and
+  the run-level Attention items that name it. Each block links to the section that shows every sample.
+- **Rules:** nothing is computed for the page; a method or profiler that did not run on the sample says so, where
+  one that ran and found nothing says "No rows"; the two graphics are inline SVG (a figure file per sample was
+  about 190 KB); a sample name in a column `sample` of any report table links to the page.
+- **Not shown:** assembly, MAG, contig-level ARG and functional values (they are keyed by assembly or bin, and are
+  in their sections); nothing in the PDF.
+
 ## Diversity and ARG sequencing depth (roadmap Phase 34e)
 
 Computed by the summary itself (`bin/summary_depth.py`) from tables it already reads; no process.
