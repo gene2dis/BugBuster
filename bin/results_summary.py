@@ -362,14 +362,18 @@ def outside_comparison(calls_by, comparison):
 
 
 def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_samples=(), min_coverage=None,
-                    empty_asm=(), dropped_profilers=(), arg_depth=None):
+                    empty_asm=(), dropped_profilers=(), arg_depth=None, named=None):
     """Short findings for the report header: [(kind, text, anchor)].
+
+    named: a list that receives, per finding and in the same order, the samples it names (the per-sample report
+    pages show a sample the findings that name it; the text is never searched for a sample id).
 
     Tier 1 genes come from the method comparison when several ARG methods ran (so a gene only one method found
     is listed too), plus the tier 1 calls (calls_by) in samples outside it, where not every method ran (every
     sample when no sample ran every method); else from the primary method's tier 1 calls.
     """
     flags = []
+    named = [] if named is None else named
     rows = None
     outside_all = outside_comparison(calls_by, comparison)
     multi = outside_all is not None
@@ -422,16 +426,19 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
                 kind, note = "tier1", ""
             flags.append((kind, text + (f" - {note}" if note else ""), "compare" if kind != "tier1" and
                           comparison is not None else "args"))
+            named.append(list(sub["sample"]))
     if low_samples:
         flags.append(("low_depth", f"{len(low_samples)} low-depth sample{'s' if len(low_samples) > 1 else ''}: "
                                    f"{', '.join(low_samples)} (absence of a gene or taxon there is not informative)",
                       "qc"))
+        named.append(list(low_samples))
     if low_coverage_samples:
         n = len(low_coverage_samples)
         flags.append(("low_coverage", f"{n} sample{'s' if n > 1 else ''} with Nonpareil coverage below "
                                       f"{min_coverage:g}: {', '.join(low_coverage_samples)} (a large part of the "
                                       "community is unsampled: a taxon or gene missing there is weak evidence, and "
                                       "an assembly recovers mainly the dominant populations)", "depth"))
+        named.append(list(low_coverage_samples))
     for m, hit in ((arg_depth or {}).get("low") or {}).items():
         n, thr = len(hit), arg_depth["threshold"]
         lowd = [s for s in hit if s in set(low_samples)]
@@ -441,17 +448,20 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
                       f"{thr * 100:g} % of the genes it reports now, so genes are still being gained with depth and "
                       "a gene missing there is weak evidence"
                       + (f"; low-depth: {', '.join(lowd)}" if lowd else "") + ")", "depth"))
+        named.append(list(hit))
     for name, members, minlen in empty_asm:
         flags.append(("empty_assembly",
                       f"assembly {name} ({', '.join(members)}) kept no contig"
                       + (f" of at least {minlen} bp" if minlen is not None else "")
                       + ": it has no binning, contig taxonomy, contig ARG or contig functional results; its samples "
                         "keep their read-level results", "assembly"))
+        named.append(list(members))
     for d in dropped_profilers:
         flags.append(("profiler_left_out",
                       f"{d['profiler']} taxonomy left out: the merged results directories ran it against different "
                       f"databases ({', '.join(d['labels'])}), so its tables are not comparable. It is not the "
                       "primary profiler; the other taxonomy tables are unaffected", "taxonomy"))
+        named.append([])
     return flags
 
 
@@ -1374,10 +1384,12 @@ def main(argv=None):
                       else pd.concat([tier1_view, others_t1], ignore_index=True))
         summary["n_tier1_other"] = int(others_t1["sample"].nunique())
         summary["tier1_other_methods"] = " / ".join(METHOD_LABELS.get(m, m) for m in sorted(set(others_t1["method"])))
+    summary["attention_samples"] = []
     summary["attention"] = attention_flags(tier1_view, comparison, summary["low_depth_samples"], calls_by,
                                            summary.get("low_coverage_samples", ()), args.min_nonpareil_coverage,
                                            summary.get("empty_assemblies", ()),
-                                           summary.get("taxonomy_dropped", ()), summary.get("arg_depth"))
+                                           summary.get("taxonomy_dropped", ()), summary.get("arg_depth"),
+                                           named=summary["attention_samples"])
 
     qc_lead = ["batch"] + meta_cols
     qc = samples[qc_lead + [c for c in samples.columns if c not in qc_lead]]

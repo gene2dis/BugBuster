@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% set f = s.facts %}{% set t = s.lists.index %}
+{% block body %}
+<h1>Samples</h1>
+<p>One page per sample: its reads, sequencing depth, alpha diversity, most abundant species and resistance genes, and the Attention items that name it{% if f.n_attention %} ({{ f.n_attention }} of {{ f.n_samples }} samples have one){% endif %}. Every value on a sample's page is a cell of a table in <code>tables/</code>, and each block links to the section that shows every sample. The pages are in this HTML report only.</p>
+<figure class="table"><figcaption><b>Samples.</b> One row per sample, with the number of Attention items that name it <span class="src">(tables/samples_qc.tsv)</span></figcaption>
+<div class="tablewrap"><table class="data"><thead><tr>{% for h in t.header %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for r in t.rows %}<tr>{% for c in r %}<td{% if c.startswith("NA_") %} class="na"{% endif %}>{% if loop.first %}<a href="samples/{{ t.files[c] }}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody></table></div>
+</figure>
+{% endblock %}

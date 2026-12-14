@@ -7,9 +7,9 @@
 {{ m.figure(s, "arg_drug_class_heatmap", specs) }}
 {{ m.figure(s, "arg_vs_depth", specs) }}
 <h2>Tier 1 calls</h2>
-{% if s.tables.get("tier1") %}{{ m.table(s, "tier1") }}{% else %}<p class="note">{{ f.primary }} found no tier 1 gene{% if f.others and f.comparison %}; tier 1 genes found only by {{ f.others }} are in the <a href="compare.html">comparison of ARG methods</a> and the Attention list{% endif %}.</p>{% endif %}
-{{ m.table(s, "group") }}
+{% if s.tables.get("tier1") %}{{ m.table(s, "tier1", sample_links) }}{% else %}<p class="note">{{ f.primary }} found no tier 1 gene{% if f.others and f.comparison %}; tier 1 genes found only by {{ f.others }} are in the <a href="compare.html">comparison of ARG methods</a> and the Attention list{% endif %}.</p>{% endif %}
+{{ m.table(s, "group", sample_links) }}
 <h2>Mutation-dependent hits and tier 2</h2>
-{{ m.table(s, "tier4") }}
-{{ m.table(s, "tier2") }}
+{{ m.table(s, "tier4", sample_links) }}
+{{ m.table(s, "tier2", sample_links) }}
 {% endblock %}

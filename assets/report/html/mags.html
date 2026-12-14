@@ -11,8 +11,8 @@
 {% endif %}
 {{ m.figure(s, "mag_quality", specs) }}
 {{ m.figure(s, "mag_abundance_heatmap", specs) }}
-{{ m.table(s, "mags") }}
-{{ m.table(s, "abundance") }}
+{{ m.table(s, "mags", sample_links) }}
+{{ m.table(s, "abundance", sample_links) }}
 {% if f.n_clusters is defined %}
 <h2>Run-level clusters</h2>
 <p>{{ f.n_clustered }} MAGs fall into {{ f.n_clusters }} clusters at {{ f.derep_ani }} % ANI (galah; the representative of each has the highest completeness − 5 × contamination).{% if s.tables.get("cluster_abundance") %} {{ m.tabref(s, "cluster_abundance") }} gives each representative's share of every sample's reads (CoverM).{% endif %} The clusters cover this run's samples only.</p>
@@ -20,6 +20,6 @@
 <h2>Run-level clusters</h2>
 <p>No refined MAG passed galah's quality filter (<code>--bin_min_completeness</code>, <code>--bin_max_contamination</code>), so the run has no clusters.</p>
 {% endif %}
-{{ m.table(s, "clusters") }}
-{{ m.table(s, "cluster_abundance") }}
+{{ m.table(s, "clusters", sample_links) }}
+{{ m.table(s, "cluster_abundance", sample_links) }}
 {% endblock %}

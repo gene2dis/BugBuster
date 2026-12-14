@@ -5,6 +5,6 @@
 {% if s.facts.card is defined %}
 <p>argNorm maps the MAGs' DeepARG hits to CARD: of the {{ s.facts.n_card_binned }} hits on a MAG, {{ s.facts.n_card_loose }} rest on a Loose mapping (often a homolog) and get no tier{% if s.facts.tier1_genes %}; tier 1: {{ s.facts.tier1_genes }}{% endif %}. Each hit's CARD gene, tier and drug classes are in arg_deeparg_card.tsv (the rows with a bin).</p>
 {% endif %}
-{{ m.table(s, "sharing") }}
-{{ m.table(s, "long") }}
+{{ m.table(s, "sharing", sample_links) }}
+{{ m.table(s, "long", sample_links) }}
 {% endblock %}

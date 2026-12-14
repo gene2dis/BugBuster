@@ -21,7 +21,7 @@ This summary covers #f.n_samples samples from #f.n_batches results director#if f
 } else { auto })
 
 == Samples and sequencing depth
-#f.n_low of #f.n_samples samples have fewer than #f.min_pairs clean read pairs#if f.n_low > 0 [ (#f.low_samples)]#[;] a gene or taxon missing from a low-depth sample is unknown, not absent#refs(s, figs: ("qc_read_fate",), tabs: ("samples",)).
+#f.n_low of #f.n_samples samples have fewer than #f.min_pairs clean read pairs#if f.n_low > 0 [ (#f.low_samples)]#[;] a gene or taxon missing from a low-depth sample is unknown, not absent#refs(s, figs: ("qc_read_fate",), tabs: ("samples",)). The HTML report has one page per sample, listed in #raw("report/samples.html").
 
 #fig(s, "qc_read_fate")
 #datatable(s, "samples")

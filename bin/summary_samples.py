@@ -1,0 +1,303 @@
+"""One report page per sample (roadmap Phase 34f, SP1): what the summary already says about a sample, gathered from
+the tables it writes. Nothing is computed here: every value is a cell of samples_qc, sequencing_depth,
+arg_rarefaction, diversity, a profiler's taxonomy_long and watchlist, arg_long or arg_sarg_long, and the Attention
+items are the run-level ones that name the sample. The pages are in the HTML report only (report/samples/, index
+report/samples.html); the PDF has none (owner decision, Phase 34a).
+
+The two graphics of a page (read fate, ARG rarefaction) are inline SVG written here as text: a figure file per
+sample would add about 190 KB each to figures/ (owner decision, Phase 34f), so they are not figure_style figures
+and have no downloads; the page links to the run-level figures."""
+
+import html
+import math
+import re
+
+import pandas as pd
+
+import figure_style as fs
+from summary_args import METHOD_LABELS
+
+TOP_SPECIES = 10
+MAX_ARG_ROWS = 40
+TOP_SARG = 15
+METHODS = ("kmarvel", "rgi", "args_oap")
+NOT_RUN = "Not run in this sample's results directory."
+# samples_qc cannot tell a profiler that did not run on the sample from one whose tables hold no profile for it
+NO_PROFILE = "No profile of this sample: the profiler did not run on it, or found no taxon in it."
+SAFE_ID = re.compile(r"[A-Za-z0-9_.-]")
+FATE = (("clean", "#0072B2"), ("removed as host or phiX", "#E69F00"), ("removed by quality control", fs.OTHER))
+
+
+def sample_files(samples):
+    """{sample id: file name} for report/samples/. The id is kept as text (pipeline ids are letters, digits,
+    underscore, dot and hyphen); any other character is written as %XX, and an id that differs from an earlier
+    one only by case gets a numeric suffix, so the folder also works on a case-insensitive file system."""
+    out, seen = {}, set()
+    for s in samples:
+        s = str(s)
+        stem = "".join(c if SAFE_ID.fullmatch(c) else "".join(f"%{b:02X}" for b in c.encode()) for c in s)
+        if stem.strip(".") == "":  # "." or "..": not a file name
+            stem = stem.replace(".", "%2E")
+        name, n = stem, 1
+        while name.lower() in seen:
+            n += 1
+            name = f"{stem}~{n}"
+        seen.add(name.lower())
+        out[s] = f"{name}.html"
+    return out
+
+
+def href(file_name):
+    """A file name of sample_files() as a relative URL: its % signs escaped, so the link names the file."""
+    return file_name.replace("%", "%25")
+
+
+def num(v):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(v) else v
+
+
+def read_fate_svg(raw, qc_pass, clean):
+    """A bar of the sample's raw read pairs split into clean, removed as host / phiX and removed by quality
+    control; None when a count is missing or they do not nest."""
+    raw, qc_pass, clean = num(raw), num(qc_pass), num(clean)
+    if None in (raw, qc_pass, clean) or raw <= 0 or not (0 <= clean <= qc_pass <= raw):
+        return None
+    parts = [clean, qc_pass - clean, raw - qc_pass]
+    w, x, out = 560.0, 0.0, []
+    for (label, colour), n in zip(FATE, parts):
+        width = w * n / raw
+        if width > 0:
+            out.append(f'<rect x="{x:.1f}" y="0" width="{width:.1f}" height="18" fill="{colour}">'
+                       f"<title>{html.escape(label)}: {n:,.0f} read pairs ({100 * n / raw:.1f} %)</title></rect>")
+        x += width
+    legend = "".join(f'<span><i style="background:{colour}"></i>{html.escape(label)} {100 * n / raw:.1f} %</span>'
+                     for (label, colour), n in zip(FATE, parts))
+    return (f'<svg class="fate" viewBox="0 0 {w:.0f} 18" preserveAspectRatio="none" role="img" '
+            f'aria-label="Read fate of the sample">{"".join(out)}</svg><p class="legend">{legend}</p>')
+
+
+def rarefaction_svg(curves):
+    """The sample's ARG rarefaction curves, one line per method: curves = {method: [(read pairs, genes), ...]}.
+    None without a point."""
+    curves = {m: sorted(p) for m, p in curves.items() if p}
+    if not curves:
+        return None
+    xmax = max(x for p in curves.values() for x, _ in p)
+    ymax = max(y for p in curves.values() for _, y in p)
+    if xmax <= 0:
+        return None
+    ymax = ymax if ymax > 0 else 1.0
+    w, h, left, bottom, top, right = 380, 190, 44, 30, 8, 10
+    pw, ph = w - left - right, h - top - bottom
+
+    def px(x, y):
+        return f"{left + pw * x / xmax:.1f},{top + ph * (1 - y / ymax):.1f}"
+
+    out = [f'<line x1="{left}" y1="{top}" x2="{left}" y2="{top + ph}" class="axis"/>',
+           f'<line x1="{left}" y1="{top + ph}" x2="{left + pw}" y2="{top + ph}" class="axis"/>',
+           f'<text x="{left - 5}" y="{top + 9}" text-anchor="end">{ymax:,.0f}</text>',
+           f'<text x="{left - 5}" y="{top + ph}" text-anchor="end">0</text>',
+           f'<text x="{left + pw}" y="{h - 16}" text-anchor="end">{xmax:,.0f}</text>',
+           f'<text x="{left}" y="{h - 16}">0</text>',
+           f'<text x="{left + pw / 2:.0f}" y="{h - 3}" text-anchor="middle">Read pairs kept</text>',
+           f'<text x="11" y="{top + ph / 2:.0f}" text-anchor="middle" '
+           f'transform="rotate(-90 11 {top + ph / 2:.0f})">Genes</text>']
+    legend = []
+    for m in METHODS:
+        if m not in curves:
+            continue
+        colour = fs.CATEGORY[METHODS.index(m)]
+        pts = " ".join(px(x, y) for x, y in curves[m])
+        out.append(f'<polyline points="{pts}" fill="none" stroke="{colour}" stroke-width="1.6"/>')
+        lx, ly = px(*curves[m][-1]).split(",")
+        out.append(f'<circle cx="{lx}" cy="{ly}" r="2.6" fill="{colour}"/>')
+        legend.append(f'<span><i style="background:{colour}"></i>{html.escape(METHOD_LABELS[m])}</span>')
+    return (f'<svg class="curve" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
+            f'aria-label="Expected number of resistance genes against read pairs kept">{"".join(out)}</svg>'
+            f'<p class="legend">{"".join(legend)}</p>')
+
+
+def by_sample(df, sample):
+    return df[df["sample"].astype(str) == sample]
+
+
+def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
+    """(index, entries): the Samples index table (header, rows, files) and one entry per sample, in the summary's
+    sample order. pages: {section id: page} of the sections of this report, so a block links only to a page that
+    exists; fmt: the report's cell formatter; flag_titles, flag_section: the Attention groups' titles and the
+    section each finding's area belongs to."""
+    t, s = ctx["tables"], ctx["summary"]
+    order = [str(x) for x in ctx["order"]]
+    files = sample_files(order)
+    qc = t["samples_qc"][0]
+    qc = qc.set_index(qc["sample"].astype(str), drop=False)
+    key_meta = [c for c in ctx["key_meta"] if c in qc.columns]
+    sd = t["sequencing_depth"][0] if "sequencing_depth" in t else None
+    rare = t["arg_rarefaction"][0] if "arg_rarefaction" in t else None
+    div = t["diversity"][0] if "diversity" in t else None
+    arg = t["arg_long"][0] if "arg_long" in t else None
+    sarg = t["arg_sarg_long"][0] if "arg_sarg_long" in t else None
+    low_cov = set(s.get("low_coverage_samples") or [])
+    flags = list(zip(s.get("attention", []), s.get("attention_samples", [])))
+
+    def links(*ids):
+        return [{"page": pages[i], "title": title} for i, title in ids if i in pages]
+
+    # one taxonomy block per profiler, the primary first; as the report's taxonomy sections
+    several = s.get("taxonomy_profilers") or []
+    profilers = []
+    for entry in (several or ([{"primary": True}] if "taxonomy_long" in t else [])):
+        other = None if entry["primary"] else entry["profiler"]
+        stem = f"taxonomy_{other}_" if other else "taxonomy_"
+        if f"{stem}long" not in t:
+            continue
+        profilers.append({"name": entry.get("profiler", ""), "long": t[f"{stem}long"][0], "table": f"{stem}long",
+                          "watch": t.get(f"watchlist_{other}" if other else "watchlist"),
+                          "n_species": f"n_species_{other}" if other else "n_species",
+                          "section": f"taxonomy_{other}" if other else "taxonomy",
+                          "title": f"Taxonomy ({entry['profiler']})" if several else "Taxonomy"})
+
+    entries, index_rows = [], []
+    for sample in order:
+        r = qc.loc[sample]
+        low = str(r.get("low_depth")) == "True"
+        att = [{"kind": kind, "title": flag_titles[kind], "text": text,
+                "page": pages.get(flag_section.get(area, "overview"), pages["overview"])}
+               for (kind, text, area), named in flags if sample in {str(x) for x in named}]
+        cards = [{"value": fmt(r["clean_pairs"]) if "clean_pairs" in r else "", "label": "clean read pairs",
+                  "warn": low}]
+        if "nonpareil_coverage" in r and num(r["nonpareil_coverage"]) is not None:
+            cards.append({"value": fmt(r["nonpareil_coverage"]), "label": "Nonpareil coverage",
+                          "warn": sample in low_cov})
+        if "n_species" in r and num(r["n_species"]) is not None:
+            cards.append({"value": fmt(int(r["n_species"])), "label": "species"
+                          + (f" ({profilers[0]['name']})" if several and profilers else ""), "warn": False})
+        if "n_arg_calls_tier1" in r and num(r["n_arg_calls_tier1"]) is not None:
+            n1 = int(r["n_arg_calls_tier1"])
+            cards.append({"value": fmt(n1), "label": f"tier 1 ARG calls ({s.get('arg_primary', '')})",
+                          "warn": n1 > 0})
+        blocks = []
+
+        # read fate
+        cols = [c for c in ("raw_pairs", "qc_pass_pairs", "clean_pairs", "pct_removed_qc", "pct_removed_decontam",
+                            "pct_clean", "depth_class", "low_depth") if c in r.index]
+        blocks.append({"id": "reads", "title": "Reads", "svg": read_fate_svg(r.get("raw_pairs"),
+                                                                           r.get("qc_pass_pairs"),
+                                                                           r.get("clean_pairs")),
+                       "header": ["samples_qc column", "value"], "rows": [[c, fmt(r[c])] for c in cols],
+                       "note": "", "source": "tables/samples_qc.tsv",
+                       "links": links(("overview", "Overview: read fate of every sample"))})
+
+        # sequencing depth
+        if sd is not None:
+            row = by_sample(sd, sample)
+            rows, curves = [], {}
+            if len(row):
+                row = row.iloc[0]
+                for c in sd.columns:
+                    if c in ("sample", "batch") or c in ctx["meta_cols"]:
+                        continue
+                    m = next((m for m in METHODS if c.endswith(f"_{m}") and c.startswith("arg_")), None)
+                    if m and num(row[f"arg_richness_{m}"]) is None:
+                        # the method did not run on this sample: one line, not three blanks
+                        if c == f"arg_richness_{m}":
+                            rows.append([c, "not run"])
+                        continue
+                    rows.append([c, fmt(row[c])])
+            if rare is not None:
+                for m, sub in by_sample(rare, sample).groupby("method", sort=False):
+                    curves[m] = [(float(x), float(y)) for x, y in zip(sub["read_pairs_kept"], sub["expected_richness"])
+                                 if num(x) is not None and num(y) is not None]
+            blocks.append({"id": "depth", "title": "Sequencing depth", "svg": rarefaction_svg(curves),
+                           "header": ["sequencing_depth column", "value"], "rows": rows, "note": "",
+                           "source": "tables/sequencing_depth.tsv" + (", tables/arg_rarefaction.tsv" if curves else ""),
+                           "links": links(("depth", "Sequencing depth: every sample's curves and what the values "
+                                                    "mean"))})
+
+        # diversity
+        if div is not None:
+            d = by_sample(div, sample)
+            dcols = [c for c in ("method", "counted_unit", "richness", "shannon", "simpson", "hill_q1", "hill_q2",
+                                 "pielou") if c in d.columns]
+            blocks.append({"id": "diversity", "title": "Alpha diversity", "svg": None, "header": dcols,
+                           "rows": [[fmt(v) for v in x] for x in d[dcols].itertuples(index=False)], "note": "",
+                           "source": "tables/diversity.tsv", "links": links(("depth", "Sequencing depth: alpha "
+                                                                                      "diversity"))})
+
+        # taxonomy, per profiler
+        for p in profilers:
+            tl = by_sample(p["long"], sample)
+            ran = p["n_species"] not in r.index or num(r[p["n_species"]]) is not None or len(tl) > 0
+            tcols = [c for c in ("Species", "Genus", "relative_abundance", "est_read_pairs", "motus_count")
+                     if c in tl.columns]
+            top = tl.sort_values("relative_abundance", ascending=False, kind="stable").head(TOP_SPECIES)
+            note = (f"The {TOP_SPECIES} most abundant of {len(tl):,} taxa of this sample." if len(tl) > TOP_SPECIES
+                    else "")
+            blocks.append({"id": p["section"], "title": f"{p['title']}: most abundant species", "svg": None,
+                           "header": tcols, "rows": [[fmt(v) for v in x] for x in top[tcols].itertuples(index=False)],
+                           "note": note if ran else NO_PROFILE, "not_run": not ran,
+                           "source": f"tables/{p['table']}.tsv",
+                           "links": links((p["section"], f"{p['title']}: every sample"))})
+            if p["watch"] is not None and ran and sample in p["watch"][0].columns:
+                w = p["watch"][0]
+                hit = w[pd.to_numeric(w[sample], errors="coerce").fillna(0) > 0]
+                wcols = [c for c in ("taxon", "rank", "note") if c in w.columns]
+                blocks.append({"id": f"{p['section']}_watchlist",
+                               "title": f"{p['title']}: watchlist taxa detected", "svg": None,
+                               "header": wcols + ["relative_abundance"],
+                               "rows": [[fmt(x[c]) for c in wcols] + [fmt(x[sample])] for _, x in hit.iterrows()],
+                               "note": "", "source": f"tables/{'watchlist' if p['section'] == 'taxonomy' else 'watchlist_' + p['name']}.tsv",
+                               "links": links((p["section"], f"{p['title']}: the watchlist in every sample"))})
+
+        # resistance genes: K-MARVEL and RGI calls, tier 1 first
+        if arg is not None:
+            a = by_sample(arg, sample)
+            ran = len(a) > 0 or str(r.get("arg_status", "")) != "NA_not_run"
+            a = a.sort_values(["tier", "rpkm"], ascending=[True, False], kind="stable")
+            shown = a.head(max(MAX_ARG_ROWS, int((a["tier"] == 1).sum())))
+            acols = [c for c in ("method", "tier", "category", "gene", "aro_full_name", "gene_family", "drug_class",
+                                 "identity", "assembly_coverage", "supporting_reads", "rpkm") if c in a.columns]
+            rows = [[METHOD_LABELS.get(v, v) if c == "method" else fmt(v) for c, v in zip(acols, x)]
+                    for x in shown[acols].itertuples(index=False)]
+            note = (f"The first {len(shown)} of this sample's {len(a):,} calls, tier 1 first, then by RPKM; all are "
+                    "in tables/arg_long.tsv." if len(shown) < len(a) else "")
+            blocks.append({"id": "args", "title": "Resistance genes (read level)", "svg": None, "header": acols,
+                           "rows": rows, "note": note if ran else NOT_RUN, "not_run": not ran,
+                           "source": "tables/arg_long.tsv",
+                           "links": links(("args", "Antimicrobial resistance genes"),
+                                          ("compare", "Comparison of ARG methods"))})
+
+        # ARGs-OAP: SARG subtypes
+        if sarg is not None:
+            g = by_sample(sarg, sample)
+            ran = len(g) > 0 or "sarg_n_subtypes" not in r.index or num(r["sarg_n_subtypes"]) is not None
+            key = "copies_per_cell" if g["copies_per_cell"].notna().any() else "read_count"
+            top = g.sort_values(key, ascending=False, kind="stable").head(TOP_SARG)
+            gcols = [c for c in ("sarg_type", "sarg_subtype", "read_count", "copies_per_cell") if c in g.columns]
+            note = (f"The {TOP_SARG} subtypes with the highest {key} of this sample's {len(g):,}."
+                    if len(g) > TOP_SARG else "")
+            blocks.append({"id": "sarg", "title": "ARGs-OAP (SARG) subtypes", "svg": None, "header": gcols,
+                           "rows": [[fmt(v) for v in x] for x in top[gcols].itertuples(index=False)],
+                           "note": note if ran else NOT_RUN, "not_run": not ran,
+                           "source": "tables/arg_sarg_long.tsv", "links": links(("sarg", "ARGs-OAP (SARG)"))})
+
+        for b in blocks:
+            b.setdefault("not_run", False)
+        lede = f"Sample of the results directory {r['batch']}" if "batch" in r.index else "Sample"
+        meta = [f"{c}: {fmt(r[c])}" for c in key_meta if fmt(r[c]) != ""]
+        entries.append({"sample": sample, "file": files[sample], "href": href(files[sample]),
+                        "lede": lede + ("; " + "; ".join(meta) if meta else "") + ".", "cards": cards,
+                        "attention": att, "blocks": blocks})
+        index_rows.append({"sample": sample, "n_attention": len(att)})
+
+    icols = [c for c in ["batch"] + key_meta + ["clean_pairs", "depth_class", "nonpareil_coverage", "n_species",
+                                               "n_arg_calls_tier1"] if c in qc.columns]
+    index = {"header": ["sample"] + icols + ["attention_items"],
+             "rows": [[x["sample"]] + [fmt(qc.loc[x["sample"], c]) for c in icols] + [str(x["n_attention"])]
+                      for x in index_rows],
+             "files": {k: href(v) for k, v in files.items()}}
+    return index, entries

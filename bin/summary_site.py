@@ -1,5 +1,6 @@
 """The run summary's HTML report: a multi-page offline site (<outdir>/report/) from the Jinja templates in
-assets/report/html/ and the report model of bin/summary_report.py, one page per section present. Tables are
+assets/report/html/ and the report model of bin/summary_report.py, one page per section present and one per
+sample (report/samples/, linked from report/samples.html and from every sample name in a table). Tables are
 sortable and filterable (assets/report/static/tables.js, no library); the large figures are interactive Vega-Lite
 (bin/summary_interactive.py) with the Vega libraries bundled once in report/assets/; every figure links its static
 SVG / PDF / PNG and its CSV in ../figures/. Nothing is loaded from the network, so the site works from file://.
@@ -51,10 +52,22 @@ def write_site(outdir, model, assets):
     env = Environment(loader=FileSystemLoader(str(Path(assets) / "html")), autoescape=select_autoescape(["html"]),
                       undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True, keep_trailing_newline=True)
     nav = [(s["page"], s["title"]) for s in model["sections"]]
+    # sample names in the tables link to the sample pages (report/samples/, roadmap Phase 34f)
+    samples = model.get("samples", [])
+    sample_links = {e["sample"]: f"samples/{e['href']}" for e in samples}
     for sec in model["sections"]:
-        html = env.get_template(f"{sec.get('template', sec['id'])}.html").render(run=model["run"], s=sec, nav=nav, specs=specs,
-                                                            bundle=bundle, sections=model["sections"])
+        html = env.get_template(f"{sec.get('template', sec['id'])}.html").render(
+            run=model["run"], s=sec, nav=nav, specs=specs, bundle=bundle, sections=model["sections"], root="",
+            sample_links=sample_links)
         (site / sec["page"]).write_text(html)
+    if samples:
+        (site / "samples").mkdir()
+        page = env.get_template("sample.html")
+        section = {"title": "Samples", "page": "samples.html"}
+        for e in samples:
+            (site / "samples" / e["file"]).write_text(page.render(
+                run=model["run"], s=dict(section, title=e["sample"]), nav=nav, bundle=False, root="../", p=e))
     (outdir / "results_summary.html").write_text(REDIRECT.format(title=htmlmod.escape(model["run"]["title"])))
-    print(f"report/ written: {len(model['sections'])} pages ({time.time() - t0:.1f} s)")
+    print(f"report/ written: {len(model['sections'])} pages and {len(samples)} sample pages "
+          f"({time.time() - t0:.1f} s)")
     return site

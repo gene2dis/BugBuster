@@ -17,7 +17,7 @@
 <p>Priority pathogens and other watchlist taxa found in the samples{{ m.refs(s, figs=[k.watchlist], tabs=["watchlist"]) }}. Detection is not culture.</p>
 {% endif %}
 {{ m.figure(s, k.watchlist, specs) }}
-{{ m.table(s, "watchlist") }}
+{{ m.table(s, "watchlist", sample_links) }}
 <h2>Prevalence</h2>
-{{ m.table(s, "prevalence") }}
+{{ m.table(s, "prevalence", sample_links) }}
 {% endblock %}

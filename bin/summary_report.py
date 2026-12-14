@@ -20,6 +20,7 @@ from summary_common import CPGE_LABEL, IS_NEAR_KB, NA_LOW_DEPTH, die, first_valu
 from summary_contigs import CHECKV_COUNTS, CHECKV_TIER_ORDER
 from summary_docs import TIER_MEANING, stage_pitfalls, table_doc, tier_basis, tier_categories
 from summary_figures import short_count
+from summary_samples import sample_pages
 
 PDF_MAX_ROWS = 60
 PDF_MAX_COLS = 14
@@ -29,6 +30,7 @@ PORTRAIT_MM = 183  # text width of a portrait page; a wider PDF table goes on a 
 SECTIONS = [
     ("overview", "Overview", "index.html"),
     ("depth", "Sequencing depth", "depth.html"),
+    ("samples", "Samples", "samples.html"),
     ("taxonomy", "Taxonomy", "taxonomy.html"),
     ("args", "Antimicrobial resistance genes", "args.html"),
     ("compare", "Comparison of ARG methods", "compare.html"),
@@ -963,7 +965,17 @@ def build(ctx, assets):
     meta = {"title": ctx["title"], "generated": generated_date(), "n_samples": s["n_samples"],
             "batches": [b["label"] for b in ctx["batches"]],
             "pipeline_version": pipeline_version(ctx["batches"])}
-    return {"run": meta, "sections": [sec.as_dict() for sec in secs]}
+    # one page per sample (roadmap Phase 34f), HTML only: the index is a section (it is in the navigation; the PDF
+    # leaves it out, as it does the data dictionary), the pages are outside the sections, so they take no figure
+    # or table number and the PDF never reads them
+    sm = Section("samples", nums, records)
+    index, entries = sample_pages(ctx, {sec.id: sec.page for sec in secs} | {"samples": sm.page}, fmt, FLAG_TITLES,
+                                  FLAG_SECTION)
+    sm.facts = {"n_samples": len(entries), "n_attention": sum(1 for e in entries if e["attention"])}
+    sm.lists["index"] = index
+    at = next(i for i, sec in enumerate(secs) if sec.id not in ("overview", "depth"))
+    secs.insert(at, sm)
+    return {"run": meta, "sections": [sec.as_dict() for sec in secs], "samples": entries}
 
 
 def pipeline_version(batches):
