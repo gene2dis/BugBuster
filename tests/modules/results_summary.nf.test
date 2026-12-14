@@ -101,6 +101,11 @@ nextflow_process {
             assert path("${site}/index.html").text.contains("BugBuster results summary")
             assert ["args.html", "compare.html", "sarg.html", "functional.html", "methods.html", "dictionary.html"]
                 .every { p -> file("${site}/${p}").exists() }
+            // one page per sample, listed in samples.html and linked from the sample table (roadmap Phase 34f)
+            assert ["samples.html", "samples/sampleA.html", "samples/sampleB.html"]
+                .every { p -> file("${site}/${p}").exists() }
+            assert path("${site}/index.html").text.contains('<a href="samples/sampleA.html">sampleA</a>')
+            assert path("${site}/samples/sampleA.html").text.contains('href="../samples.html"')
             assert file(process.out.pdf.get(0)).size() > 10000
             assert process.out.xlsx.size() == 1
             assert process.out.figures.get(0).any { f -> file(f).name == "qc_read_fate.svg" }

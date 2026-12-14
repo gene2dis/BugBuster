@@ -324,7 +324,7 @@ for text in ("## Run facts", "n_samples: 2", "## Pitfalls", "### arg_long.tsv", 
              "`tables/samples_qc.tsv`", "## Figures (figures/)", "### Binning and MAGs", "## Recipes"):
     assert text in guide, text
 # the summary folder is what gets shared: paths relative to it, no local path, inputs by file name
-html = "".join(open(p).read() for p in sorted(__import__("glob").glob("out/report/*.html")))
+html = "".join(open(p).read() for p in sorted(__import__("glob").glob("out/report/**/*.html", recursive=True)))
 for doc in (md, guide, html):
     assert os.getcwd() not in doc and "00_summary/" not in doc and "results_dir" not in doc
     assert not re.search(r"--[a-z-]+ /\w", doc)  # a flag followed by an absolute path
@@ -398,7 +398,7 @@ assert "who.int" in me, "the WHO report has no DOI: its URL is printed"
 # the two are cited before the tools: references 1 and 2
 assert re.search(r"Pathogens List 2024 \[ 1 \]", me) and re.search(r"pathogen hosts\) \[ 2 \]", me), me[:300]
 assert "| Tier | Meaning | Categories (rule notes) | Basis |" in readme and "High-concern acquired" in readme
-for p in glob.glob("out/report/*.html") + ["out/README.md", "out/LLM_GUIDE.md"]:
+for p in glob.glob("out/report/**/*.html", recursive=True) + ["out/README.md", "out/LLM_GUIDE.md"]:
     assert "clinical priority" not in open(p).read().lower(), p
 PYEOF
 documented() {
@@ -1562,7 +1562,7 @@ check "no RGI, sylph or tier text where the method did not run; present where it
 import glob, html
 def text(d):
     return {p.split("/", 1)[1]: html.unescape(open(p).read())
-            for p in glob.glob(f"{d}/report/*.html") + [f"{d}/README.md", f"{d}/LLM_GUIDE.md"]}
+            for p in glob.glob(f"{d}/report/**/*.html", recursive=True) + [f"{d}/README.md", f"{d}/LLM_GUIDE.md"]}
 km, oap, mixed = text("kmonly_out"), text("oaponly_out"), text("mixed_out")
 for phrase in ("RGI genes count when reads cover", "RGI bwt maps reads to CARD", "rgi_min_coverage_percent",
                "WildCARD includes resistance-gene sequences", "The sylph classified fraction"):
@@ -2215,10 +2215,10 @@ PYEOF
 
 # ---- the report documents (roadmap Phase 11d): a PDF and an HTML site with a page per section that ran
 pages() { (cd "$1/report" && ls -- *.html | sort | tr '\n' ' '); }
-check "QC only: the report has the overview, methods and dictionary pages only" \
-    test "$(pages qc)" = "dictionary.html index.html methods.html "
+check "QC only: the report has the overview, methods, dictionary and sample index pages only" \
+    test "$(pages qc)" = "dictionary.html index.html methods.html samples.html "
 check "run1: a page per stage that ran (taxonomy, ARGs, comparison, SARG, read functions, contig ARGs)" \
-    test "$(pages out)" = "args.html compare.html contig_args.html depth.html dictionary.html functional.html index.html methods.html sarg.html taxonomy.html "
+    test "$(pages out)" = "args.html compare.html contig_args.html depth.html dictionary.html functional.html index.html methods.html samples.html sarg.html taxonomy.html "
 check "RGI only: no comparison page" fails test -e rgi1/report/compare.html
 has_pages() {
     # has_pages <summary dir> <page...>: every page is in the report
@@ -3265,6 +3265,164 @@ check "depth: QC only has none of the three tables" py - <<'PYEOF'
 import os
 t = set(os.listdir("qc/tables"))
 assert not {"diversity.tsv", "sequencing_depth.tsv", "arg_rarefaction.tsv"} & t, sorted(t)
+PYEOF
+
+# ---- one report page per sample (roadmap Phase 34f, SP1): report/samples.html and report/samples/<sample>.html,
+# HTML only; every value is a cell of a table, the Attention items are the run-level ones that name the sample
+cat > site_check.py <<'PYEOF'
+"""site_check.py <summary dir>...: every href and src of every page resolves, each against its own file's
+directory, and stays inside the summary folder; every sample of samples_qc has a page the index links to."""
+import csv, re, sys, urllib.parse
+from pathlib import Path
+for out in map(Path, sys.argv[1:]):
+    site = out / "report"
+    for p in sorted(site.rglob("*.html")):
+        for u in re.findall(r'(?:href|src)="([^"]*)"', p.read_text()):
+            if u.startswith(("#", "data:")):
+                continue
+            assert not re.match(r"[a-z]+:", u), (p, u)
+            target = (p.parent / urllib.parse.unquote(u.split("#")[0])).resolve()
+            assert target.exists(), f"{p}: {u} does not resolve"
+            assert out.resolve() in target.parents, f"{p}: {u} leaves the summary folder"
+    samples = [r["sample"] for r in csv.DictReader(open(out / "tables" / "samples_qc.tsv"), delimiter="\t")]
+    pages = sorted((site / "samples").glob("*.html"))
+    assert len(pages) == len(samples) == len({p.name.lower() for p in pages}), (out, len(pages), len(samples))
+    index = (site / "samples.html").read_text()
+    for p in pages:
+        assert f'href="samples/{urllib.parse.quote(p.name)}"' in index, (out, p.name)
+        text = p.read_text()
+        assert 'href="../assets/site.css"' in text and 'href="../index.html"' in text, p
+PYEOF
+check "sample pages: one per sample, every link of every page resolves (QC only, ARG methods, two profilers, merges)" \
+    py site_check.py out qc an_out two_out merged mixed_out
+check "sample pages: the page shows the tables' values" py - <<'PYEOF'
+import html, re
+import pandas as pd
+def page(d, s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(f"{d}/report/samples/{s}.html").read())))
+a = page("an_out", "sampleA")
+qc = pd.read_csv("an_out/tables/samples_qc.tsv", sep="\t").set_index("sample")
+sd = pd.read_csv("an_out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+assert f"{int(qc.at['sampleA', 'clean_pairs']):,} clean read pairs" in a, a[:400]
+for m in ("kmarvel", "rgi", "args_oap"):
+    assert f"arg_richness_{m} {int(sd.at['sampleA', f'arg_richness_{m}'])} " in a, m
+    assert f"arg_saturation_{m} {float(f'{sd.at['sampleA', f'arg_saturation_{m}']:.3g}'):.3g} " in a, m
+al = pd.read_csv("an_out/tables/arg_long.tsv", sep="\t")
+t1 = al[(al["sample"] == "sampleA") & (al["tier"] == 1)]
+assert len(t1) and all(g in a for g in t1["gene"]), list(t1["gene"])
+# tier 1 rows come before the others
+first = a.index("Resistance genes (read level)")
+assert all(a.index(f" 1 {c} ", first) < a.index(" 2 ", first) for c in set(t1["category"]))
+tx = pd.read_csv("out/tables/taxonomy_long.tsv", sep="\t")
+top = tx[tx["sample"] == "sampleA"].sort_values("relative_abundance", ascending=False).iloc[0]["Species"]
+o = page("out", "sampleA")
+assert top in o and "most abundant species" in o
+# the two graphics are inline: no file per sample in figures/
+raw = open("an_out/report/samples/sampleA.html").read()
+assert raw.count("<svg") == 2 and "<img" not in raw and "<script" not in raw.split("<main>")[1].split("</main>")[0]
+import os
+assert not [f for f in os.listdir("an_out/figures") if "sampleA" in f]
+PYEOF
+check "sample pages: sample names in the tables link to the pages; the PDF has no sample part" py - <<'PYEOF'
+import glob, json, re
+index = open("an_out/report/index.html").read()
+assert '<a href="samples/sampleA.html">sampleA</a>' in index and '<a href="samples.html"' in index
+assert '<a href="samples/sampleA.html">sampleA</a>' in open("an_out/report/depth.html").read()
+# cells only: a header or a list of samples inside a cell is not linked
+for p in glob.glob("an_out/report/*.html"):
+    for cell in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", open(p).read()):
+        if "samples/" in cell:
+            assert re.fullmatch(r'<a href="samples/[^"]+">[^<]+</a>', cell), (p, cell)
+PYEOF
+check "sample pages: the Attention items of a page are those that name the sample" py - "${REPO_DIR}/bin" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import pandas as pd
+import results_summary as rs
+named = []
+flags = rs.attention_flags(None, None, ["A1"], low_coverage_samples=["A10", "A1"], min_coverage=0.6, named=named)
+assert len(flags) == len(named) == 2 and named == [["A1"], ["A10", "A1"]], named
+import summary_samples as ss
+qc = pd.DataFrame({"sample": ["A1", "A10"], "batch": ["b", "b"], "clean_pairs": [5, 50000], "low_depth": [True, False]})
+ctx = {"tables": {"samples_qc": (qc, False)}, "order": ["A1", "A10"], "key_meta": [], "meta_cols": [],
+       "summary": {"attention": flags, "attention_samples": named}}
+index, entries = ss.sample_pages(ctx, {"overview": "index.html", "depth": "depth.html"}, str,
+                                 {"low_depth": "Depth", "low_coverage": "Sequencing coverage (Nonpareil)"},
+                                 {"qc": "overview", "depth": "depth"})
+got = {e["sample"]: [(a["kind"], a["page"]) for a in e["attention"]] for e in entries}
+assert got == {"A1": [("low_depth", "index.html"), ("low_coverage", "depth.html")],
+               "A10": [("low_coverage", "depth.html")]}, got
+assert [r[-1] for r in index["rows"]] == ["2", "1"]
+PYEOF
+check "sample pages: file names keep the id as text, escape other characters and never collide" py - "${REPO_DIR}/bin" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import summary_samples as ss
+ids = ["001", "1e5", "NA", "True", "a.b-c_d", "A1", "a1", "index", "x/y", "a b", "..", "é"]
+f = ss.sample_files(ids)
+assert [f[i] for i in ids[:5]] == ["001.html", "1e5.html", "NA.html", "True.html", "a.b-c_d.html"], f
+assert f["A1"] == "A1.html" and f["a1"] == "a1~2.html" and f["index"] == "index.html"
+assert f["x/y"] == "x%2Fy.html" and f["a b"] == "a%20b.html" and f[".."] == "%2E%2E.html" and f["é"] == "%C3%A9.html"
+assert len({v.lower() for v in f.values()}) == len(ids)
+assert ss.href(f["x/y"]) == "x%252Fy.html"
+PYEOF
+mkdir -p ids/results/01_quality_control/summary
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed)\n001,130000,124000,120000\n1e5,130000,124000,120000\nNA,130000,124000,120000\nA1,130000,124000,120000\na1,5000,4400,4000\nindex,130000,124000,120000\n' \
+    > ids/results/01_quality_control/summary/Reads_report.csv
+check "sample pages: ids that read as numbers or missing values, ids differing by case, a sample named index" \
+    py "${SUMMARY}" --results ids/results --outdir ids_out --no-excel --no-pdf
+check "sample pages: those ids each have their page and every link resolves" py - <<'PYEOF'
+import os, subprocess, sys
+assert sorted(os.listdir("ids_out/report/samples")) == ["001.html", "1e5.html", "A1.html", "NA.html", "a1~2.html", "index.html"]
+assert '<a href="samples/a1~2.html">a1</a>' in open("ids_out/report/index.html").read()
+assert "<h1>a1</h1>" in open("ids_out/report/samples/a1~2.html").read()
+subprocess.run([sys.executable, "site_check.py", "ids_out"], check=True)
+PYEOF
+check "sample pages: a method or profiler that did not run on the sample says so; QC only has the reads block" py - <<'PYEOF'
+import html, re
+import pandas as pd
+def page(path):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(path).read())))
+sd = pd.read_csv("mixed_out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+no_rgi = [s for s in sd.index if pd.isna(sd.at[s, "arg_richness_rgi"])]
+with_rgi = [s for s in sd.index if pd.notna(sd.at[s, "arg_richness_rgi"])]
+assert no_rgi and with_rgi, sd
+for s in no_rgi:
+    p = page(f"mixed_out/report/samples/{s}.html")
+    assert "arg_richness_rgi not run" in p and "arg_saturation_rgi" not in p, s
+for s in with_rgi:
+    p = page(f"mixed_out/report/samples/{s}.html")
+    assert "arg_richness_rgi not run" not in p and "arg_saturation_rgi" in p, s
+q = open("qc/report/samples/sampleA.html").read()
+assert re.findall(r'<h2 id="([^"]+)"', q) == ["reads"], re.findall(r'<h2 id="([^"]+)"', q)
+# sampleB has no sylph genome, so the tables hold no profile of it: the block says so, with no table
+b = page("out/report/samples/sampleB.html")
+assert "Taxonomy: most abundant species No profile of this sample" in b and "watchlist taxa detected" not in b, b[:600]
+assert "Taxonomy: most abundant species No profile" not in page("out/report/samples/sampleA.html")
+PYEOF
+check "sample pages: two profilers give a block per profiler, each linking to its section" py - <<'PYEOF'
+import re
+t = open("two_out/report/samples/sampleA.html").read()
+ids = re.findall(r'<h2 id="([^"]+)"', t)
+assert "taxonomy" in ids and "taxonomy_kraken2" in ids and ids.index("taxonomy") < ids.index("taxonomy_kraken2"), ids
+assert 'href="../taxonomy.html"' in t and 'href="../taxonomy_kraken2.html"' in t
+assert "Taxonomy (sylph): most abundant species" in t and "Taxonomy (kraken2): most abundant species" in t
+one = open("one_out/report/samples/sampleA.html").read()
+assert "Taxonomy: most abundant species" in one and "taxonomy_kraken2" not in one
+PYEOF
+check "sample pages: README and LLM guide describe them; tables are the same with and without them" py - <<'PYEOF'
+readme, guide = open("out/README.md").read(), open("out/LLM_GUIDE.md").read()
+assert "report/samples.html" in readme and "report/samples/" in readme, "README"
+assert "report/samples/" in guide, "LLM guide"
+PYEOF
+check "sample pages: none in the PDF's data, one sentence names them" py - "${REPO_DIR}/bin" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import summary_pdf
+model = {"run": {}, "samples": [{"sample": "x"}],
+         "sections": [{"id": "overview", "figures": {}, "tables": {}}, {"id": "samples", "figures": {}, "tables": {}}]}
+view = summary_pdf.pdf_view(model)
+assert "samples" not in view and [s["id"] for s in view["sections"]] == ["overview"], view
 PYEOF
 
 echo
