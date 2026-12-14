@@ -154,12 +154,14 @@ TABLE_DOCS = {
              "at read_fraction 0.5 over read_fraction 1). Near 1: halving the reads would lose few genes. Blank when the "
              "method reports no gene. Below --summary_min_arg_saturation the sample is listed under Attention. "
              "ARGs-OAP: from thinning its read hits (within about 8 % of real subsamples); K-MARVEL and RGI: from "
-             "a coverage model that was off by up to 23 % on the one sample tested and reads low for RGI"),
+             "a coverage model that was off by up to 19 % (K-MARVEL) and 23 % (RGI) on the one sample tested and "
+             "reads low for RGI"),
             ("arg_detection_reads_kmarvel, arg_detection_reads_rgi, arg_detection_reads_args_oap",
-             "detection limit: the reads a gene needs to pass the method's rule. K-MARVEL and RGI: reads of the "
-             "sample's mean length on a 1 kb gene whose expected coverage of it reaches the cutoff (--kmarvel_min_coverage; "
-             "--rgi_summary_min_coverage; a cutoff above 99.9 % is taken as 99.9 %), at the sample's mean read "
-             "length (150 without a fastp report). ARGs-OAP: expected read hits of a subtype for at least "
+             "detection limit: the reads a gene needs to pass the method's rule, on the scale of the method's own "
+             "read count (K-MARVEL: supporting read pairs, which the model takes as its reads; RGI: mapped reads). "
+             "K-MARVEL and RGI: the count on a 1 kb gene whose expected coverage of it reaches the cutoff "
+             "(--kmarvel_min_coverage; --rgi_summary_min_coverage; a cutoff above 99.9 % is taken as 99.9 %), at "
+             "the sample's mean read length (150 without a fastp report). ARGs-OAP: expected read hits of a subtype for at least "
              "--summary_args_oap_min_hits of them with 95 % probability, whatever its length"),
         ],
     },
@@ -1278,7 +1280,10 @@ def arg_depth_pitfall(methods):
         checked.append("the ARGs-OAP curve (thinning of read hits) was within about 8 %")
     if cov:
         checked.append(f"the {' and '.join(cov)} curve{'s' if len(cov) > 1 else ''} (a coverage model) "
-                       f"{'were' if len(cov) > 1 else 'was'} off by up to 23 % on the one sample tested"
+                       f"{'were' if len(cov) > 1 else 'was'} off by up to "
+                       + " and ".join(f"{pct} %" + (f" for {m}" if len(cov) > 1 else "")
+                                     for m, pct in (("K-MARVEL", 19), ("RGI", 23)) if m in cov)
+                       + " on the one sample tested"
                        + (", and the ratio read low for RGI (0.63 predicted, 0.80 real)" if "rgi" in methods else ""))
     return ("ARG sequencing depth (sequencing_depth, arg_rarefaction): the half-depth ratio arg_saturation_<method> "
             "says how much of what a method reports now it would still report with half the reads; it does not "

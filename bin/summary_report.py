@@ -509,7 +509,9 @@ def build(ctx, assets):
                 trust.append("For ARGs-OAP the curve is a thinning of its read hits, and it predicted the genes "
                              "found in real subsamples within about 8 %.")
             if cov:
-                trust.append(f"For {' and '.join(cov)} it is a coverage model, off by up to 23 % on the one sample "
+                off = " and ".join(f"{pct} %" + (f" for {METHOD_LABELS[m]}" if len(cov) > 1 else "")
+                                   for m, pct in (("kmarvel", 19), ("rgi", 23)) if m in ad["methods"])
+                trust.append(f"For {' and '.join(cov)} it is a coverage model, off by up to {off} on the one sample "
                              "tested" + (", and it reads low for RGI (0.63 predicted where the real subsample gave "
                                          "0.80)." if "rgi" in ad["methods"] else "."))
             dp.facts.update({"threshold": f"{ad['threshold']:g}", "trust": " ".join(trust),
