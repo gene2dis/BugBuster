@@ -3343,6 +3343,17 @@ import results_summary as rs
 named = []
 flags = rs.attention_flags(None, None, ["A1"], low_coverage_samples=["A10", "A1"], min_coverage=0.6, named=named)
 assert len(flags) == len(named) == 2 and named == [["A1"], ["A10", "A1"]], named
+# every kind of finding gives its sample list, in the order of the findings
+every = []
+t1 = pd.DataFrame({"sample": ["A10", "A1", "A10"], "gene": ["vanA", "vanA", "mecA"]})
+many = rs.attention_flags(t1, None, ["A1"], low_coverage_samples=["A10"], min_coverage=0.6,
+                          empty_asm=[("asmX", ["A1", "A10"], 1000)],
+                          dropped_profilers=[{"profiler": "kraken2", "labels": ["a", "b"]}],
+                          arg_depth={"low": {"rgi": ["A10"]}, "threshold": 0.8}, named=every)
+assert [k for k, _, _ in many] == ["tier1", "tier1", "low_depth", "low_coverage", "low_arg_saturation",
+                                   "empty_assembly", "profiler_left_out"], many
+assert every == [["A10"], ["A10", "A1"], ["A1"], ["A10"], ["A10"], ["A1", "A10"], []], every
+assert all(all(s in text for s in names) for (_, text, _), names in zip(many, every))
 import summary_samples as ss
 qc = pd.DataFrame({"sample": ["A1", "A10"], "batch": ["b", "b"], "clean_pairs": [5, 50000], "low_depth": [True, False]})
 ctx = {"tables": {"samples_qc": (qc, False)}, "order": ["A1", "A10"], "key_meta": [], "meta_cols": [],
@@ -3354,6 +3365,44 @@ got = {e["sample"]: [(a["kind"], a["page"]) for a in e["attention"]] for e in en
 assert got == {"A1": [("low_depth", "index.html"), ("low_coverage", "depth.html")],
                "A10": [("low_coverage", "depth.html")]}, got
 assert [r[-1] for r in index["rows"]] == ["2", "1"]
+try:  # a finding without its sample list is an error, not a shift of the later ones
+    ss.sample_pages(dict(ctx, summary={"attention": flags, "attention_samples": named[:1]}),
+                    {"overview": "index.html"}, str, {}, {})
+    raise SystemExit("no error for unequal Attention lists")
+except ValueError:
+    pass
+PYEOF
+check "sample pages: 'not run' only where the method did not run (primary method absent, ARGs-OAP not normalised)" py - "${REPO_DIR}/bin" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import numpy as np
+import pandas as pd
+import summary_samples as ss
+nan = np.nan
+# r1: RGI ran and found nothing where K-MARVEL (the primary method) did not run; ARGs-OAP ran, found no 16S or
+# cell (not normalised) and no subtype. r2: none of them ran. r3: genes of both kinds
+qc = pd.DataFrame({"sample": ["r1", "r2", "r3"], "batch": ["b", "c", "c"], "clean_pairs": [50000] * 3,
+                   "low_depth": [False] * 3, "arg_status": ["NA_not_run", "NA_not_run", "ok"],
+                   "args_oap_n16S": [0.0, nan, 5.0], "args_oap_ncell": [0.0, nan, 2.0],
+                   "sarg_n_subtypes": [nan, nan, 1]})
+sd = pd.DataFrame({"sample": ["r1", "r2", "r3"], "batch": ["b", "c", "c"], "clean_pairs": [50000] * 3,
+                   "arg_richness_kmarvel": [nan, nan, 1], "arg_saturation_kmarvel": [nan, nan, 1.0],
+                   "arg_detection_reads_kmarvel": [nan, nan, 15.4],
+                   "arg_richness_rgi": [0, nan, nan], "arg_saturation_rgi": [nan] * 3,
+                   "arg_detection_reads_rgi": [10.7, nan, nan]})
+arg = pd.DataFrame({"sample": ["r3"], "method": ["kmarvel"], "tier": [1], "gene": ["vanA"], "rpkm": [2.0]})
+sarg = pd.DataFrame({"sample": ["r3"], "sarg_type": ["x"], "sarg_subtype": ["x__y"], "read_count": [4.0],
+                     "copies_per_cell": [0.5]})
+ctx = {"tables": {"samples_qc": (qc, False), "sequencing_depth": (sd, False), "arg_long": (arg, False),
+                  "arg_sarg_long": (sarg, False)},
+       "order": ["r1", "r2", "r3"], "key_meta": [], "meta_cols": [], "summary": {}}
+_, entries = ss.sample_pages(ctx, {"overview": "index.html"}, str, {}, {})
+got = {e["sample"]: {b["id"]: (b["not_run"], len(b["rows"])) for b in e["blocks"] if b["id"] in ("args", "sarg")}
+       for e in entries}
+assert got == {"r1": {"args": (False, 0), "sarg": (False, 0)}, "r2": {"args": (True, 0), "sarg": (True, 0)},
+               "r3": {"args": (False, 1), "sarg": (False, 1)}}, got
+depth = {e["sample"]: dict(next(b for b in e["blocks"] if b["id"] == "depth")["rows"]) for e in entries}
+assert depth["r1"]["arg_richness_kmarvel"] == "not run" and depth["r1"]["arg_richness_rgi"] in ("0", "0.0")
 PYEOF
 check "sample pages: file names keep the id as text, escape other characters and never collide" py - "${REPO_DIR}/bin" <<'PYEOF'
 import sys

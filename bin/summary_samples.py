@@ -146,8 +146,10 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                                              "arg_sarg_long"))
     sd_cols = list(t["sequencing_depth"][0].columns) if sd is not None else []
     low_cov = set(s.get("low_coverage_samples") or [])
-    flags = [(flag, {str(x) for x in named}) for flag, named in zip(s.get("attention", []),
-                                                                    s.get("attention_samples", []))]
+    attention, named_by = s.get("attention", []), s.get("attention_samples", [])
+    if len(attention) != len(named_by):  # a finding added without its sample list would shift every later one
+        raise ValueError(f"{len(attention)} Attention items but {len(named_by)} sample lists")
+    flags = [(flag, {str(x) for x in named}) for flag, named in zip(attention, named_by)]
 
     def links(*ids):
         return [{"page": pages[i], "title": title} for i, title in ids if i in pages]

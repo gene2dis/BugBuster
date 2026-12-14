@@ -92,7 +92,7 @@ Profiles combine an engine with a site: `-profile docker`, `singularity`, `appta
 
 ## Results
 
-Start with `results/00_summary/`: `results_summary.html` opens the report (it works offline), `results_summary.pdf` is the same report typeset, `results_summary.xlsx` holds every table, and `README.md` there describes every table and figure. The numbered folders (`01_quality_control/` ... `07_functional_annotation/`) hold each stage's own outputs. What every folder and file holds, and how to read it: [manual, section 7](docs/manual.md#7-outputs-and-how-to-read-them). Several finished runs (batches) can be summarised together: [manual, section 9](docs/manual.md#9-merging-batches).
+Start with `results/00_summary/`: `results_summary.html` opens the report (it works offline, and has a page per sample), `results_summary.pdf` is the same report typeset without those pages, `results_summary.xlsx` holds every table, and `README.md` there describes every table and figure. The numbered folders (`01_quality_control/` ... `07_functional_annotation/`) hold each stage's own outputs. What every folder and file holds, and how to read it: [manual, section 7](docs/manual.md#7-outputs-and-how-to-read-them). Several finished runs (batches) can be summarised together: [manual, section 9](docs/manual.md#9-merging-batches).
 
 ## Documentation
 
