@@ -269,7 +269,7 @@ Computed by the summary itself (`bin/summary_depth.py`) from tables it already r
   genes), `sequencing_depth` (per sample: Nonpareil's values and, per method, genes counted, half-depth ratio and
   detection limit), `arg_rarefaction` and the figure `arg_rarefaction_curves`; an Attention item below
   `--summary_min_arg_saturation` (0.8).
-- **Counted as a gene:** a K-MARVEL call; an RGI ARO term covered over `--rgi_summary_min_coverage`; a SARG subtype
+- **Counted as a gene:** a K-MARVEL gene (alleles of one gene count once); an RGI ARO term covered over `--rgi_summary_min_coverage`; a SARG subtype
   with at least `--summary_args_oap_min_hits` read hits (hits counted from the per-hit argNorm table, because
   `args_oap_long`'s read count is fractional).
 - **Not taken:** richness estimators (Chao1, iChao1), a share of genes observed, read pairs to a target, Good's
