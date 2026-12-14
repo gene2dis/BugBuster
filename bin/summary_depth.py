@@ -138,14 +138,19 @@ def rgi_rows(rgi_all, min_coverage_pct):
 
 def kmarvel_rows(calls):
     """K-MARVEL: one row per gene of its published calls (annotate_args' frame): the gene's representative call,
-    because alleles of one gene mostly share their reads (as samples_qc n_genes_kmarvel counts them). reads =
-    2 x supporting read pairs (K-MARVEL counts pairs; the coverage model and RGI count single reads); every
-    published gene counts (K-MARVEL applied its own coverage cutoff, --kmarvel_min_coverage)."""
+    because alleles of one gene mostly share their reads (as samples_qc n_genes_kmarvel counts them). Every
+    published gene counts (K-MARVEL applied its own coverage cutoff, --kmarvel_min_coverage).
+
+    reads = supporting read pairs, as Phase 34a validated the model. They enter the coverage model only for a
+    fully covered gene (depth = reads x read length / gene length), so its depth is taken at half of what two
+    mates per pair would give. Counting each pair as two reads was measured against the same real subsamples
+    (one sample, 47 genes): the curve was 33 % high at a tenth of the reads (5 % with pairs) and the mean error
+    rose from 10 % to 15 %, so the validated form is kept; the half-depth ratio is the same either way."""
     if calls is None or calls.empty:
         return _rows([], [], [], [], [], [], [])
     if "gene_representative" in calls:
         calls = calls[calls["gene_representative"].astype(bool)]
-    reads = 2.0 * calls["supporting_reads"].astype(float).fillna(0)
+    reads = calls["supporting_reads"].astype(float).fillna(0)
     length = calls["gene_length_nt"].astype(float)
     cov = (calls["assembly_coverage"].astype(float) / 100.0).clip(0, 1).fillna(0)
     name = calls["gene"] if "gene" in calls else calls["aro_full_name"]

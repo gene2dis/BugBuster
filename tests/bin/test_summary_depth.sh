@@ -132,13 +132,13 @@ for cut in (29.0, 57.0, 58.0, 80.0, 100.0):
     assert depth.at["s1", "arg_richness_rgi"] == 1 and curves["expected_richness"].iloc[-1] == 1.0, (cut, curves)
 '
 
-check "kmarvel_rows: one row per gene (its representative call), reads = 2 x supporting read pairs" run '
+check "kmarvel_rows: one row per gene (its representative call), reads = supporting read pairs" run '
 calls = pd.DataFrame({"sample": ["s1"] * 3, "gene": ["TEM", "TEM", "KPC"], "aro_full_name": ["TEM-1", "TEM-256", "KPC-2"],
                       "gene_representative": [True, False, True], "supporting_reads": [100.0, 99.0, 10.0],
                       "gene_length_nt": [1000.0, 1000.0, 500.0], "assembly_coverage": [100.0, 100.0, 95.0]})
 r = sd.kmarvel_rows(calls).set_index("name")
-assert list(r.index) == ["TEM", "KPC"] and r.at["TEM", "reads"] == 200 and r.at["KPC", "reads"] == 20, r
-assert close(r.at["TEM", "abundance"], 0.2) and close(r.at["KPC", "abundance"], 0.04) and r["counted"].all()
+assert list(r.index) == ["TEM", "KPC"] and r.at["TEM", "reads"] == 100 and r.at["KPC", "reads"] == 10, r
+assert close(r.at["TEM", "abundance"], 0.1) and close(r.at["KPC", "abundance"], 0.02) and r["counted"].all()
 assert sd.kmarvel_rows(None).empty
 '
 

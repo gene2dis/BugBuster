@@ -156,8 +156,8 @@ TABLE_DOCS = {
              "ARGs-OAP: from thinning its read hits (within about 8 % of real subsamples); K-MARVEL and RGI: from "
              "a coverage model that was off by up to 23 % on the one sample tested and reads low for RGI"),
             ("arg_detection_reads_kmarvel, arg_detection_reads_rgi, arg_detection_reads_args_oap",
-             "detection limit: the reads a gene needs to pass the method's rule. K-MARVEL and RGI: single reads "
-             "(not pairs) on a 1 kb gene whose expected coverage of it reaches the cutoff (--kmarvel_min_coverage; "
+             "detection limit: the reads a gene needs to pass the method's rule. K-MARVEL and RGI: reads of the "
+             "sample's mean length on a 1 kb gene whose expected coverage of it reaches the cutoff (--kmarvel_min_coverage; "
              "--rgi_summary_min_coverage; a cutoff above 99.9 % is taken as 99.9 %), at the sample's mean read "
              "length (150 without a fastp report). ARGs-OAP: expected read hits of a subtype for at least "
              "--summary_args_oap_min_hits of them with 95 % probability, whatever its length"),
