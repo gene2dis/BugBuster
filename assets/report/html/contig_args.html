@@ -24,13 +24,13 @@
 <p>RGI{% if f.rgi_partial %}, in the results directories where it ran,{% endif %} (rgi main on the predicted proteins, CARD) reported {{ f.rgi_genes }} gene{{ "" if f.rgi_genes == 1 else "s" }} on the contigs of {{ f.rgi_assemblies }} assembl{{ "y" if f.rgi_assemblies == 1 else "ies" }}, {{ f.rgi_perfect }} as Perfect hits and the rest as Strict hits{{ m.refs(s, tabs=["rgi"]) }}.{% if f.rgi_alone %} {{ f.rgi_alone }} of them are called by no other contig ARG tool{% if f.rgi_alone_identity %}; their median identity to the CARD reference is {{ f.rgi_alone_identity }} %{% endif %}{{ m.refs(s, tabs=["overlap"]) }}.{% endif %} A Strict hit passes the model's bit-score cutoff whatever its identity, so a low-identity hit is a distant homolog of the named gene.</p>
 {% endif %}
 {{ m.figure(s, "arg_contig_hosts", specs) }}
-{{ m.table(s, "hosts") }}
-{{ m.table(s, "mobile") }}
-{{ m.table(s, "integrons") }}
-{{ m.table(s, "is_elements") }}
-{{ m.table(s, "card") }}
-{{ m.table(s, "amrfinderplus") }}
-{{ m.table(s, "rgi") }}
-{{ m.table(s, "overlap") }}
-{{ m.table(s, "long") }}
+{{ m.table(s, "hosts", sample_links) }}
+{{ m.table(s, "mobile", sample_links) }}
+{{ m.table(s, "integrons", sample_links) }}
+{{ m.table(s, "is_elements", sample_links) }}
+{{ m.table(s, "card", sample_links) }}
+{{ m.table(s, "amrfinderplus", sample_links) }}
+{{ m.table(s, "rgi", sample_links) }}
+{{ m.table(s, "overlap", sample_links) }}
+{{ m.table(s, "long", sample_links) }}
 {% endblock %}

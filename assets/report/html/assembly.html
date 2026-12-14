@@ -11,6 +11,6 @@
 {% if s.facts.bbnorm is defined %}
 <p>BBNorm normalised the reads given to MEGAHIT (<code>--assembly_read_reduction normalize</code>{% if s.facts.bbnorm_partial %}, in the results directories where it ran{% endif %}): only the assembler input was reduced, and every alignment, depth and count uses the full clean reads.</p>
 {% endif %}
-{{ m.table(s, "stats") }}
-{{ m.table(s, "read_use") }}
+{{ m.table(s, "stats", sample_links) }}
+{{ m.table(s, "read_use", sample_links) }}
 {% endblock %}

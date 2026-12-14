@@ -1287,9 +1287,11 @@ results/
 │   └── contig_filtering_summary.txt            # Contig filtering summary (if assembly_mode != 'none')
 ├── 00_summary/                                 # Run-level summary (if results_summary=true)
 │   ├── report/                                 # HTML report: index.html (overview), a page per section, methods,
-│   │                                           # data dictionary; interactive figures, sortable tables, works offline
+│   │   │                                       # data dictionary; interactive figures, sortable tables, works offline
+│   │   ├── samples.html                        # The list of samples, each linking to its page
+│   │   └── samples/<sample>.html               # One page per sample (HTML only; not in the PDF)
 │   ├── results_summary.html                    # Opens report/index.html
-│   ├── results_summary.pdf                     # The same report, typeset (Typst)
+│   ├── results_summary.pdf                     # The same report, typeset (Typst), without the per-sample pages
 │   ├── results_summary.xlsx                    # Every table, plus a README sheet defining the columns
 │   ├── README.md                               # What the summary holds: stages run, tables, figures, units, caveats
 │   ├── LLM_GUIDE.md                            # The summary folder (tables, figures, methods), for a language model or a script
@@ -1563,6 +1565,11 @@ functional results: tidy and wide TSV tables, an Excel workbook (`results_summar
 README sheet defining every column), figures (PDF, SVG and 600 dpi PNG, each with its plotted values as CSV), a
 multi-page HTML report (`report/`, opened at `report/index.html` or through `results_summary.html`; it works offline,
 from the file system), the same report as a typeset PDF (`results_summary.pdf`), a `README.md` and `LLM_GUIDE.md`.
+The HTML report also has one page per sample (`report/samples/<sample>.html`, listed in `report/samples.html` and
+linked from every sample name in a table): the sample's read counts, sequencing depth, alpha diversity, most
+abundant taxa per profiler, watchlist taxa, read-level resistance genes (tier 1 first) and the Attention items
+that name it. Every value on it is a cell of a table in `tables/`; its two small graphics (read fate, ARG
+rarefaction) are drawn inside the page and have no file in `figures/`. The PDF has no per-sample part.
 Each part appears only when its stage ran; the README and the guide list every pipeline stage and whether it ran in
 each results directory.
 

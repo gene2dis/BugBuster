@@ -7,6 +7,6 @@
 <p>argNorm maps each hit's SARG sequence to a CARD ARO, giving the hits the CARD gene and reporting tier the K-MARVEL and RGI calls use. With at least {{ f.min_hits }} hits mapped by a Perfect, Strict or Manual mapping, ARGs-OAP detects {{ f.n_card_genes }} CARD genes{% if f.tier1_genes %}, tier 1: {{ f.tier1_genes }}{% endif %}; {{ f.n_loose }} subtype x ARO rows rest on a Loose mapping (often a homolog) and get no tier. ARGs-OAP counts any read with a hit, so check a tier 1 gene against the method comparison and its read hits{{ m.refs(s, tabs=["card"]) }}.</p>
 {% endif %}
 {{ m.figure(s, "arg_sarg_type_heatmap", specs) }}
-{{ m.table(s, "types") }}
-{{ m.table(s, "card") }}
+{{ m.table(s, "types", sample_links) }}
+{{ m.table(s, "card", sample_links) }}
 {% endblock %}

@@ -96,7 +96,7 @@ output:
       pattern: "results_summary.html"
   - site:
       type: directory
-      description: Multi-page offline HTML report - an overview, one page per section whose stage ran, methods (tool versions and references) and a data dictionary; interactive Vega-Lite versions of the large figures, sortable and filterable tables, the Vega libraries bundled once, nothing loaded from the network
+      description: Multi-page offline HTML report - an overview, one page per section whose stage ran, methods (tool versions and references), a data dictionary and one page per sample (samples.html lists them, samples/<sample>.html; each gathers that sample's values from the tables, HTML only); interactive Vega-Lite versions of the large figures, sortable and filterable tables, the Vega libraries bundled once, nothing loaded from the network
       pattern: "report"
   - pdf:
       type: file

@@ -10,7 +10,7 @@
 {% if s.facts.tier_refs is defined %}
 <p><b>ARG reporting tiers.</b> The tiers are pipeline-defined reporting rules, not a published ranking. A tier 1 rule whose basis says "consistent with WHO BPPL 2024" covers genes that give a resistance of the WHO Bacterial Priority Pathogens List 2024{% if s.facts.tier_refs.who2024bppl is defined %} [<a href="#ref-{{ s.facts.tier_refs.who2024bppl }}">{{ s.facts.tier_refs.who2024bppl }}</a>]{% endif %}; the others rest on the pipeline's judgement (resistance to a last-resort drug, usually on mobile elements). The omics-based risk rank of Zhang et al. (Rank I-IV, from human association, mobility and pathogen hosts){% if s.facts.tier_refs.zhang2021 is defined %} [<a href="#ref-{{ s.facts.tier_refs.zhang2021 }}">{{ s.facts.tier_refs.zhang2021 }}</a>]{% endif %} is a different scheme and is not used.</p>
 {% endif %}
-{{ m.table(s, "tiers") }}
+{{ m.table(s, "tiers", sample_links) }}
 {% if s.lists.stage_methods %}
 <h2>Stage methods</h2>
 <ul>{% for n in s.lists.stage_methods %}<li>{{ n }}</li>{% endfor %}</ul>
@@ -20,8 +20,8 @@
 <h2>Inputs</h2>
 <pre>{{ s.lists.inputs | join("\n") }}</pre>
 <h2>Software and databases</h2>
-{{ m.table(s, "tools") }}
-{{ m.table(s, "watchlist") }}
+{{ m.table(s, "tools", sample_links) }}
+{{ m.table(s, "watchlist", sample_links) }}
 {% if s.lists.references %}
 <h2>References</h2>
 <ol class="refs">{% for r in s.lists.references %}<li id="ref-{{ r.no }}">{{ r.text }}</li>{% endfor %}</ol>

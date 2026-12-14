@@ -1,11 +1,12 @@
-{% macro table(s, slot) -%}
+{# a cell of a column named "sample" links to the sample's page (links: {sample: page}, HTML only) #}
+{% macro table(s, slot, links) -%}
 {% set t = s.tables.get(slot) %}
 {% if t %}
 <figure class="table" id="tab-{{ t.no }}"><figcaption><b>Table {{ t.no }}.</b> {{ t.caption }}{% if t.tsv %} <span class="src">({{ t.tsv }})</span>{% endif %}</figcaption>
 {% if t.rows %}
 <div class="tablewrap"><table class="data"><thead><tr>{% for h in t.header %}<th>{{ h }}</th>{% endfor %}</tr></thead>
 <tbody>
-{% for r in t.rows %}<tr>{% for c in r %}<td{% if c.startswith("NA_") %} class="na"{% endif %}>{{ c }}</td>{% endfor %}</tr>
+{% for r in t.rows %}<tr>{% for c in r %}<td{% if c.startswith("NA_") %} class="na"{% endif %}>{% if t.header[loop.index0] == "sample" and c in links %}<a href="{{ links[c] }}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>{% endfor %}</tr>
 {% endfor %}
 </tbody></table></div>
 {% if t.html_note %}<p class="note">{{ t.html_note }}</p>{% endif %}

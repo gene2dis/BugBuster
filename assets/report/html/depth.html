@@ -17,10 +17,10 @@
 <p>How far to trust it. {{ f.trust }} The ratio describes the genes a method reports under its own cutoff, not the genes present, and the Attention cutoff is provisional. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the arg_*_rpkg tables.</p>
 {{ m.figure(s, "arg_rarefaction_curves", specs) }}
 {% endif %}
-{{ m.table(s, "depth") }}
+{{ m.table(s, "depth", sample_links) }}
 {% if f.diversity %}
 <h2>Alpha diversity</h2>
 <p>Richness, Shannon, Gini-Simpson, the Hill numbers of order 1 and 2 and Pielou's evenness, for each profiler's species and each read-level ARG method's genes{{ m.refs(s, tabs=["diversity"]) }}. Richness and Shannon of a profiler are samples_qc's n_species and shannon. Richness grows with depth, so compare samples of similar depth, and never one method with another: each has its own unit and cutoff.</p>
-{{ m.table(s, "diversity") }}
+{{ m.table(s, "diversity", sample_links) }}
 {% endif %}
 {% endblock %}

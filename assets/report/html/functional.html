@@ -4,6 +4,6 @@
 <h1>Functional profile (read level)</h1>
 <p>{{ f.backend }} profiled {{ f.n_samples }} samples ({{ f.ontologies }}) in {{ f.unit }}. A gene can carry several terms, so the terms of an ontology do not add up to the annotated reads; every ontology is a table (function_read_&lt;ontology&gt;.tsv). This profile is reported apart from the contig-level one{{ m.refs(s, figs=["function_cog_heatmap"], tabs=["per_sample"]) }}.</p>
 {{ m.figure(s, "function_cog_heatmap", specs) }}
-{{ m.table(s, "per_sample") }}
-{{ m.table(s, "ko") }}
+{{ m.table(s, "per_sample", sample_links) }}
+{{ m.table(s, "ko", sample_links) }}
 {% endblock %}

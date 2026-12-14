@@ -60,3 +60,13 @@ table.cols th { text-align: left; vertical-align: top; padding: 3px 12px 3px 0; 
 table.cols td { padding: 3px 0; border-bottom: 1px solid #eceef1; }
 @media (max-width: 640px) { body { font-size: 14px; } h1 { font-size: 22px; } }
 @media print { header.top { position: static; } .tablewrap { max-height: none; } }
+/* sample pages (report/samples/): the two inline graphics and the link back to the index */
+p.crumb { font-size: 13px; margin: 0 0 4px; }
+.inline-fig { margin: 8px 0 10px; max-width: 620px; }
+svg.fate { display: block; width: 100%; height: 18px; border-radius: 3px; }
+svg.curve { display: block; max-width: 100%; height: auto; }
+svg.curve text { font-size: 10px; fill: var(--muted); font-family: inherit; }
+svg.curve .axis { stroke: var(--rule); stroke-width: 1; }
+p.legend { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; }
+p.legend span { margin-right: 14px; white-space: nowrap; }
+p.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }

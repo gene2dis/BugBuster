@@ -16,14 +16,16 @@ FONT_FACES = ("Regular", "Bold", "Italic", "BoldItalic", "Medium", "SemiBold")
 
 
 def pdf_view(model):
-    """The model without what only the HTML reads: figures' interactive data and the tables' HTML rows (the PDF
-    reads its own capped rows, t["pdf"])."""
+    """The model without what only the HTML reads: figures' interactive data, the tables' HTML rows (the PDF
+    reads its own capped rows, t["pdf"]) and the per-sample pages with their index."""
     secs = []
     for sec in model["sections"]:
+        if sec["id"] == "samples":
+            continue
         figs = {k: {a: v for a, v in f.items() if a != "interactive"} for k, f in sec["figures"].items()}
         tabs = {k: ({a: v for a, v in t.items() if a != "rows"} if t else t) for k, t in sec["tables"].items()}
         secs.append({**sec, "figures": figs, "tables": tabs})
-    return {**model, "sections": secs}
+    return {**{k: v for k, v in model.items() if k != "samples"}, "sections": secs}
 
 
 def write_pdf(outdir, model, assets, fig_dir, keep_build=None):
