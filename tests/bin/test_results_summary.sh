@@ -3306,7 +3306,8 @@ sd = pd.read_csv("an_out/tables/sequencing_depth.tsv", sep="\t").set_index("samp
 assert f"{int(qc.at['sampleA', 'clean_pairs']):,} clean read pairs" in a, a[:400]
 for m in ("kmarvel", "rgi", "args_oap"):
     assert f"arg_richness_{m} {int(sd.at['sampleA', f'arg_richness_{m}'])} " in a, m
-    assert f"arg_saturation_{m} {float(f'{sd.at['sampleA', f'arg_saturation_{m}']:.3g}'):.3g} " in a, m
+    ratio = sd.at["sampleA", f"arg_saturation_{m}"]
+    assert f"arg_saturation_{m} {float(format(ratio, '.3g')):.3g} " in a, m
 al = pd.read_csv("an_out/tables/arg_long.tsv", sep="\t")
 t1 = al[(al["sample"] == "sampleA") & (al["tier"] == 1)]
 assert len(t1) and all(g in a for g in t1["gene"]), list(t1["gene"])
@@ -3316,7 +3317,7 @@ assert all(a.index(f" 1 {c} ", first) < a.index(" 2 ", first) for c in set(t1["c
 tx = pd.read_csv("out/tables/taxonomy_long.tsv", sep="\t")
 top = tx[tx["sample"] == "sampleA"].sort_values("relative_abundance", ascending=False).iloc[0]["Species"]
 o = page("out", "sampleA")
-assert top in o and "most abundant species" in o
+assert top in o and "most abundant taxa" in o
 # the two graphics are inline: no file per sample in figures/
 raw = open("an_out/report/samples/sampleA.html").read()
 assert raw.count("<svg") == 2 and "<img" not in raw and "<script" not in raw.split("<main>")[1].split("</main>")[0]
@@ -3397,8 +3398,8 @@ q = open("qc/report/samples/sampleA.html").read()
 assert re.findall(r'<h2 id="([^"]+)"', q) == ["reads"], re.findall(r'<h2 id="([^"]+)"', q)
 # sampleB has no sylph genome, so the tables hold no profile of it: the block says so, with no table
 b = page("out/report/samples/sampleB.html")
-assert "Taxonomy: most abundant species No profile of this sample" in b and "watchlist taxa detected" not in b, b[:600]
-assert "Taxonomy: most abundant species No profile" not in page("out/report/samples/sampleA.html")
+assert "Taxonomy: most abundant taxa No profile of this sample" in b and "watchlist taxa detected" not in b, b[:600]
+assert "Taxonomy: most abundant taxa No profile" not in page("out/report/samples/sampleA.html")
 PYEOF
 check "sample pages: two profilers give a block per profiler, each linking to its section" py - <<'PYEOF'
 import re
@@ -3406,16 +3407,16 @@ t = open("two_out/report/samples/sampleA.html").read()
 ids = re.findall(r'<h2 id="([^"]+)"', t)
 assert "taxonomy" in ids and "taxonomy_kraken2" in ids and ids.index("taxonomy") < ids.index("taxonomy_kraken2"), ids
 assert 'href="../taxonomy.html"' in t and 'href="../taxonomy_kraken2.html"' in t
-assert "Taxonomy (sylph): most abundant species" in t and "Taxonomy (kraken2): most abundant species" in t
+assert "Taxonomy (sylph): most abundant taxa" in t and "Taxonomy (kraken2): most abundant taxa" in t
 one = open("one_out/report/samples/sampleA.html").read()
-assert "Taxonomy: most abundant species" in one and "taxonomy_kraken2" not in one
+assert "Taxonomy: most abundant taxa" in one and "taxonomy_kraken2" not in one
 PYEOF
-check "sample pages: README and LLM guide describe them; tables are the same with and without them" py - <<'PYEOF'
+check "sample pages: README and LLM guide describe them" py - <<'PYEOF'
 readme, guide = open("out/README.md").read(), open("out/LLM_GUIDE.md").read()
 assert "report/samples.html" in readme and "report/samples/" in readme, "README"
 assert "report/samples/" in guide, "LLM guide"
 PYEOF
-check "sample pages: none in the PDF's data, one sentence names them" py - "${REPO_DIR}/bin" <<'PYEOF'
+check "sample pages: none in the PDF's data; the PDF templates skip the index and name the pages" py - "${REPO_DIR}/bin" "${REPO_DIR}/assets/report/typst" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])
 import summary_pdf
@@ -3423,6 +3424,8 @@ model = {"run": {}, "samples": [{"sample": "x"}],
          "sections": [{"id": "overview", "figures": {}, "tables": {}}, {"id": "samples", "figures": {}, "tables": {}}]}
 view = summary_pdf.pdf_view(model)
 assert "samples" not in view and [s["id"] for s in view["sections"]] == ["overview"], view
+assert 'raw("report/samples.html")' in open(f"{sys.argv[2]}/overview.typ").read()
+assert 's.id == "samples"' in open(f"{sys.argv[2]}/report.typ").read()
 PYEOF
 
 echo

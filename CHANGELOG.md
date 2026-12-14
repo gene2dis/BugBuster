@@ -35,7 +35,7 @@ bold label names the full entry below (search for it).
 
 - **One report page per sample** (roadmap Phase 34f). The HTML report gains `report/samples.html`, the list of
   samples, and `report/samples/<sample>.html`: the sample's read counts, sequencing depth with its ARG rarefaction
-  curve, alpha diversity, most abundant species and watchlist taxa per profiler, read-level resistance genes
+  curve, alpha diversity, most abundant taxa and watchlist taxa per profiler, read-level resistance genes
   (tier 1 first), SARG subtypes, and the Attention items that name it. Every value is a cell of a table the
   summary already writes; the two graphics are drawn inside the page, so `figures/` gains no file. A sample name
   in a table of the report links to its page. The PDF has no per-sample part, and no table changes.

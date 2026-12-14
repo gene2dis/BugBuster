@@ -267,7 +267,7 @@ One page per sample in the HTML report (`report/samples/<sample>.html`, index `r
 `bin/summary_samples.py` from the report model; no process, no table and no figure file.
 
 - **Shown:** the sample's `samples_qc` read counts, its `sequencing_depth` row and `arg_rarefaction` curve, its
-  `diversity` rows, the ten most abundant species and the watchlist taxa of each profiler, its `arg_long` calls
+  `diversity` rows, the ten most abundant taxa and the watchlist taxa of each profiler, its `arg_long` calls
   (tier 1 first, then by RPKM, 40 rows unless there are more tier 1 calls), its 15 most abundant SARG subtypes, and
   the run-level Attention items that name it. Each block links to the section that shows every sample.
 - **Rules:** nothing is computed for the page; a method or profiler that did not run on the sample says so, where

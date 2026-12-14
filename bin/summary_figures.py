@@ -41,6 +41,12 @@ class FigureWriter:
 short_count = fs.short_count  # also the depth classes of samples_qc (results_summary.py)
 
 
+# the three parts of a sample's raw read pairs, with their colours: the read-fate figure and the bar of a sample's
+# report page (bin/summary_samples.py) name and colour them the same way
+READ_FATE_PARTS = (("clean", fs.CATEGORY[0]), ("removed: host / contaminant", fs.CATEGORY[1]),
+                   ("removed: read QC", "#9A9A9A"))
+
+
 def display_names(names):
     """GTDB suffixes removed for display, except where two names would then look alike."""
     disp = [strip_gtdb(n) for n in names]
@@ -167,8 +173,7 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
                              gridspec_kw={"width_ratios": ratios})
     y = np.arange(n)
     a1, a2 = axes[0], axes[1]
-    parts = [(clean, "clean", fs.CATEGORY[0]), (host, "removed: host / contaminant", fs.CATEGORY[1]),
-             (qcr, "removed: read QC", "#9A9A9A")]
+    parts = [(vals, lab, col) for vals, (lab, col) in zip((clean, host, qcr), READ_FATE_PARTS)]
     left = np.zeros(n)
     for vals, lab, col in parts:
         v = np.nan_to_num(vals)

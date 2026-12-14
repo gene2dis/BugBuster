@@ -16,6 +16,7 @@ import pandas as pd
 
 import figure_style as fs
 from summary_args import METHOD_LABELS
+from summary_figures import READ_FATE_PARTS
 
 TOP_SPECIES = 10
 MAX_ARG_ROWS = 40
@@ -25,7 +26,7 @@ NOT_RUN = "Not run in this sample's results directory."
 # samples_qc cannot tell a profiler that did not run on the sample from one whose tables hold no profile for it
 NO_PROFILE = "No profile of this sample: the profiler did not run on it, or found no taxon in it."
 SAFE_ID = re.compile(r"[A-Za-z0-9_.-]")
-FATE = (("clean", "#0072B2"), ("removed as host or phiX", "#E69F00"), ("removed by quality control", fs.OTHER))
+FATE = READ_FATE_PARTS
 
 
 def sample_files(samples):
@@ -121,8 +122,12 @@ def rarefaction_svg(curves):
             f'<p class="legend">{"".join(legend)}</p>')
 
 
-def by_sample(df, sample):
-    return df[df["sample"].astype(str) == sample]
+def by_sample(df):
+    """{sample: its rows}, with the table's own empty frame for a sample without a row; grouped once, so building
+    the pages stays linear in the number of samples."""
+    groups = {str(k): v for k, v in df.groupby(df["sample"].astype(str), sort=False)}
+    empty = df.iloc[0:0]
+    return lambda sample: groups.get(sample, empty)
 
 
 def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
@@ -135,14 +140,14 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
     files = sample_files(order)
     qc = t["samples_qc"][0]
     qc = qc.set_index(qc["sample"].astype(str), drop=False)
-    key_meta = [c for c in ctx["key_meta"] if c in qc.columns]
-    sd = t["sequencing_depth"][0] if "sequencing_depth" in t else None
-    rare = t["arg_rarefaction"][0] if "arg_rarefaction" in t else None
-    div = t["diversity"][0] if "diversity" in t else None
-    arg = t["arg_long"][0] if "arg_long" in t else None
-    sarg = t["arg_sarg_long"][0] if "arg_sarg_long" in t else None
+    key_meta = [c for c in dict.fromkeys(ctx["key_meta"]) if c in qc.columns]  # group and order column can be one
+    sd, rare, div, arg, sarg = (by_sample(t[name][0]) if name in t else None
+                                for name in ("sequencing_depth", "arg_rarefaction", "diversity", "arg_long",
+                                             "arg_sarg_long"))
+    sd_cols = list(t["sequencing_depth"][0].columns) if sd is not None else []
     low_cov = set(s.get("low_coverage_samples") or [])
-    flags = list(zip(s.get("attention", []), s.get("attention_samples", [])))
+    flags = [(flag, {str(x) for x in named}) for flag, named in zip(s.get("attention", []),
+                                                                    s.get("attention_samples", []))]
 
     def links(*ids):
         return [{"page": pages[i], "title": title} for i, title in ids if i in pages]
@@ -155,7 +160,8 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
         stem = f"taxonomy_{other}_" if other else "taxonomy_"
         if f"{stem}long" not in t:
             continue
-        profilers.append({"name": entry.get("profiler", ""), "long": t[f"{stem}long"][0], "table": f"{stem}long",
+        profilers.append({"name": entry.get("profiler", ""), "long": by_sample(t[f"{stem}long"][0]),
+                          "table": f"{stem}long",
                           "watch": t.get(f"watchlist_{other}" if other else "watchlist"),
                           "n_species": f"n_species_{other}" if other else "n_species",
                           "section": f"taxonomy_{other}" if other else "taxonomy",
@@ -167,7 +173,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
         low = str(r.get("low_depth")) == "True"
         att = [{"kind": kind, "title": flag_titles[kind], "text": text,
                 "page": pages.get(flag_section.get(area, "overview"), pages["overview"])}
-               for (kind, text, area), named in flags if sample in {str(x) for x in named}]
+               for (kind, text, area), named in flags if sample in named]
         cards = [{"value": fmt(r["clean_pairs"]) if "clean_pairs" in r else "", "label": "clean read pairs",
                   "warn": low}]
         if "nonpareil_coverage" in r and num(r["nonpareil_coverage"]) is not None:
@@ -194,11 +200,11 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
 
         # sequencing depth
         if sd is not None:
-            row = by_sample(sd, sample)
+            row = sd(sample)
             rows, curves = [], {}
             if len(row):
                 row = row.iloc[0]
-                for c in sd.columns:
+                for c in sd_cols:
                     if c in ("sample", "batch") or c in ctx["meta_cols"]:
                         continue
                     m = next((m for m in METHODS if c.endswith(f"_{m}") and c.startswith("arg_")), None)
@@ -209,7 +215,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                         continue
                     rows.append([c, fmt(row[c])])
             if rare is not None:
-                for m, sub in by_sample(rare, sample).groupby("method", sort=False):
+                for m, sub in rare(sample).groupby("method", sort=False):
                     curves[m] = [(float(x), float(y)) for x, y in zip(sub["read_pairs_kept"], sub["expected_richness"])
                                  if num(x) is not None and num(y) is not None]
             blocks.append({"id": "depth", "title": "Sequencing depth", "svg": rarefaction_svg(curves),
@@ -220,7 +226,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
 
         # diversity
         if div is not None:
-            d = by_sample(div, sample)
+            d = div(sample)
             dcols = [c for c in ("method", "counted_unit", "richness", "shannon", "simpson", "hill_q1", "hill_q2",
                                  "pielou") if c in d.columns]
             blocks.append({"id": "diversity", "title": "Alpha diversity", "svg": None, "header": dcols,
@@ -230,14 +236,15 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
 
         # taxonomy, per profiler
         for p in profilers:
-            tl = by_sample(p["long"], sample)
+            tl = p["long"](sample)
             ran = p["n_species"] not in r.index or num(r[p["n_species"]]) is not None or len(tl) > 0
-            tcols = [c for c in ("Species", "Genus", "relative_abundance", "est_read_pairs", "motus_count")
-                     if c in tl.columns]
+            # a row of taxonomy_long is a taxon (a genome, a mOTU): two can share a species name, so its id is shown
+            tcols = [c for c in ("taxon_id", "Species", "species", "Genus", "genus", "relative_abundance",
+                                 "est_read_pairs", "motus_count") if c in tl.columns]
             top = tl.sort_values("relative_abundance", ascending=False, kind="stable").head(TOP_SPECIES)
             note = (f"The {TOP_SPECIES} most abundant of {len(tl):,} taxa of this sample." if len(tl) > TOP_SPECIES
                     else "")
-            blocks.append({"id": p["section"], "title": f"{p['title']}: most abundant species", "svg": None,
+            blocks.append({"id": p["section"], "title": f"{p['title']}: most abundant taxa", "svg": None,
                            "header": tcols, "rows": [[fmt(v) for v in x] for x in top[tcols].itertuples(index=False)],
                            "note": note if ran else NO_PROFILE, "not_run": not ran,
                            "source": f"tables/{p['table']}.tsv",
@@ -255,8 +262,13 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
 
         # resistance genes: K-MARVEL and RGI calls, tier 1 first
         if arg is not None:
-            a = by_sample(arg, sample)
-            ran = len(a) > 0 or str(r.get("arg_status", "")) != "NA_not_run"
+            a = arg(sample)
+            # K-MARVEL or RGI ran on the sample: sequencing_depth's richness is blank only where a method did not
+            # run (arg_status speaks for the primary method alone)
+            depth_row = sd(sample) if sd is not None else []
+            ran = len(a) > 0 or (any(num(depth_row.iloc[0].get(f"arg_richness_{m}")) is not None
+                                     for m in ("kmarvel", "rgi")) if len(depth_row)
+                                 else str(r.get("arg_status", "")) != "NA_not_run")
             a = a.sort_values(["tier", "rpkm"], ascending=[True, False], kind="stable")
             shown = a.head(max(MAX_ARG_ROWS, int((a["tier"] == 1).sum())))
             acols = [c for c in ("method", "tier", "category", "gene", "aro_full_name", "gene_family", "drug_class",
@@ -273,8 +285,11 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
 
         # ARGs-OAP: SARG subtypes
         if sarg is not None:
-            g = by_sample(sarg, sample)
-            ran = len(g) > 0 or "sarg_n_subtypes" not in r.index or num(r["sarg_n_subtypes"]) is not None
+            g = sarg(sample)
+            # sarg_n_subtypes is also blank for a sample ARGs-OAP could not normalise; its 16S and cell counts
+            # are blank only where it did not run
+            marks = [c for c in ("args_oap_n16S", "args_oap_ncell", "sarg_n_subtypes") if c in r.index]
+            ran = len(g) > 0 or not marks or any(num(r[c]) is not None for c in marks)
             key = "copies_per_cell" if g["copies_per_cell"].notna().any() else "read_count"
             top = g.sort_values(key, ascending=False, kind="stable").head(TOP_SARG)
             gcols = [c for c in ("sarg_type", "sarg_subtype", "read_count", "copies_per_cell") if c in g.columns]
