@@ -50,8 +50,9 @@ bold label names the full entry below (search for it).
   which is less exact. Each method is counted after the summary's own cutoff (K-MARVEL's `--kmarvel_min_coverage`,
   `--rgi_summary_min_coverage`, `--summary_args_oap_min_hits`). New figure `arg_rarefaction_curves` (static and
   interactive) and a new report section, Sequencing depth, which also takes the Nonpareil curves from the
-  overview. New parameter `--summary_min_arg_saturation` (0.8, provisional; 0 turns it off): samples whose ratio
-  is below it are listed under Attention as "ARG sequencing depth". `samples_qc` and every other existing table
+  overview. New parameter `--summary_min_arg_saturation` (0.8; 0 turns it off): samples whose ARGs-OAP
+  ratio is below it are listed under Attention as "ARG sequencing depth". The K-MARVEL and RGI ratios are model
+  estimates that read low against real subsamples: they are reported but raise no Attention item. `samples_qc` and every other existing table
   are unchanged.
 - **mOTUs as a taxonomic profiler** (`--taxonomic_profiler motus`, alone or in a list such as `sylph,motus`;
   roadmap Phase 34d). `MOTUS_PROFILE` runs mOTUs 4.1.0 (`motus profile`, 8 CPUs, 20 GB) on R1 and R2 of the

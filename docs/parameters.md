@@ -756,7 +756,7 @@ clean read pairs, and ARG calls carry a reporting tier. See the manual, section 
 ### `--summary_min_arg_saturation`
 - **Type**: Number (0-1)
 - **Default**: `0.8`
-- **Description**: With a read-level ARG method (`--kmarvel_prediction`, `--rgi_prediction`, `--args_oap_prediction`): the summary's `sequencing_depth` table gives each sample and method a half-depth ratio (`arg_saturation_<method>`), the genes the method would be expected to report with half the sample's reads over the genes it reports now. Samples below this value are listed under Attention ("ARG sequencing depth"): more reads would probably add genes. The default is provisional; `0` turns the item off. It changes no table value
+- **Description**: With a read-level ARG method (`--kmarvel_prediction`, `--rgi_prediction`, `--args_oap_prediction`): the summary's `sequencing_depth` table gives each sample and method a half-depth ratio (`arg_saturation_<method>`), the genes the method would be expected to report with half the sample's reads over the genes it reports now. Samples whose ARGs-OAP ratio (`arg_saturation_args_oap`) is below this value are listed under Attention ("ARG sequencing depth"): more reads would probably add genes. The K-MARVEL and RGI ratios come from a coverage model that reads low against real subsamples, so they are shown but raise no item, and a run without `--args_oap_prediction` has no ARG depth item. `0` turns the item off. It changes no table value
 - **Example**: `--summary_min_arg_saturation 0.7`
 
 ### `--summary_top_n`
