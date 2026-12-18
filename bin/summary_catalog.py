@@ -37,7 +37,7 @@ STAGES = [
         "processes": ["KMARVEL"],
         "summary": "arg_long (method kmarvel), arg_gene_rpkm and the other ARG matrices when K-MARVEL is the primary "
                    "method, arg_method_comparison; diversity, sequencing_depth and arg_rarefaction (gene "
-                   "richness against depth, --summary_min_arg_saturation)",
+                   "richness against depth; a model estimate, no Attention item)",
     },
     {
         "key": "rgi", "title": "Read-level ARGs: RGI bwt + k-mer pathogen of origin (CARD + WildCARD)",
@@ -45,7 +45,7 @@ STAGES = [
         "processes": ["RGI_BWT", "RGI_KMER", "RGI_REPORT"],
         "summary": "arg_long (method rgi, genes at >= --rgi_summary_min_coverage), arg_method_comparison, "
                    "rgi_kmer_hosts / rgi_host_check; diversity, sequencing_depth and arg_rarefaction (gene richness "
-                   "against depth, --summary_min_arg_saturation)",
+                   "against depth; a model estimate, no Attention item)",
     },
     {
         "key": "args_oap", "title": "Read-level ARGs: ARGs-OAP (SARG)",
@@ -56,7 +56,7 @@ STAGES = [
                    "(ARGNORM_SARG): arg_sarg_card, and ARGs-OAP in arg_method_comparison (with a CARD method; "
                    "--summary_args_oap_min_hits) and samples_qc n_genes_args_oap; from the same per-hit table: "
                    "diversity, sequencing_depth and arg_rarefaction (subtype richness against depth, "
-                   "--summary_min_arg_saturation)",
+                   "Attention item below --summary_min_arg_saturation)",
     },
     {
         "key": "read_functional", "title": "Read-level functional profile",

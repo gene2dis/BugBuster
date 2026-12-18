@@ -859,11 +859,13 @@ def fig_nonpareil(fw, npar, cols, groups, low, threshold):
                               "colors": [color[s] for s in samples] if by_sample else None})
 
 
-def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold):
+def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold, flag_methods=("args_oap",)):
     """ARG richness rarefaction (bin/summary_depth.py): one panel per read-level ARG method, one line per sample,
     the genes the method would report against the read pairs kept; the point is the sample at its full depth, ringed
-    when its half-depth ratio is below the Attention cutoff. Colours as the Nonpareil curves."""
+    when its half-depth ratio is below the Attention cutoff, for the methods that raise the Attention item
+    (flag_methods: ARGs-OAP). Colours as the Nonpareil curves."""
     methods = [m for m in methods if (curves["method"] == m).any()]
+    ringed = [m for m in methods if m in flag_methods] if threshold > 0 else []
     has = curves[curves["expected_richness"] > 0].groupby("sample")["method"].nunique()
     samples = [s for s in cols if s in has.index]
     if not methods or not samples:
@@ -893,7 +895,7 @@ def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold
                 continue
             x = c["read_pairs"] if has_pairs else c["fraction"]
             ax.plot(x, c["expected_richness"], color=color[s], lw=0.9, alpha=alpha)
-            flagged = bool(threshold > 0 and np.isfinite(sat.get(s, np.nan)) and sat[s] < threshold)
+            flagged = bool(m in ringed and np.isfinite(sat.get(s, np.nan)) and sat[s] < threshold)
             n_low += flagged
             ax.plot([x.iloc[-1]], [c["expected_richness"].iloc[-1]], "o", color=color[s], ms=3.2,
                     mec=fs.LOW_DEPTH if flagged else "white", mew=0.9 if flagged else 0.4, alpha=alpha, zorder=3)
@@ -919,9 +921,10 @@ def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold
     else:
         handles = []
     handles.append(Line2D([], [], color="#555555", marker="o", ls="", ms=3.2, label="full depth"))
-    if threshold > 0:
+    ring_names = " and ".join(METHOD_LABELS[m] for m in ringed)
+    if ringed:
         handles.append(Line2D([], [], color="#555555", marker="o", ls="", ms=3.2, mec=fs.LOW_DEPTH, mew=0.9,
-                              label=f"half-depth ratio < {threshold:g}"))
+                              label=f"{ring_names} half-depth ratio < {threshold:g}"))
     fig.legend(handles=handles, loc="outside lower center", ncol=min(6, len(handles)), handlelength=1.6,
                columnspacing=1.0)
     src = pd.DataFrame(rows)
@@ -933,8 +936,8 @@ def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold
             "K-MARVEL and RGI: a coverage model, so their curves move in steps and are less exact. A curve that is "
             "still rising at full depth means more reads would add genes; the half-depth ratio "
             "(arg_saturation_<method>) is the curve's value at half the reads over its value at full depth"
-            + (f", and a ringed point marks a ratio below {threshold:g} ({n_low} sample x method "
-               f"pair{'s' if n_low != 1 else ''})." if threshold > 0 else "."),
+            + (f", and a ringed point marks an {ring_names} ratio below {threshold:g}, the one listed under "
+               f"Attention ({n_low} sample{'s' if n_low != 1 else ''})." if ringed else "."),
             src, "depth", {"kind": "arg_rarefaction", "frame": src, "samples": samples,
                            "groups": [group_of[s] for s in samples], "by_sample": by_sample,
                            "methods": [METHOD_LABELS[m] for m in methods],

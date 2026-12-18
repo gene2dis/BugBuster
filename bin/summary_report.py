@@ -489,11 +489,12 @@ def build(ctx, assets):
                 ratio = pd.to_numeric(sd[f"arg_saturation_{m}"], errors="coerce").dropna()
                 det = pd.to_numeric(sd[f"arg_detection_reads_{m}"], errors="coerce").dropna()
                 low = ad["low"].get(m, [])
+                flags = m in ad.get("flag_methods", ())
                 text = f"{METHOD_LABELS[m]}: "
                 if len(ratio):
                     text += (f"half-depth ratio {ratio.min():.2f} to {ratio.max():.2f} (median {ratio.median():.2f}) "
                              f"in the {len(ratio)} sample{'s' if len(ratio) != 1 else ''} with a gene")
-                    if ad["threshold"] > 0:
+                    if ad["threshold"] > 0 and flags:
                         text += (f"; {len(low)} below {ad['threshold']:g}" + (f" ({', '.join(low)})" if low else ""))
                 else:
                     text += "no gene in any sample, so no ratio"
@@ -515,8 +516,12 @@ def build(ctx, assets):
                                    for m, pct in (("kmarvel", 19), ("rgi", 23)) if m in ad["methods"])
                 trust.append(f"For {' and '.join(cov)} it is a coverage model, off by up to {off} on the one sample "
                              "tested" + (", and it reads low for RGI (0.63 predicted where the real subsample gave "
-                                         "0.80)." if "rgi" in ad["methods"] else "."))
-            dp.facts.update({"threshold": f"{ad['threshold']:g}", "trust": " ".join(trust),
+                                         "0.80)." if "rgi" in ad["methods"] else ".")
+                             + f" The {' and '.join(cov)} ratio{'s' if len(cov) > 1 else ''} therefore raise"
+                             + f"{'' if len(cov) > 1 else 's'} no Attention item.")
+            flagged = [METHOD_LABELS[m] for m in ad["methods"] if m in ad.get("flag_methods", ())]
+            dp.facts.update({"threshold": f"{ad['threshold']:g}" if flagged else "0",
+                             "flag_names": " and ".join(flagged), "trust": " ".join(trust),
                              "curves": any(r["key"] == "arg_rarefaction_curves" for r in records),
                              "method_names": ", ".join(METHOD_LABELS[m] for m in ad["methods"])})
             dp.fig("arg_rarefaction_curves")

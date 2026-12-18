@@ -24,6 +24,9 @@ import pandas as pd
 from scipy import stats
 
 METHODS = ("kmarvel", "rgi", "args_oap")
+# the methods whose half-depth ratio raises the Attention item: the ratio held against real subsamples for the
+# thinning of read hits only; the coverage model of K-MARVEL and RGI reads low (owner decision, roadmap Phase 35)
+FLAG_METHODS = ("args_oap",)
 FRACTIONS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1.0)
 HALF = FRACTIONS.index(0.5)
 DEFAULT_READ_LENGTH = 150.0  # a sample without a fastp report
@@ -255,10 +258,10 @@ def taxonomy_diversity(profiler, shares, n_species, shannon):
 
 
 def low_saturation(depth, threshold):
-    """{method: [samples whose half-depth ratio is below threshold]}, methods in METHODS order; a sample with no
-    gene (blank ratio) is never listed."""
+    """{method: [samples whose half-depth ratio is below threshold]} for the methods of FLAG_METHODS (ARGs-OAP);
+    a sample with no gene (blank ratio) is never listed, and neither is a K-MARVEL or RGI ratio."""
     out = {}
-    for m in METHODS:
+    for m in FLAG_METHODS:
         col = f"arg_saturation_{m}"
         if col not in depth:
             continue

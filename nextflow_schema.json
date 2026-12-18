@@ -1381,7 +1381,7 @@
                     "default": 0.8,
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "With a read-level ARG method (K-MARVEL, RGI, ARGs-OAP): samples whose half-depth ratio (sequencing_depth arg_saturation_<method>: genes expected with half the reads over genes at full depth) is below this are listed under Attention in the summary. Provisional default; 0 turns the item off. No table value changes.",
+                    "description": "With a read-level ARG method (K-MARVEL, RGI, ARGs-OAP): the summary gives each sample a half-depth ratio per method (sequencing_depth arg_saturation_<method>: genes expected with half the reads over genes at full depth). Samples whose ARGs-OAP ratio is below this are listed under Attention; the K-MARVEL and RGI ratios are model estimates and raise no item. 0 turns the item off. No table value changes.",
                     "fa_icon": "fas fa-filter"
                 },
                 "summary_top_n": {

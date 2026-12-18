@@ -14,11 +14,11 @@ Whether a sample was sequenced deeply enough depends on the question: its commun
 
 #if f.arg [
   == Resistance genes against depth
-  #if f.curves [The rarefaction curves show how many genes each method would report with a share of the sample's reads#refs(s, figs: ("arg_rarefaction_curves",)). ]The half-depth ratio is the expected number of genes at half the reads over the number at full depth: near 1, halving the reads would lose few genes, so doubling them would probably add few; a low ratio means genes are still being gained with depth#if f.threshold != "0" [, and a ratio below #f.threshold is listed under Attention]. A sample with no gene has no ratio.
+  #if f.curves [The rarefaction curves show how many genes each method would report with a share of the sample's reads#refs(s, figs: ("arg_rarefaction_curves",)). ]The half-depth ratio is the expected number of genes at half the reads over the number at full depth: near 1, halving the reads would lose few genes, so doubling them would probably add few; a low ratio means genes are still being gained with depth#if f.threshold != "0" [, and an #f.flag_names ratio below #f.threshold is listed under Attention]. A sample with no gene has no ratio.
 
   #bullets(s.lists.methods)
 
-  How far to trust it. #f.trust The ratio describes the genes a method reports under its own cutoff, not the genes present, and the Attention cutoff is provisional. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the `arg_*_rpkg` tables.
+  How far to trust it. #f.trust The ratio describes the genes a method reports under its own cutoff, not the genes present. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the `arg_*_rpkg` tables.
 
   #fig(s, "arg_rarefaction_curves")
 ]
