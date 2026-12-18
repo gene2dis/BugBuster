@@ -147,9 +147,8 @@ nextflow_process {
             assert file("${site}/depth.html").exists()
             assert process.out.figures.get(0).any { f -> file(f).name == "arg_rarefaction_curves.svg" }
             assert readme.contains("--min-arg-saturation 0.6") && readme.contains("--kmarvel-min-coverage 90")
-            // sampleA: K-MARVEL 0.5 is below 0.6, RGI 0.75 is not
-            assert readme.contains("K-MARVEL: 1 sample with an ARG half-depth ratio below 0.6: sampleA")
-            assert !readme.contains("RGI: 1 sample with an ARG half-depth ratio")
+            // only an ARGs-OAP ratio raises the item: sampleA's K-MARVEL ratio (0.5) is below 0.6 and is not listed
+            assert !readme.contains("with an ARG half-depth ratio below")
         }
     }
 

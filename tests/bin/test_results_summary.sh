@@ -3135,12 +3135,14 @@ PYEOF
 check "depth: Attention item per method, the report section with both tables and the rarefaction figure" py - <<'PYEOF'
 import os
 md = open("an_out/README.md").read()
-for name in ("K-MARVEL", "RGI", "ARGs-OAP"):
-    assert f"- {name}: 1 sample with an ARG half-depth ratio below 0.8: sampleA (" in md, name
+# only the ARGs-OAP ratio raises the item (owner decision, roadmap Phase 35), though all three are below 0.8
+assert "- ARGs-OAP: 1 sample with an ARG half-depth ratio below 0.8: sampleA (" in md
+for name in ("K-MARVEL", "RGI"):
+    assert f"- {name}: 1 sample with an ARG half-depth ratio" not in md, name
 assert "--min-arg-saturation 0.8" in md and "--kmarvel-min-coverage 90" in md
 guide = open("an_out/LLM_GUIDE.md").read()
 assert "min_arg_saturation: 0.8" in guide
-assert "low_arg_saturation_samples: {kmarvel: [sampleA], rgi: [sampleA], args_oap: [sampleA]}" in guide
+assert "low_arg_saturation_samples: {args_oap: [sampleA]}" in guide
 index, page = open("an_out/report/index.html").read(), open("an_out/report/depth.html").read()
 assert "ARG sequencing depth" in index and 'href="depth.html' in index
 assert "<h1>Sequencing depth</h1>" in page and "Resistance genes against depth" in page and "Alpha diversity" in page
@@ -3192,6 +3194,27 @@ assert round(d.at["sampleA", "arg_detection_reads_rgi"], 2) == round(d.at["sampl
 r = subprocess.run([sys.executable, sys.argv[1], "--results", "an/results", "--outdir", "an_bad", "--no-excel", "--no-pdf",
                     "--min-arg-saturation", "1.5"], capture_output=True, text=True)
 assert r.returncode != 0 and "--min-arg-saturation" in r.stdout + r.stderr, r.stdout + r.stderr
+PYEOF
+# out: K-MARVEL and RGI without ARGs-OAP's per-hit table. Only an ARGs-OAP ratio raises the Attention item (owner
+# decision, roadmap Phase 35), so this run has none, and no text or figure says that a ratio was checked
+check "depth: without ARGs-OAP no ratio is flagged, and the texts say so" py - <<'PYEOF'
+import html, re
+import pandas as pd
+sd = pd.read_csv("out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
+assert "arg_saturation_args_oap" not in sd.columns, list(sd.columns)
+assert sd[["arg_saturation_kmarvel", "arg_saturation_rgi"]].min().min() < 0.8, sd
+md = open("out/README.md").read()
+assert "with an ARG half-depth ratio below" not in md and "ARGs-OAP ratio is below" not in md
+assert "the K-MARVEL and RGI ratios are model estimates and raise no Attention item." in md
+guide = open("out/LLM_GUIDE.md").read()
+assert "low_arg_saturation_samples: not evaluated (only the ARGs-OAP ratio is checked" in guide, guide[:1500]
+page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open("out/report/depth.html").read())))
+assert "The K-MARVEL and RGI ratios therefore raise no Attention item." in page
+assert "is listed under Attention" not in page and "ringed point" not in page and "provisional" not in page
+assert "ARG sequencing depth" not in open("out/report/index.html").read()
+fig = pd.read_csv("out/figures/arg_rarefaction_curves.csv")
+assert not fig["below_cutoff"].astype(bool).any()
+assert "half-depth ratio &lt;" not in open("out/figures/arg_rarefaction_curves.svg").read()
 PYEOF
 # merged directories whose methods ran on different samples (dj_out: K-MARVEL on sampleB, RGI on sampleA): a sample
 # a method did not run on is blank, and each sample's values are those of the run with both samples (out)
@@ -3349,7 +3372,7 @@ t1 = pd.DataFrame({"sample": ["A10", "A1", "A10"], "gene": ["vanA", "vanA", "mec
 many = rs.attention_flags(t1, None, ["A1"], low_coverage_samples=["A10"], min_coverage=0.6,
                           empty_asm=[("asmX", ["A1", "A10"], 1000)],
                           dropped_profilers=[{"profiler": "kraken2", "labels": ["a", "b"]}],
-                          arg_depth={"low": {"rgi": ["A10"]}, "threshold": 0.8}, named=every)
+                          arg_depth={"low": {"args_oap": ["A10"]}, "threshold": 0.8}, named=every)
 assert [k for k, _, _ in many] == ["tier1", "tier1", "low_depth", "low_coverage", "low_arg_saturation",
                                    "empty_assembly", "profiler_left_out"], many
 assert every == [["A10"], ["A10", "A1"], ["A1"], ["A10"], ["A10"], ["A1", "A10"], []], every

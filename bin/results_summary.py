@@ -522,8 +522,13 @@ def method_notes(ctx):
                         + " and ".join(METHOD_LABELS[m] for m in ad["methods"] if m != "args_oap")
                         if set(ad["methods"]) - {"args_oap"} else "")
                      + ". The half-depth ratio is the expected genes at half the reads over the genes at full depth"
-                     + (f"; below {ad['threshold']:g} a sample is listed under Attention." if ad["threshold"] > 0
-                        else "."))
+                     + (("" if ad["threshold"] <= 0 else
+                         f"; a sample whose ARGs-OAP ratio is below {ad['threshold']:g} is listed under Attention"
+                         if "args_oap" in ad["methods"] else "")
+                        + ("; the " + " and ".join(METHOD_LABELS[m] for m in ad["methods"] if m != "args_oap")
+                           + (" ratios are model estimates and raise" if len(set(ad["methods"]) - {"args_oap"}) > 1
+                              else " ratio is a model estimate and raises") + " no Attention item"
+                           if ad["threshold"] > 0 and set(ad["methods"]) - {"args_oap"} else "") + "."))
     if "diversity" in ctx["tables"]:
         notes.append("Alpha diversity (diversity): richness, Shannon (natural logarithm), Gini-Simpson, Hill numbers "
                      "of order 1 and 2 and Pielou's evenness, per sample and method, from the profiler's named "
@@ -657,9 +662,9 @@ def parse_args(argv=None):
                    help="the coverage cutoff (%%) K-MARVEL ran with (--kmarvel_min_coverage, default 90): the "
                         "K-MARVEL rarefaction model and detection limit of sequencing_depth use it")
     p.add_argument("--min-arg-saturation", type=float, default=0.8,
-                   help="Attention item for samples whose ARG half-depth ratio (expected gene richness at half the "
-                        "reads / richness at full depth, sequencing_depth arg_saturation_<method>) is below this "
-                        "in a read-level ARG method (default 0.8; 0 for none)")
+                   help="Attention item for samples whose ARGs-OAP half-depth ratio (expected gene richness at half "
+                        "the reads / richness at full depth, sequencing_depth arg_saturation_args_oap) is below "
+                        "this (default 0.8; 0 for none); the K-MARVEL and RGI ratios raise no item")
     p.add_argument("--arg-primary", choices=("auto", "kmarvel", "rgi"), default="auto",
                    help="read-level ARG method behind the ARG matrices and figures (default auto: K-MARVEL when "
                         "present, else RGI); every method's calls are in arg_long.tsv")
@@ -1196,6 +1201,7 @@ def main(argv=None):
         low_sat = summary_depth.low_saturation(arg_depth, args.min_arg_saturation)
         summary["arg_depth"] = {"methods": [m for m in summary_depth.METHODS if m in depth_ran],
                                 "threshold": args.min_arg_saturation, "low": low_sat,
+                                "flag_methods": list(summary_depth.FLAG_METHODS),
                                 "kmarvel_min_coverage": args.kmarvel_min_coverage}
 
     # ---- contig-level ARGs on geNomad's plasmids, viruses and proviruses (per assembly: a co-assembly is one
@@ -1402,7 +1408,7 @@ def main(argv=None):
         fig_nonpareil(figs, npar, fig_cols, fig_groups, low, args.min_nonpareil_coverage)
     if depth_ran:
         fig_arg_rarefaction(figs, arg_curves, arg_depth, summary["arg_depth"]["methods"], fig_cols, fig_groups, low,
-                            args.min_arg_saturation)
+                            args.min_arg_saturation, summary_depth.FLAG_METHODS)
 
     write_tables(outdir, tables)
     if not args.no_excel:

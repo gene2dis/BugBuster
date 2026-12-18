@@ -282,7 +282,7 @@ Computed by the summary itself (`bin/summary_depth.py`) from tables it already r
 
 - **Taken:** `diversity` (alpha diversity per sample and source: a profiler's species, a read-level ARG method's
   genes), `sequencing_depth` (per sample: Nonpareil's values and, per method, genes counted, half-depth ratio and
-  detection limit), `arg_rarefaction` and the figure `arg_rarefaction_curves`; an Attention item below
+  detection limit), `arg_rarefaction` and the figure `arg_rarefaction_curves`; an Attention item for an ARGs-OAP ratio below
   `--summary_min_arg_saturation` (0.8).
 - **Counted as a gene:** a K-MARVEL gene (alleles of one gene count once); an RGI ARO term covered over `--rgi_summary_min_coverage`; a SARG subtype
   with at least `--summary_args_oap_min_hits` read hits (hits counted from the per-hit argNorm table, because
@@ -290,7 +290,7 @@ Computed by the summary itself (`bin/summary_depth.py`) from tables it already r
 - **Not taken:** richness estimators (Chao1, iChao1), a share of genes observed, read pairs to a target, Good's
   coverage: on real subsamples they did not hold for genes counted under a cutoff.
 - **Limits:** the ARGs-OAP curve was within about 8 % of real subsamples; the K-MARVEL / RGI coverage model was off
-  by up to 23 % on the one sample tested and reads low for RGI. The 0.8 cutoff is provisional.
+  by up to 23 % on the one sample tested and reads low for RGI, so only the ARGs-OAP ratio raises the Attention item.
 
 ## Multi-sample binning and run-level dereplication (roadmap Phase 18b, verified 2026-11-09)
 

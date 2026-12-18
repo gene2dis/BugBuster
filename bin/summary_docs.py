@@ -152,7 +152,8 @@ TABLE_DOCS = {
             ("arg_saturation_kmarvel, arg_saturation_rgi, arg_saturation_args_oap",
              "half-depth ratio: genes expected with half the sample's reads / genes at full depth (arg_rarefaction "
              "at read_fraction 0.5 over read_fraction 1). Near 1: halving the reads would lose few genes. Blank when the "
-             "method reports no gene. Below --summary_min_arg_saturation the sample is listed under Attention. "
+             "method reports no gene. An ARGs-OAP ratio below --summary_min_arg_saturation lists the sample under "
+             "Attention; the K-MARVEL and RGI ratios raise no item. "
              "ARGs-OAP: from thinning its read hits (within about 8 % of real subsamples); K-MARVEL and RGI: from "
              "a coverage model that was off by up to 19 % (K-MARVEL) and 23 % (RGI) on the one sample tested and "
              "reads low for RGI"),
@@ -1290,7 +1291,8 @@ def arg_depth_pitfall(methods):
             "estimate how many genes the sample holds, and a ratio near 1 does not rule out rare genes below the "
             "method's detection limit (arg_detection_reads_<method>). It describes the genes that pass the summary's "
             "cutoffs, so a stricter cutoff lowers it. Against real subsamples " + "; ".join(checked) + ". The "
-            "Attention cutoff --summary_min_arg_saturation (0.8) is provisional. Diversity values (diversity) of "
+            "Attention item (--summary_min_arg_saturation) is raised from the ARGs-OAP ratio only, so a run "
+            "without ARGs-OAP has no ARG depth flag. Diversity values (diversity) of "
             "different methods are not comparable, and richness depends on depth.")
 
 
@@ -1425,9 +1427,12 @@ def llm_guide(ctx):
                 f"low_coverage_samples: [{', '.join(s['low_coverage_samples'])}]"]
     if s.get("arg_depth"):
         ad = s["arg_depth"]
+        # only the methods of flag_methods (ARGs-OAP) are checked against the cutoff: without one, nothing was
+        flag_ran = [m for m in ad.get("flag_methods", ad["methods"]) if m in ad["methods"]]
         out += [f"min_arg_saturation: {ad['threshold']:g}",
-                "low_arg_saturation_samples: {"
-                + ", ".join(f"{m}: [{', '.join(v)}]" for m, v in ad["low"].items()) + "}"]
+                "low_arg_saturation_samples: "
+                + ("{" + ", ".join(f"{m}: [{', '.join(ad['low'].get(m, []))}]" for m in flag_ran) + "}"
+                   if flag_ran else "not evaluated (only the ARGs-OAP ratio is checked, and ARGs-OAP did not run)")]
     if s.get("taxonomy_profilers"):
         out += [f"taxonomic_profilers: [{', '.join(e['profiler'] for e in s['taxonomy_profilers'])}]",
                 f"primary_taxonomic_profiler: {s['taxonomy_profilers'][0]['profiler']}"]
@@ -1512,7 +1517,7 @@ def llm_guide(ctx):
                "`arg_saturation_<method>` (half-depth ratio; near 1 = few genes lost at half the reads) and "
                "`arg_detection_reads_<method>` (reads a gene needs to be reported); the curves are in "
                "`tables/arg_rarefaction.tsv`. Read each method on its own, and treat the K-MARVEL and RGI ratios as "
-               "approximate."] if s.get("arg_depth") else []),
+               "approximate: only the ARGs-OAP ratio is flagged (`low_arg_saturation_samples`)."] if s.get("arg_depth") else []),
             *(["- Alpha diversity of a sample: `tables/diversity.tsv`, one row per `method` (a profiler's species "
                "or an ARG method's genes); compare samples within one method and at similar depth."]
               if "diversity" in tables else []),

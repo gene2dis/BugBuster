@@ -181,6 +181,9 @@ assert close(c["expected_richness"].iloc[-1], 2.0) and close(c["read_pairs"].ilo
 low = sd.low_saturation(depth, 0.8)
 assert low == {"args_oap": ["s1"]}, low
 assert sd.low_saturation(depth, 0) == {}
+# a K-MARVEL or RGI ratio below the cutoff is never listed: only FLAG_METHODS (ARGs-OAP) raise the item
+low_cov = depth.assign(arg_saturation_rgi=0.1, arg_saturation_kmarvel=0.1)
+assert sd.FLAG_METHODS == ("args_oap",) and sd.low_saturation(low_cov, 0.8) == {"args_oap": ["s1"]}
 '
 
 check "taxonomy_diversity: richness and Shannon are the values given, the rest from the shares" run '
