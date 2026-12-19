@@ -1,0 +1,54 @@
+/*
+    ISESCAN_CONTIG_SUBSET (roadmap Phase 36b, MR3): with --metal_biocide_contigs
+    the contigs with a metal / biocide gene join ISEScan's contig set, and
+    <id>.isescan_contigs.tsv says why each contig was chosen. Hand-written
+    fixtures (tests/data/arg_contig_subset/): contig_long1 and contig_short
+    carry an ARG gene, contig_long2 the metal / biocide gene.
+*/
+nextflow_process {
+
+    name "ISESCAN_CONTIG_SUBSET"
+    script "modules/local/isescan_contig_subset/main.nf"
+    process "ISESCAN_CONTIG_SUBSET"
+
+    test("with the metal / biocide genes table (roadmap Phase 36b): its contigs join the set, and the list says why") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
+                    [ file("${projectDir}/tests/data/arg_contig_subset/sampleA_contigs_deep_arg.out.mapping.ARG", checkIfExists: true),
+                      file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true),
+                      file("${projectDir}/tests/data/arg_contig_subset/sampleA.metal_biocide_genes.tsv", checkIfExists: true) ] ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.contigs[0][1]).readLines().findAll { l -> l.startsWith('>') } ==
+                ['>contig_long1', '>contig_long2', '>contig_short']
+            assert file(process.out.reasons[0][1]).name == 'sampleA.isescan_contigs.tsv'
+            assert path(process.out.reasons[0][1]).readLines() == [
+                'contig\targ\tmetal_biocide', 'contig_long1\t1\t0', 'contig_long2\t0\t1', 'contig_short\t1\t0' ]
+        }
+    }
+
+    test("stub with the metal / biocide table writes the list too") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
+                    [ file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true),
+                      file("${projectDir}/tests/data/arg_contig_subset/sampleA.metal_biocide_genes.tsv", checkIfExists: true) ] ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.reasons[0][1]).name == 'sampleA.isescan_contigs.tsv'
+        }
+    }
+}

@@ -546,6 +546,9 @@ nextflow_pipeline {
             assert count("PREPARE_DATABASES:FORMAT_AMRFINDERPLUS_DB") == 1
             assert count("CONTIG_AMR_MOBILE:NFCORE_AMRFINDERPLUS_RUN (") == 2
             assert count("CONTIG_AMR_MOBILE:DIAMOND_PANRES (") == 2
+            // with ISEScan on, ISESCAN_CONTIG_SUBSET takes ARG_CONTIG_SUBSET's place
+            assert count("CONTIG_AMR_MOBILE:ISESCAN_CONTIG_SUBSET (") == 2
+            assert count("CONTIG_AMR_MOBILE:ARG_CONTIG_SUBSET") == 0
             assert count("CONTIG_AMR_MOBILE:METAL_BIOCIDE_GENES (") == 2
             assert count("CONTIG_AMR_MOBILE:METAL_BIOCIDE_CONTIG_REPORT") == 1
             assert path("${outputDir}/../meta/nextflow.log").text.contains("turned on by --metal_biocide_contigs")
@@ -598,7 +601,7 @@ nextflow_pipeline {
             assert reports.findAll { n -> n.endsWith('.isescan_contigs.tsv') }.size() == 2
 
             def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
-            assert vtext.contains("diamond: 2.1.13") && vtext.contains("panres_db: 3.0.0")
+            assert vtext.contains("diamond: 2.1.13") && vtext.contains("panres_db: PanRes 3.0.0 (Zenodo record 24012302")
             assert vtext.contains('"CONTIG_AMR_MOBILE:METAL_BIOCIDE_GENES":') && vtext.contains('"CONTIG_AMR_MOBILE:METAL_BIOCIDE_CONTIG_REPORT":')
             assert vtext.contains("amrfinderplus: 4.2.7")
             assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map

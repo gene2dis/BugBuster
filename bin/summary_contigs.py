@@ -27,7 +27,7 @@ RGI_CONTIG = {"rgi_aro_name", "rgi_aro_id", "rgi_cut_off"}
 IS_COUNTS = ["arg_genes_near_is"]
 ISESCAN_DIR = ("06_contig_taxonomy", "isescan")
 ISESCAN_SUFFIX = ".isescan.tsv"
-# with --metal_biocide_contigs: the contigs ISEScan read and why (ARG_CONTIG_SUBSET; contig, arg, metal_biocide)
+# with --metal_biocide_contigs: the contigs ISEScan read and why (ISESCAN_CONTIG_SUBSET; contig, arg, metal_biocide)
 ISESCAN_CONTIGS_SUFFIX = ".isescan_contigs.tsv"
 INTEGRONFINDER_DIR = ("06_contig_taxonomy", "integronfinder")
 INTEGRON_SUMMARY_SUFFIX = "_filtered_contigs.summary"
@@ -223,7 +223,7 @@ def load_is_elements(root):
         if chosen.exists():
             why = pd.read_csv(chosen, sep="\t", dtype=str, keep_default_na=False)
             if not {"contig", "arg"} <= set(why.columns):
-                die(f"{chosen}: not ARG_CONTIG_SUBSET's contig list (lacks contig or arg)")
+                die(f"{chosen}: not ISESCAN_CONTIG_SUBSET's contig list (lacks contig or arg)")
             df = df[df["seqID"].isin(set(why.loc[why["arg"] == "1", "contig"]))]
             if df.empty:
                 continue

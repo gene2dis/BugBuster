@@ -7,9 +7,7 @@
     contig_long1 (gene contig_long1_1), an AMRFinderPlus allele called from
     the sequence of contig_short (Protein id NA: its Contig id names the
     contig) and a STRESS row on contig_long2, which is not an ARG
-    (tests/data/arg_contig_subset/). With --metal_biocide_contigs the genes
-    table of METAL_BIOCIDE_GENES is a further table: contig_long2 then joins
-    the set, and <id>.isescan_contigs.tsv says why each contig was chosen.
+    (tests/data/arg_contig_subset/).
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -54,64 +52,6 @@ nextflow_process {
         }
     }
 
-    test("no list of reasons without the metal / biocide table") {
-        when {
-            process {
-                """
-                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
-                    file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true) ]
-                """
-            }
-        }
-
-        then {
-            assert process.success
-            assert process.out.reasons == []
-            assert !path(process.out.contigs[0][1]).parent.resolve('sampleA.isescan_contigs.tsv').exists()
-        }
-    }
-
-    test("with the metal / biocide genes table (roadmap Phase 36b): its contigs join the set, and the list says why") {
-        when {
-            process {
-                """
-                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
-                    [ file("${projectDir}/tests/data/arg_contig_subset/sampleA_contigs_deep_arg.out.mapping.ARG", checkIfExists: true),
-                      file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true),
-                      file("${projectDir}/tests/data/arg_contig_subset/sampleA.metal_biocide_genes.tsv", checkIfExists: true) ] ]
-                """
-            }
-        }
-
-        then {
-            assert process.success
-            assert path(process.out.contigs[0][1]).readLines().findAll { l -> l.startsWith('>') } ==
-                ['>contig_long1', '>contig_long2', '>contig_short']
-            assert file(process.out.reasons[0][1]).name == 'sampleA.isescan_contigs.tsv'
-            assert path(process.out.reasons[0][1]).readLines() == [
-                'contig\targ\tmetal_biocide', 'contig_long1\t1\t0', 'contig_long2\t0\t1', 'contig_short\t1\t0' ]
-        }
-    }
-
-    test("stub with the metal / biocide table writes the list too") {
-        options "-stub"
-
-        when {
-            process {
-                """
-                input[0] = [ [ id: 'sampleA' ], file("${projectDir}/tests/data/contigs/mixed_length_contigs.fa", checkIfExists: true),
-                    [ file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true),
-                      file("${projectDir}/tests/data/arg_contig_subset/sampleA.metal_biocide_genes.tsv", checkIfExists: true) ] ]
-                """
-            }
-        }
-
-        then {
-            assert process.success
-            assert file(process.out.reasons[0][1]).name == 'sampleA.isescan_contigs.tsv'
-        }
-    }
-
     test("stub writes the output name") {
         options "-stub"
 
@@ -127,7 +67,6 @@ nextflow_process {
         then {
             assert process.success
             assert file(process.out.contigs[0][1]).name == 'coassembly_arg_contigs.fa'
-            assert process.out.reasons == []
         }
     }
 }

@@ -17,10 +17,6 @@ process ARG_CONTIG_SUBSET {
 
     output:
     tuple val(meta), path("${prefix}_arg_contigs.fa"), emit: contigs
-    // which contigs were chosen and why; only with a metal / biocide genes
-    // table (--metal_biocide_contigs), so the summary can keep its IS counts to
-    // the ARG-bearing contigs
-    tuple val(meta), path("${prefix}.isescan_contigs.tsv"), emit: reasons, optional: true
     path "versions.yml"                              , emit: versions
 
     when:
@@ -32,12 +28,7 @@ process ARG_CONTIG_SUBSET {
     def tables = [arg_tables].flatten()
     def deeparg = tables.findAll { f -> f.name.endsWith('.mapping.ARG') && !f.name.endsWith('.potential.ARG') }
     def amrfinderplus = tables.findAll { f -> f.name.endsWith('.amrfinderplus.tsv') }
-    // with --metal_biocide_contigs: the contigs with a metal / biocide gene
-    // join the set. Nothing is added to the command without that table, so the
-    // task hash of a run without the flag is the one it had before
-    def metal_biocide = tables.findAll { f -> f.name.endsWith('.metal_biocide_genes.tsv') }
-    def reasons = metal_biocide.collect { f -> "--metal-biocide ${f} --reasons ${prefix}.isescan_contigs.tsv" }
-    def table_args = (deeparg.collect { f -> "--deeparg ${f}" } + amrfinderplus.collect { f -> "--amrfinderplus ${f}" } + reasons).join(' ')
+    def table_args = (deeparg.collect { f -> "--deeparg ${f}" } + amrfinderplus.collect { f -> "--amrfinderplus ${f}" }).join(' ')
     """
     arg_contig_subset.py ${contigs} ${prefix}_arg_contigs.fa ${table_args}
 
@@ -49,9 +40,7 @@ process ARG_CONTIG_SUBSET {
 
     stub:
     prefix = task.ext.prefix ?: "${meta.id}"
-    def with_reasons = [arg_tables].flatten().any { f -> f.name.endsWith('.metal_biocide_genes.tsv') }
     """
-    ${with_reasons ? "printf 'contig\\targ\\tmetal_biocide\\n' > ${prefix}.isescan_contigs.tsv" : ''}
     printf '>stub_contig\\nACGT\\n' > ${prefix}_arg_contigs.fa
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

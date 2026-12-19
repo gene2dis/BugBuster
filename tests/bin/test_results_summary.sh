@@ -1139,7 +1139,7 @@ for t in ("metal_biocide_contig", "metal_biocide_cooccurrence", "metal_biocide_c
 assert "Metal and biocide resistance genes on the contigs (in the results directories where it ran): two sources" \
     in open("mb_merge_out/report/methods.html").read()
 PYEOF
-# with --metal_biocide_contigs ISEScan also reads the contigs of metal / biocide genes; ARG_CONTIG_SUBSET's list
+# with --metal_biocide_contigs ISEScan also reads the contigs of metal / biocide genes; ISESCAN_CONTIG_SUBSET's list
 # keeps arg_contig_is_elements to the ARG-bearing contigs (here k141_820 was chosen for a metal gene only)
 cp -r run1_is run1_is_mb
 printf 'contig\targ\tmetal_biocide\nk141_0\t1\t1\nk141_820\t0\t1\n' \

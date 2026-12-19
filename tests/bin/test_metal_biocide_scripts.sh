@@ -5,7 +5,7 @@
 #   bin/panres_metal_biocide.py       the metal / biocide subset of PanRes
 #   bin/metal_biocide_genes.py        best PanRes hit + AMRFinderPlus stress rows per gene
 #   bin/metal_biocide_contig_report.py  the genes with bin, plasmid / virus, integron, IS and ARG context
-#   bin/arg_contig_subset.py          the metal / biocide contigs in ISEScan's set
+#   bin/isescan_contig_subset.py      the metal / biocide contigs in ISEScan's set (and arg_contig_subset.py unchanged)
 # Fixtures are written here (synthetic), except the integron positive control
 # of tests/data/integronfinder (a public class 1 integron and IntegronFinder's
 # real output on it).
@@ -252,28 +252,28 @@ printf 'Sample\tcontig_name\n' > "${N}/x.metal_biocide_genes.tsv"
 fails "report: a table that is not a genes table fails" "is not a metal / biocide genes table (lacks gene_id" "${N}" metal_biocide_contig_report.py
 
 #
-# arg_contig_subset.py: the contigs with a metal / biocide gene join ISEScan's
-# set only with --metal-biocide; without it the AMR filter and the output are
-# as before
+# isescan_contig_subset.py: the contigs with a metal / biocide gene join
+# ISEScan's set; arg_contig_subset.py, which a run without the flag uses, keeps
+# its AMR filter and output
 #
-echo "--- arg_contig_subset.py ---"
+echo "--- isescan_contig_subset.py ---"
 S="${WORK}/subset"; mkdir -p "${S}"
 printf '>c1\nACGT\n>c2\nAC\nGT\n>c3\nAAAA\n>c4\nCCCC\n' > "${S}/contigs.fa"
 cp "${G}/sampleM.amrfinderplus.tsv" "${GT}" "${S}/"
 run "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv > /dev/null 2>&1 && cp "${GT}" "${S}/"
 passes "subset: ARG tables alone, as before" "${S}" arg_contig_subset.py contigs.fa arg.fa --amrfinderplus sampleM.amrfinderplus.tsv
 [ "$(grep '>' "${S}/arg.fa" | tr '\n' ' ')" = ">c1 " ] && [ ! -e "${S}/reasons.tsv" ] \
-    && ok "subset: without --metal-biocide the stress rows select no contig and no list is written" || ko "subset without the table: $(grep '>' "${S}/arg.fa" | tr '\n' ' ')"
+    && ok "subset: arg_contig_subset.py selects no contig from the stress rows and writes no list" || ko "subset without the table: $(grep '>' "${S}/arg.fa" | tr '\n' ' ')"
 grep -q "1 of the contigs carry an ARG gene (1 named by the ARG tables), 4 bp" "${S}/run.log" \
     && ok "subset: the log line of a run without the table is unchanged" || ko "subset log: $(cat "${S}/run.log")"
-passes "subset: with the metal / biocide genes table" "${S}" arg_contig_subset.py contigs.fa both.fa --amrfinderplus sampleM.amrfinderplus.tsv \
+passes "subset: with the metal / biocide genes table" "${S}" isescan_contig_subset.py contigs.fa both.fa --amrfinderplus sampleM.amrfinderplus.tsv \
     --metal-biocide sampleM.metal_biocide_genes.tsv --reasons reasons.tsv
 [ "$(grep '>' "${S}/both.fa" | tr '\n' ' ')" = ">c1 >c3 " ] && ok "subset: the contigs with a metal / biocide gene join the set" || ko "subset with the table: $(grep '>' "${S}/both.fa" | tr '\n' ' ')"
 check "subset: the list says why each contig was chosen" \
     "[(r['contig'], r['arg'], r['metal_biocide']) for r in t('${S}/reasons.tsv')] == [('c1', '1', '1'), ('c3', '0', '1')]"
 printf 'a\tb\n' > "${S}/bad.tsv"
-fails "subset: a table without contig_name fails" "is not a metal / biocide genes table (no contig_name column)" "${S}" arg_contig_subset.py contigs.fa x.fa \
-    --amrfinderplus sampleM.amrfinderplus.tsv --metal-biocide bad.tsv
+fails "subset: a table without contig_name fails" "is not a metal / biocide genes table (no contig_name column)" "${S}" isescan_contig_subset.py contigs.fa x.fa \
+    --amrfinderplus sampleM.amrfinderplus.tsv --metal-biocide bad.tsv --reasons x.tsv
 
 echo
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="

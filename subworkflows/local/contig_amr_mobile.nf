@@ -34,7 +34,9 @@
           proteins on PanRes's metal / biocide proteins, joined by gene id
           with AMRFinderPlus's STRESS rows of subtype METAL or BIOCIDE
           (METAL_BIOCIDE_GENES, one table per assembly). Their contigs join
-          ISEScan's set. METAL_BIOCIDE_CONTIG_REPORT then writes one table
+          ISEScan's set: ISESCAN_CONTIG_SUBSET then takes ARG_CONTIG_SUBSET's
+          place, which a run without the flag keeps untouched (its tasks and
+          ISEScan's stay cached on -resume). METAL_BIOCIDE_CONTIG_REPORT then writes one table
           with each gene's bin, plasmid / virus call, integron, nearest IS
           element and the ARG genes of its contig, from the tools that ran;
           it needs no contig taxonomy. None of this changes an ARG table.
@@ -73,6 +75,7 @@ include { ARGNORM as ARGNORM_AMRFINDERPLUS             } from '../../modules/loc
 include { RGI_MAIN                                      } from '../../modules/local/rgi_main/main'
 include { INTEGRONFINDER as NFCORE_INTEGRONFINDER       } from '../../modules/nf-core/integronfinder/main'
 include { ARG_CONTIG_SUBSET                             } from '../../modules/local/arg_contig_subset/main'
+include { ISESCAN_CONTIG_SUBSET                         } from '../../modules/local/isescan_contig_subset/main'
 include { ISESCAN as NFCORE_ISESCAN                     } from '../../modules/nf-core/isescan/main'
 include { DIAMOND_PANRES                                } from '../../modules/local/diamond_panres/main'
 include { METAL_BIOCIDE_GENES                           } from '../../modules/local/metal_biocide_genes/main'
@@ -180,17 +183,27 @@ workflow CONTIG_AMR_MOBILE {
         // one table per contig ARG tool that selects contigs (DeepARG, AMRFinderPlus; not RGI, owner 2026-12-09): an assembly is emitted once it has them all (not when every
         // ARG task of the run is done), in file-name order, so -resume finds ARG_CONTIG_SUBSET and ISEScan cached
         // with --metal_biocide_contigs the contigs with a metal / biocide gene join the set (one more table per
-        // assembly); without it the channel, and so each task's inputs, are as before
+        // assembly) through ISESCAN_CONTIG_SUBSET; without it the channel, the process and its script are as
+        // before (a task's hash covers the script block's source and the bin/ script it calls)
         def n_arg_tables = (run_deeparg ? 1 : 0) + (run_amrfinderplus ? 1 : 0) + (run_metal_biocide ? 1 : 0)
         ch_arg_tables = deeparg
             .map { meta, files -> [meta, [files].flatten().find { f -> f.name.endsWith('.out.mapping.ARG') }] }
             .mix(ch_amrfinderplus, ch_metal_biocide)
             .groupTuple(size: n_arg_tables, remainder: true, sort: { a, b -> a.name <=> b.name })
-        ARG_CONTIG_SUBSET(contigs.join(ch_arg_tables))
-        ch_versions = ch_versions.mix(ARG_CONTIG_SUBSET.out.versions.first())
-        NFCORE_ISESCAN(withContigs(ARG_CONTIG_SUBSET.out.contigs, "No ARG-bearing contig in <id>: ISEScan skipped", false))
+        def ch_is_contigs = channel.empty()
+        if ( run_metal_biocide ) {
+            ISESCAN_CONTIG_SUBSET(contigs.join(ch_arg_tables))
+            ch_is_contigs = ISESCAN_CONTIG_SUBSET.out.contigs
+            ch_reports = ch_reports.mix(ISESCAN_CONTIG_SUBSET.out.reasons.map { _meta, table -> table })
+            ch_versions = ch_versions.mix(ISESCAN_CONTIG_SUBSET.out.versions.first())
+        } else {
+            ARG_CONTIG_SUBSET(contigs.join(ch_arg_tables))
+            ch_is_contigs = ARG_CONTIG_SUBSET.out.contigs
+            ch_versions = ch_versions.mix(ARG_CONTIG_SUBSET.out.versions.first())
+        }
+        NFCORE_ISESCAN(withContigs(ch_is_contigs, "No ARG-bearing contig in <id>: ISEScan skipped", false))
         ch_is = NFCORE_ISESCAN.out.tsv.map { _meta, table -> table }
-        ch_reports = ch_reports.mix(ch_is, ARG_CONTIG_SUBSET.out.reasons.map { _meta, table -> table })
+        ch_reports = ch_reports.mix(ch_is)
     }
 
     if ( run_metal_biocide ) {
