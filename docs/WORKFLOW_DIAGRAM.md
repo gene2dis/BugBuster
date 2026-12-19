@@ -51,6 +51,8 @@ flowchart TD
     NFCORE_PYRODIGAL -->|"contig_tax_and_arg or<br/>arg_bin_clustering"| DEEPARG_CONTIGS
     NFCORE_PYRODIGAL -->|amrfinderplus_prediction| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>combined mode, --plus"]
     NFCORE_AMRFINDERPLUS_RUN -->|with contig_tax_and_arg| ContigTax
+    NFCORE_PYRODIGAL -->|metal_biocide_contigs| MetalBiocide["DIAMOND_PANRES → METAL_BIOCIDE_GENES → METAL_BIOCIDE_CONTIG_REPORT<br/>metal and biocide resistance genes"]
+    NFCORE_AMRFINDERPLUS_RUN -->|stress genes| MetalBiocide
     NFCORE_PYRODIGAL -->|rgi_contig_prediction| RGI_MAIN["RGI_MAIN<br/>rgi main on the proteins (CARD)"]
     RGI_MAIN -->|with contig_tax_and_arg| ContigTax
     ASSEMBLY -->|integronfinder_prediction| NFCORE_INTEGRONFINDER["NFCORE_INTEGRONFINDER<br/>integrons"]
@@ -96,7 +98,7 @@ flowchart TD
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     classDef data fill:#FFF8E6,stroke:#E69F00,stroke-width:1.5px,color:#111
     class INPUT_CHECK,PREPARE_DATABASES,QC,NONPAREIL,TAXONOMY,ASSEMBLY,SOFTWARE_VERSIONS,RESULTS_SUMMARY on
-    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,RGI_MAIN,NFCORE_INTEGRONFINDER,ISEScanSteps,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
+    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,MetalBiocide,RGI_MAIN,NFCORE_INTEGRONFINDER,ISEScanSteps,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
     class Input,Clean,Versions data
 ```
 
@@ -133,13 +135,14 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `MULTISAMPLE_COVERAGE` | `multisample_binning` and `include_binning` (groups of ≥ 2 samples; by `multisample_group_by`, else the whole run) | needs `assembly_mode == 'assembly'`, `include_binning`, `metabat2` in `binners`, `read_aligner == 'bwamem3'`; `multisample_group_by` needs `multisample_binning` and `sample_metadata`, with the group rules of `coassembly_group_by` (label not `multisample`); warning above 20 samples per group |
 | `GUNC_RUN` | `gunc_prediction` and `include_binning` (assemblies without refined bins skipped) | `gunc_prediction` needs `include_binning` |
 | `GALAH_CLUSTER`, `COVERM_GENOME` | `dereplicate_mags` and `include_binning` (assemblies without refined bins left out; no task without any); either assembly mode, with or without `multisample_binning` | `dereplicate_mags` needs `include_binning` and ≥ 2 `binners`; `dereplicate_ani` 80-100 |
-| `NFCORE_PYRODIGAL` | (`contig_tax_and_arg` or `arg_bin_clustering` or `contig_level_functional` or `amrfinderplus_prediction` or `rgi_contig_prediction`) and an assembly | — |
+| `NFCORE_PYRODIGAL` | (`contig_tax_and_arg` or `arg_bin_clustering` or `contig_level_functional` or `amrfinderplus_prediction` or `metal_biocide_contigs` or `rgi_contig_prediction`) and an assembly | — |
 | `DEEPARG_CONTIGS` | (`contig_tax_and_arg` or `arg_bin_clustering`) and an assembly | — |
 | `ARGNORM_DEEPARG` | `DEEPARG_CONTIGS` runs | — |
-| `ARG_CONTIG_SUBSET`, `NFCORE_ISESCAN` | `isescan_prediction` and an assembly; on the contigs with a DeepARG hit or an AMRFinderPlus AMR row (assemblies without one skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly and `contig_tax_and_arg`, `arg_bin_clustering` or `amrfinderplus_prediction` |
+| `ARG_CONTIG_SUBSET`, `NFCORE_ISESCAN` | `isescan_prediction` and an assembly; on the contigs with a DeepARG hit or an AMRFinderPlus AMR row, and with `metal_biocide_contigs` those with a metal / biocide gene (assemblies without one skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly and `contig_tax_and_arg`, `arg_bin_clustering`, `amrfinderplus_prediction` or `metal_biocide_contigs` |
 | `NFCORE_INTEGRONFINDER` | `integronfinder_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
-| `NFCORE_AMRFINDERPLUS_RUN`, `ARGNORM_AMRFINDERPLUS` | `amrfinderplus_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
+| `NFCORE_AMRFINDERPLUS_RUN`, `ARGNORM_AMRFINDERPLUS` | (`amrfinderplus_prediction` or `metal_biocide_contigs`) and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
 | `RGI_MAIN` | `rgi_contig_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg`; its hits do not select contigs for ISEScan | needs an assembly |
+| `PANRES_METAL_BIOCIDE`, `DIAMOND_PANRES`, `METAL_BIOCIDE_GENES`, `METAL_BIOCIDE_CONTIG_REPORT` | `metal_biocide_contigs` and an assembly; the flag also turns `NFCORE_AMRFINDERPLUS_RUN` on (its stress genes), and with `isescan_prediction` its contigs join ISEScan's set | needs an assembly; `metal_biocide_min_identity` / `metal_biocide_min_coverage` in 0-100; `custom_panres_db` holds PanRes's files |
 | K-MARVEL CARD database for the summary (`FORMAT_KMARVEL_DB` or `custom_kmarvel_db`) | `kmarvel_prediction`, or `results_summary` with `ARGNORM_SARG` or `ARGNORM_DEEPARG` (the CARD families and tiers of their hits) | — |
 | `BIN_CONTIG_LABELS` | `include_binning` and (`contig_tax_and_arg` or `arg_bin_clustering`) | — |
 | `NFCORE_GENOMAD_ENDTOEND` | `genomad_prediction` and an assembly (assemblies without contigs skipped) | needs an assembly |
@@ -195,7 +198,8 @@ flowchart LR
         FORMAT_METABULI_DB["FORMAT_METABULI_DB<br/>contig_tax_and_arg<br/>(its taxdump feeds BLOBTOOLS_NODESDB)"]
         FORMAT_GENOMAD_DB["FORMAT_GENOMAD_DB<br/>genomad_prediction"]
         FORMAT_CHECKV_DB["FORMAT_CHECKV_DB<br/>checkv_prediction"]
-        FORMAT_AMRFINDERPLUS_DB["FORMAT_AMRFINDERPLUS_DB<br/>amrfinderplus_prediction"]
+        FORMAT_AMRFINDERPLUS_DB["FORMAT_AMRFINDERPLUS_DB<br/>amrfinderplus_prediction or metal_biocide_contigs"]
+        FORMAT_PANRES_DB["FORMAT_PANRES_DB → PANRES_METAL_BIOCIDE<br/>metal_biocide_contigs"]
     end
     subgraph Func["Functional stages"]
         direction TB
@@ -214,7 +218,7 @@ flowchart LR
     classDef on fill:#E8F4EC,stroke:#009E73,stroke-width:2px,color:#111
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     class BWAMEM3_BUILD_COMBINED,FORMAT_SYLPH_DB on
-    class BOWTIE2_BUILD_COMBINED,FORMAT_KRAKEN_DB,SOURMASH_TAX_PREPARE,RGI_LOAD,FORMAT_KMARVEL_DB,FORMAT_CHECKM2_DB,FORMAT_GUNC_DB,DOWNLOAD_DEEPARG_DB,FORMAT_METABULI_DB,FORMAT_GENOMAD_DB,FORMAT_CHECKV_DB,FORMAT_AMRFINDERPLUS_DB,FORMAT_EGGNOG_DB,FORMAT_DBCAN_DB,FORMAT_COG_DB,FORMAT_BAKTA_DB,FORMAT_WOLTKA_DB,FORMAT_SUPERFOCUS_DB,FORMAT_HUMANN_DB opt
+    class BOWTIE2_BUILD_COMBINED,FORMAT_KRAKEN_DB,SOURMASH_TAX_PREPARE,RGI_LOAD,FORMAT_KMARVEL_DB,FORMAT_CHECKM2_DB,FORMAT_GUNC_DB,DOWNLOAD_DEEPARG_DB,FORMAT_METABULI_DB,FORMAT_GENOMAD_DB,FORMAT_CHECKV_DB,FORMAT_AMRFINDERPLUS_DB,FORMAT_PANRES_DB,FORMAT_EGGNOG_DB,FORMAT_DBCAN_DB,FORMAT_COG_DB,FORMAT_BAKTA_DB,FORMAT_WOLTKA_DB,FORMAT_SUPERFOCUS_DB,FORMAT_HUMANN_DB opt
 ```
 
 Exceptions to the storeDir rule: the decontamination index built from
@@ -413,9 +417,9 @@ split by bin, the bin-level ARGs.
 
 ```mermaid
 flowchart TD
-    Contigs(["contigs + BAM"]) -->|"contig_tax_and_arg or arg_bin_clustering<br/>or contig_level_functional<br/>or amrfinderplus_prediction<br/>or rgi_contig_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>proteins + GFF"]
+    Contigs(["contigs + BAM"]) -->|"contig_tax_and_arg or arg_bin_clustering<br/>or contig_level_functional<br/>or amrfinderplus_prediction<br/>or metal_biocide_contigs<br/>or rgi_contig_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>proteins + GFF"]
     NFCORE_PYRODIGAL -->|"contig_tax_and_arg or<br/>arg_bin_clustering"| DEEPARG_CONTIGS["DEEPARG_CONTIGS<br/>one run per assembly"]
-    NFCORE_PYRODIGAL -->|"amrfinderplus_prediction:<br/>proteins + GFF + contigs"| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>AMRFinderPlus 4.2.7, combined, --plus"]
+    NFCORE_PYRODIGAL -->|"amrfinderplus_prediction or<br/>metal_biocide_contigs:<br/>proteins + GFF + contigs"| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>AMRFinderPlus 4.2.7, combined, --plus"]
     NFCORE_AMRFINDERPLUS_RUN -->|"amrfinderplus_* columns,<br/>one row per ARG gene"| ARG_CONTIG_LEVEL_REPORT
     NFCORE_PYRODIGAL -->|"rgi_contig_prediction:<br/>proteins"| RGI_MAIN["RGI_MAIN<br/>RGI 6.0.8, rgi main, protein mode, BLAST"]
     RGI_MAIN -->|"rgi_* columns,<br/>one row per ARG gene"| ARG_CONTIG_LEVEL_REPORT
@@ -428,6 +432,12 @@ flowchart TD
     NFCORE_ISESCAN -.->|".tsv (arg_contig_is_elements)"| RESULTS_SUMMARY
     NFCORE_AMRFINDERPLUS_RUN --> ARGNORM_AMRFINDERPLUS["ARGNORM_AMRFINDERPLUS<br/>argNorm: AMRFinderPlus row → CARD ARO"]
     ARGNORM_AMRFINDERPLUS -.-> RESULTS_SUMMARY
+    NFCORE_PYRODIGAL -->|"metal_biocide_contigs:<br/>proteins"| DIAMOND_PANRES["DIAMOND_PANRES<br/>DIAMOND 2.1.13 blastp, PanRes metal / biocide proteins"]
+    DIAMOND_PANRES --> METAL_BIOCIDE_GENES["METAL_BIOCIDE_GENES<br/>best PanRes hit at the cutoffs<br/>+ AMRFinderPlus METAL / BIOCIDE rows"]
+    NFCORE_AMRFINDERPLUS_RUN -->|"stress genes<br/>(+ Pyrodigal GFF)"| METAL_BIOCIDE_GENES
+    METAL_BIOCIDE_GENES -->|"with isescan_prediction:<br/>its contigs join the set"| ARG_CONTIG_SUBSET
+    METAL_BIOCIDE_GENES --> METAL_BIOCIDE_CONTIG_REPORT["METAL_BIOCIDE_CONTIG_REPORT<br/>bin, plasmid / virus, integron, IS<br/>and ARG context, from the tools that ran"]
+    METAL_BIOCIDE_CONTIG_REPORT -.->|"metal_biocide_contig,<br/>_cooccurrence, _contig_identity"| RESULTS_SUMMARY
 
     Contigs -->|contig_tax_and_arg| METABULI_CLASSIFY["METABULI_CLASSIFY<br/>refseq_standard"]
     Contigs -->|contig_tax_and_arg| NFCORE_SAMTOOLS_INDEX
@@ -453,7 +463,7 @@ flowchart TD
     ARGNORM_DEEPARG -.-> RESULTS_SUMMARY
 
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
-    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,NFCORE_AMRFINDERPLUS_RUN,ARGNORM_AMRFINDERPLUS,RGI_MAIN,NFCORE_INTEGRONFINDER,ARG_CONTIG_SUBSET,NFCORE_ISESCAN,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
+    class NFCORE_PYRODIGAL,DEEPARG_CONTIGS,ARGNORM_DEEPARG,NFCORE_AMRFINDERPLUS_RUN,ARGNORM_AMRFINDERPLUS,DIAMOND_PANRES,METAL_BIOCIDE_GENES,METAL_BIOCIDE_CONTIG_REPORT,RGI_MAIN,NFCORE_INTEGRONFINDER,ARG_CONTIG_SUBSET,NFCORE_ISESCAN,METABULI_CLASSIFY,NFCORE_SAMTOOLS_INDEX,BLOBTOOLS_NODESDB,BLOBTOOLS,BLOBPLOT,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,BIN_CONTIG_LABELS,ARG_CONTIG_LEVEL_REPORT,ARG_BLOBPLOT opt
 ```
 
 `METABULI_CLASSIFY` through `ARG_BLOBPLOT` need `contig_tax_and_arg`; geNomad runs on its own
@@ -587,6 +597,8 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `FORMAT_GENOMAD_DB` | geNomad database v1.9 |
 | `FORMAT_CHECKV_DB` | CheckV database v1.5 |
 | `FORMAT_AMRFINDERPLUS_DB` | AMRFinderPlus database, a pinned NCBI version (`amrfinderplus_db`, default `2026-10-29.1`), indexed |
+| `FORMAT_PANRES_DB` | PanRes 3.0.0 (`panres_db`, default `v3.0.0`): the sequence and annotation files of its Zenodo record, each checked by md5 |
+| `PANRES_METAL_BIOCIDE` | The metal and biocide resistance proteins of PanRes (748 in 3.0.0) with their class and compounds, from the stored files or `custom_panres_db` |
 | `FORMAT_EGGNOG_DB` / `FORMAT_DBCAN_DB` / `FORMAT_COG_DB` | eggNOG 7, dbCAN, NCBI COG definitions |
 | `FORMAT_BAKTA_DB` | Bakta database |
 | `FORMAT_WOLTKA_DB` / `FORMAT_SUPERFOCUS_DB` / `FORMAT_HUMANN_DB` | Read functional backends' databases |
@@ -660,7 +672,10 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `ARGNORM_AMRFINDERPLUS` | argNorm: each AMRFinderPlus row mapped to a CARD ARO |
 | `RGI_MAIN` | RGI 6.0.8 (`rgi main`, protein mode, BLAST) on an assembly's Pyrodigal proteins against CARD: Perfect and Strict hits |
 | `NFCORE_INTEGRONFINDER` | IntegronFinder 2.0.5 on an assembly's contigs (nf-core; default mode, one CPU) |
-| `ARG_CONTIG_SUBSET` | The contigs of an assembly with a DeepARG hit or an AMRFinderPlus AMR row (ISEScan's input) |
+| `DIAMOND_PANRES` | DIAMOND 2.1.13 `blastp --very-sensitive` of an assembly's Pyrodigal proteins against PanRes's metal / biocide proteins |
+| `METAL_BIOCIDE_GENES` | Per assembly: each gene's best PanRes hit at `metal_biocide_min_identity` / `metal_biocide_min_coverage`, joined with AMRFinderPlus's stress genes of subtype METAL or BIOCIDE; identity-band counts |
+| `METAL_BIOCIDE_CONTIG_REPORT` | Run-level table of the metal / biocide genes with their bin, geNomad call, integron, nearest IS element and the ARG genes of the contig, from the tools that ran |
+| `ARG_CONTIG_SUBSET` | The contigs of an assembly with a DeepARG hit or an AMRFinderPlus AMR row, and with `metal_biocide_contigs` those with a metal / biocide gene (ISEScan's input) |
 | `NFCORE_ISESCAN` | ISEScan 1.7.3 on an assembly's ARG-bearing contigs (nf-core) |
 | `METABULI_CLASSIFY` | Per-contig taxonomy with Metabuli |
 | `NFCORE_SAMTOOLS_INDEX` | BAM index for BlobTools |

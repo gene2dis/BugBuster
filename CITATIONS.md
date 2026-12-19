@@ -113,6 +113,8 @@ run, by pipeline step. Tools and databases that rest on the same publication sha
   - Feldgarden, Michael, Brover, Vyacheslav, Gonzalez-Escalona, Narjol et al. AMRFinderPlus and the Reference Gene Catalog facilitate examination of the genomic links among antimicrobial resistance, stress response, and virulence. *Scientific Reports* 11, 12728 (2021). [doi:10.1038/s41598-021-91456-0](https://doi.org/10.1038/s41598-021-91456-0)
 - **DIAMOND**
   - Buchfink, Benjamin, Reuter, Klaus & Drost, Hajk-Georg. Sensitive protein alignments at tree-of-life scale using DIAMOND. *Nature Methods* 18, 366-368 (2021). [doi:10.1038/s41592-021-01101-x](https://doi.org/10.1038/s41592-021-01101-x)
+- **PanRes (database)**
+  - Martiny, Hannah-Marie, Pyrounakis, Nikiforos, Petersen, Thomas N et al. ARGprofiler: a pipeline for large-scale analysis of antimicrobial resistance genes and their flanking regions in metagenomic datasets. *Bioinformatics* 40, btae086 (2024). [doi:10.1093/bioinformatics/btae086](https://doi.org/10.1093/bioinformatics/btae086)
 - **Pyrodigal**
   - Larralde, Martin. Pyrodigal: Python bindings and interface to Prodigal, an efficient method for gene prediction in prokaryotes. *Journal of Open Source Software* 7, 4296 (2022). [doi:10.21105/joss.04296](https://doi.org/10.21105/joss.04296)
   - Hyatt, Doug, Chen, Gwo-Liang, Locascio, Philip F et al. Prodigal: prokaryotic gene recognition and translation initiation site identification. *BMC Bioinformatics* 11, 119 (2010). [doi:10.1186/1471-2105-11-119](https://doi.org/10.1186/1471-2105-11-119)
