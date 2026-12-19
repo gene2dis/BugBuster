@@ -303,10 +303,10 @@ workflow PREPARE_DATABASES {
                 FORMAT_AMRFINDERPLUS_DB.out.versions, 'FORMAT_AMRFINDERPLUS_DB'))
         }
     }
-    // Metal / biocide genes on the contigs: PanRes's files (the pinned Zenodo
-    // record, or a directory of them), then their metal / biocide proteins and
-    // labels, written in the run from either
-    if ( flagOn(params.metal_biocide_contigs) ) {
+    // Metal / biocide genes on the contigs or the reads: PanRes's files (the
+    // pinned Zenodo record, or a directory of them), then their metal / biocide
+    // proteins and labels, written in the run from either
+    if ( flagOn(params.metal_biocide_contigs) || flagOn(params.metal_biocide_reads) ) {
         if ( params.custom_panres_db ) {
             ch_panres_db = channel.fromPath(params.custom_panres_db, type: 'dir', checkIfExists: true)
         } else {

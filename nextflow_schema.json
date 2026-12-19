@@ -183,6 +183,13 @@
                     "help_text": "(send - sstart + 1) / length of the PanRes protein, on the best hit. Also the coverage the identity-band counts use.",
                     "fa_icon": "fas fa-percent"
                 },
+                "metal_biocide_reads": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Metal and biocide resistance genes in the reads: ARGs-OAP with PanRes's metal / biocide proteins as custom database, in copies per cell and per 16S (needs no assembly).",
+                    "help_text": "ARGs-OAP 4.0.0 on each sample's clean reads against the 748 metal / biocide proteins of PanRes (--panres_db or --custom_panres_db), with its defaults: a read counts at identity >= 80 %, >= 25 amino acids, e-value <= 1e-7 and 75 % of the read aligned. Needs no assembly and no other flag; with --args_oap_prediction the cell and 16S estimate of the SARG run is reused, which takes a third of the time. Per-sample folders in 05_arg_prediction/read_level/metal_biocide/, run-level tables in 05_arg_prediction/read_level/metal_biocide_summary/, and 00_summary gains metal_biocide_read_long and the samples_qc columns metal_copies_per_cell, biocide_copies_per_cell, metal_copies_per_16S and biocide_copies_per_16S. These genes are in no ARG table or count.",
+                    "fa_icon": "fas fa-atom"
+                },
                 "integronfinder_prediction": {
                     "type": "boolean",
                     "default": false,
@@ -504,7 +511,7 @@
                     "type": "string",
                     "default": "v3.0.0",
                     "enum": ["v3.0.0"],
-                    "description": "PanRes release for --metal_biocide_contigs (see config/databases.config): the sequences and tables of its Zenodo record, about 20 MB.",
+                    "description": "PanRes release for --metal_biocide_contigs and --metal_biocide_reads (see config/databases.config): the sequences and tables of its Zenodo record, about 20 MB.",
                     "fa_icon": "fas fa-database"
                 },
                 "custom_genomad_db": {

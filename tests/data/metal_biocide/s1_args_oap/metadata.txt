@@ -1,0 +1,2 @@
+sample	nRead	n16S	nCell
+s1_tmp_reads	374	2.0	1.0

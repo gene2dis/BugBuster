@@ -1,0 +1,200 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Metal / biocide resistance genes in the reads (roadmap Phase 36c: MR2
+    --metal_biocide_reads)
+
+    - The flag needs no assembly and no other flag: PanRes's subset, the
+      ARGs-OAP database, one task per sample and the report; no AMRFinderPlus,
+      no SARG run. Without --args_oap_prediction each task makes its own cell
+      estimate (no metadata.txt staged).
+    - With --args_oap_prediction every task gets the SARG run's metadata.txt
+      of its sample, and the SARG outputs are those of a run without the flag.
+    - Its tables reach the summary; the PanRes launch check applies.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_pipeline {
+
+    name "Metal / biocide resistance genes in the reads"
+    script "../main.nf"
+
+    test("The flag alone, no assembly: PanRes subset, database, one task per sample, the report and the summary") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                nonpareil           = false
+                custom_phiX_fasta   = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta   = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode       = "none"
+                taxonomic_profiler  = "none"
+                metal_biocide_reads = true
+                custom_panres_db    = "${projectDir}/tests/data/metal_biocide/panres_mini"
+                results_summary     = true
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
+            assert count("PREPARE_DATABASES:FORMAT_PANRES_DB") == 0
+            assert count("PREPARE_DATABASES:PANRES_METAL_BIOCIDE") == 1
+            assert count("READ_METAL_BIOCIDE:METAL_BIOCIDE_READ_DB") == 1
+            assert count("READ_METAL_BIOCIDE:METAL_BIOCIDE_READS (") == 2
+            assert count("READ_METAL_BIOCIDE:METAL_BIOCIDE_READ_REPORT") == 1
+            // the read flag turns nothing else on
+            assert workflow.trace.tasks().count { task -> task.name.contains("ARGS_OAP") || task.name.contains("AMRFINDERPLUS") || task.name.contains("DIAMOND_PANRES") } == 0
+            def log = path("${outputDir}/../meta/nextflow.log").text
+            assert log.contains("Metal/biocide reads  : true (PanRes custom directory; cell estimate its own)")
+            for (s in ["test_sample1", "test_sample2"]) {
+                def d = "${outputDir}/05_arg_prediction/read_level/metal_biocide/${s}_metal_biocide_args_oap"
+                assert path("${d}/metadata.txt").exists() && path("${d}/stage_two_status.txt").exists()
+            }
+            def summary_dir = "${outputDir}/05_arg_prediction/read_level/metal_biocide_summary"
+            assert path("${summary_dir}/metal_biocide_read_genes.tsv").exists() && path("${summary_dir}/metal_biocide_read_cells.tsv").exists()
+            // the database is not published
+            assert !path("${outputDir}/05_arg_prediction/read_level/metal_biocide/metal_biocide_read_db").exists()
+            assert TestData.databaseFolders(outputDir) == []
+
+            def tasks = new File("${outputDir}/../work").listFiles().collectMany { a -> (a.listFiles() ?: []) as List }
+            // no SARG run: no metadata.txt staged for the per-sample tasks
+            def per_sample = tasks.findAll { d -> ((d.list() ?: []) as List).any { n -> n.endsWith('_metal_biocide_args_oap') } &&
+                new File(d, 'metal_biocide_read_db').exists() }
+            assert per_sample.size() == 2
+            per_sample.each { d -> assert !new File(d, 'sarg').exists() }
+            // the summary gets the two tables
+            def summary = tasks.findAll { d -> new File(d, 'in_reports').isDirectory() }
+            assert summary.size() == 1
+            def reports = new File(summary[0], 'in_reports').list() as List
+            assert 'metal_biocide_read_genes.tsv' in reports && 'metal_biocide_read_cells.tsv' in reports
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains('"READ_METAL_BIOCIDE:METAL_BIOCIDE_READ_DB":') && vtext.contains('"READ_METAL_BIOCIDE:METAL_BIOCIDE_READS":')
+            assert vtext.contains('"READ_METAL_BIOCIDE:METAL_BIOCIDE_READ_REPORT":')
+            assert vtext.contains("panres_db: custom (panres_mini)")
+            assert vtext.findAll("panres_db:").size() == 1
+            assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map
+        }
+    }
+
+    test("With ARGs-OAP: each task takes the SARG run's metadata.txt; with the contig flag one PanRes subset serves both") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                nonpareil             = false
+                custom_phiX_fasta     = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta     = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode         = "assembly"
+                taxonomic_profiler    = "none"
+                args_oap_prediction   = true
+                metal_biocide_reads   = true
+                metal_biocide_contigs = true
+                microbecensus         = false
+                results_summary       = true
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
+            assert count("ARGS_OAP (") == 2
+            assert count("PREPARE_DATABASES:FORMAT_PANRES_DB") == 1
+            assert count("PREPARE_DATABASES:PANRES_METAL_BIOCIDE") == 1
+            assert count("READ_METAL_BIOCIDE:METAL_BIOCIDE_READ_DB") == 1
+            assert count("READ_METAL_BIOCIDE:METAL_BIOCIDE_READS (") == 2
+            assert count("CONTIG_AMR_MOBILE:DIAMOND_PANRES (") == 2
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("Metal/biocide reads  : true (PanRes v3.0.0; cell estimate from the SARG run)")
+            def tasks = new File("${outputDir}/../work").listFiles().collectMany { a -> (a.listFiles() ?: []) as List }
+            def per_sample = tasks.findAll { d -> ((d.list() ?: []) as List).any { n -> n.endsWith('_metal_biocide_args_oap') } &&
+                new File(d, 'metal_biocide_read_db').exists() }
+            assert per_sample.size() == 2
+            per_sample.each { d ->
+                def sample = (d.list() as List).find { n -> n.endsWith('_metal_biocide_args_oap') } - '_metal_biocide_args_oap'
+                // the SARG run's file of the same sample
+                assert new File(d, 'sarg/metadata.txt').text == path("${outputDir}/05_arg_prediction/read_level/args_oap/${sample}_args_oap/metadata.txt").text
+                assert new File(d, 'sarg/metadata.txt').text.contains("${sample}_tmp_reads")
+            }
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.findAll("panres_db:").size() == 1
+            assert path("${outputDir}/05_arg_prediction/read_level/args_oap_summary/args_oap_long.tsv").exists()
+            assert path("${outputDir}/05_arg_prediction/read_level/metal_biocide_summary/metal_biocide_read_genes.tsv").exists()
+            assert path("${outputDir}/05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv").exists()
+        }
+    }
+
+    test("The deprecated --read_arg_prediction also gives the SARG run's metadata.txt") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                nonpareil           = false
+                custom_phiX_fasta   = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta   = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode       = "none"
+                taxonomic_profiler  = "none"
+                read_arg_prediction = true
+                metal_biocide_reads = true
+                custom_panres_db    = "${projectDir}/tests/data/metal_biocide/panres_mini"
+                results_summary     = false
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def tasks = new File("${outputDir}/../work").listFiles().collectMany { a -> (a.listFiles() ?: []) as List }
+            def per_sample = tasks.findAll { d -> ((d.list() ?: []) as List).any { n -> n.endsWith('_metal_biocide_args_oap') } &&
+                new File(d, 'metal_biocide_read_db').exists() }
+            assert per_sample.size() == 2
+            per_sample.each { d -> assert new File(d, 'sarg/metadata.txt').exists() }
+        }
+    }
+
+    test("Rejects a custom_panres_db that is not a PanRes directory with the read flag alone") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode       = "none"
+                metal_biocide_reads = true
+                custom_panres_db    = "${projectDir}/tests/data/integronfinder"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("lacks panres_proteins.faa, PanGenes.tsv, PanProteins.tsv: give the directory of the PanRes files as Zenodo provides them")
+        }
+    }
+
+    test("The read flag alone ignores the contig cutoffs and needs no assembly") {
+        options "-stub -preview"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode       = "none"
+                metal_biocide_reads = true
+                custom_panres_db    = "${projectDir}/tests/data/metal_biocide/panres_mini"
+            }
+        }
+
+        then {
+            assert workflow.success
+        }
+    }
+}

@@ -1,11 +1,13 @@
 #!/bin/bash
 #
 # Tests for the scripts of --metal_biocide_contigs (roadmap Phase 36b, MR1 and
-# MR3), run in the report image their modules pin:
+# MR3) and --metal_biocide_reads (Phase 36c, MR2), run in the report image
+# their modules pin:
 #   bin/panres_metal_biocide.py       the metal / biocide subset of PanRes
 #   bin/metal_biocide_genes.py        best PanRes hit + AMRFinderPlus stress rows per gene
 #   bin/metal_biocide_contig_report.py  the genes with bin, plasmid / virus, integron, IS and ARG context
 #   bin/isescan_contig_subset.py      the metal / biocide contigs in ISEScan's set (and arg_contig_subset.py unchanged)
+#   bin/metal_biocide_read_report.py  the read-level genes and cells tables of a run
 # Fixtures are written here (synthetic), except the integron positive control
 # of tests/data/integronfinder (a public class 1 integron and IntegronFinder's
 # real output on it).
@@ -274,6 +276,60 @@ check "subset: the list says why each contig was chosen" \
 printf 'a\tb\n' > "${S}/bad.tsv"
 fails "subset: a table without contig_name fails" "is not a metal / biocide genes table (no contig_name column)" "${S}" isescan_contig_subset.py contigs.fa x.fa \
     --amrfinderplus sampleM.amrfinderplus.tsv --metal-biocide bad.tsv --reasons x.tsv
+
+#
+# metal_biocide_read_report.py: the per-sample ARGs-OAP folders of the PanRes
+# search as the run's genes and cells tables
+#
+echo "--- metal_biocide_read_report.py ---"
+R="${WORK}/reads"; mkdir -p "${R}"
+printf 'id\tgene\tclass\talso_drug\tcompound\tpangene\tsource\tecoli_homolog\tlength_aa\n' > "${R}/labels.tsv"
+printf 'PAN10\tmerA\tmetal\t0\tMercury\tpan_10\tMetalRes\t0\t500\n' >> "${R}/labels.tsv"
+printf 'PAN20\tqacE\tbiocide\t0\tQuaternary_Ammonium\tpan_20\tCARD\t0\t110\n' >> "${R}/labels.tsv"
+printf 'PAN30\tczcA\tmetal+biocide\t1\tCadmium;Zinc;Quaternary_Ammonium\tpan_30\tMegaRes\t1\t1000\n' >> "${R}/labels.tsv"
+printf 'PAN40\tmerA\tmetal\t0\tMercury\tpan_40\tMetalRes\t0\t480\n' >> "${R}/labels.tsv"
+HITS='qseqid\tsseqid\tpident\tlength\tqlen\tslen\tevalue\tbitscore\tqcov\tsample\tscov\tgene\tsubtype\ttype\tcount\tcopy\trpk\trpksum\n'
+hit() {  # hit <ARGs-OAP sample> <protein> <copy>
+    printf 'r\t%s\t95.0\t50\t150\t500\t1e-20\t90\t1.0\t%s\t0.1\t%s\tx__y\tx\t1\t%s\t1\t1\n' "$2" "$1" "$2" "$3"
+}
+# sampleA: pairs and singletons (two ARGs-OAP samples), three proteins
+d="${R}/sampleA_metal_biocide_args_oap"; mkdir -p "${d}"
+printf 'sample\tnRead\tn16S\tnCell\nsampleA_tmp_reads\t1000\t3.0\t1.5\nsampleA_tmp_reads_S\t100\t1.0\t0.5\n' > "${d}/metadata.txt"
+{ printf "${HITS}"; hit sampleA_tmp_reads PAN10 0.2; hit sampleA_tmp_reads PAN10 0.3; hit sampleA_tmp_reads_S PAN10 0.5
+  hit sampleA_tmp_reads PAN30 0.4; hit sampleA_tmp_reads PAN20 0.1; } > "${d}/blastout.filtered.txt"
+echo ok > "${d}/stage_two_status.txt"
+# sampleB: no read left after the search; sampleC: no 16S, stage two did not run
+d="${R}/sampleB_metal_biocide_args_oap"; mkdir -p "${d}"
+printf 'sample\tnRead\tn16S\tnCell\nsampleB_tmp_reads\t500\t2.0\t1.0\n' > "${d}/metadata.txt"; echo no_hit > "${d}/stage_two_status.txt"
+d="${R}/sampleC_metal_biocide_args_oap"; mkdir -p "${d}"
+printf 'sample\tnRead\tn16S\tnCell\nsampleC_tmp_reads\t40\t0\t0\n' > "${d}/metadata.txt"; echo not_normalised > "${d}/stage_two_status.txt"
+passes "read report: three samples" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir out \
+    sampleC_metal_biocide_args_oap sampleA_metal_biocide_args_oap sampleB_metal_biocide_args_oap
+RG="${R}/out/metal_biocide_read_genes.tsv"; RC="${R}/out/metal_biocide_read_cells.tsv"
+[ "$(head -1 "${RG}")" = "$(printf 'sample\tpanres_id\tgene\tclass\talso_drug\tcompound\thits\tcopies\tcopies_per_cell\tcopies_per_16S')" ] \
+    && ok "read report: the genes table's columns" || ko "read report genes header: $(head -1 "${RG}")"
+check "read report: one row per sample and protein with reads, by class and gene; labels joined" \
+    "[(r['sample'], r['panres_id'], r['gene'], r['class'], r['also_drug'], r['compound'], r['hits']) for r in t('${RG}')] == [('sampleA', 'PAN20', 'qacE', 'biocide', '0', 'Quaternary_Ammonium', '1'), ('sampleA', 'PAN10', 'merA', 'metal', '0', 'Mercury', '3'), ('sampleA', 'PAN30', 'czcA', 'metal+biocide', '1', 'Cadmium;Zinc;Quaternary_Ammonium', '1')]"
+check "read report: pairs and singletons summed, copies / cells and / 16S of both (2 cells, 4 16S copies)" \
+    "[(round(float(r['copies']), 6), round(float(r['copies_per_cell']), 6), round(float(r['copies_per_16S']), 6)) for r in t('${RG}') if r['panres_id'] == 'PAN10'] == [(1.0, 0.5, 0.25)]"
+check "read report: the cells table, with the outcome of each sample" \
+    "[(r['sample'], r['nRead'], r['n16S'], r['nCell'], r['hits'], r['status']) for r in t('${RC}')] == [('sampleA', '1100', '4.0', '2.0', '5', 'ok'), ('sampleB', '500', '2.0', '1.0', '0', 'no_hit'), ('sampleC', '40', '0.0', '0.0', '0', 'not_normalised')]"
+mkdir -p "${R}/empty"
+passes "read report: no sample with a hit" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir empty sampleB_metal_biocide_args_oap sampleC_metal_biocide_args_oap
+[ "$(wc -l < "${R}/empty/metal_biocide_read_genes.tsv")" -eq 1 ] && [ "$(wc -l < "${R}/empty/metal_biocide_read_cells.tsv")" -eq 3 ] \
+    && ok "read report: header-only genes table, every sample in the cells table" || ko "read report without hits: $(cat "${R}/empty/metal_biocide_read_genes.tsv")"
+d="${R}/sampleD_metal_biocide_args_oap"; mkdir -p "${d}"
+printf 'sample\tnRead\tn16S\tnCell\nsampleD_tmp_reads\t500\t2.0\t1.0\n' > "${d}/metadata.txt"; echo ok > "${d}/stage_two_status.txt"
+{ printf "${HITS}"; hit sampleD_tmp_reads PAN99 0.2; } > "${d}/blastout.filtered.txt"
+fails "read report: a protein that is not in the labels table fails" "proteins that are not in the labels table: PAN99" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir x sampleD_metal_biocide_args_oap
+echo strange > "${d}/stage_two_status.txt"
+fails "read report: an unknown status fails" "unknown status 'strange'" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir x sampleD_metal_biocide_args_oap
+rm "${d}/stage_two_status.txt"
+fails "read report: a folder without its status file fails" "stage_two_status.txt not found" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir x sampleD_metal_biocide_args_oap
+mkdir -p "${R}/sampleA_args_oap"
+fails "read report: a SARG folder is not taken" "is not a <sample>_metal_biocide_args_oap directory" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir x sampleA_args_oap
+printf 'id\tgene\n' > "${R}/bad_labels.tsv"
+fails "read report: a labels table without class fails" "lacks columns: class, also_drug, compound" "${R}" metal_biocide_read_report.py --labels bad_labels.tsv --outdir x sampleA_metal_biocide_args_oap
 
 echo
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
