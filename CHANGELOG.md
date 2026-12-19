@@ -122,8 +122,9 @@ bold label names the full entry below (search for it).
   `metal_biocide_read_cells.tsv`). The summary gains `metal_biocide_read_long` and the `samples_qc` columns
   `metal_copies_per_cell`, `biocide_copies_per_cell`, `metal_copies_per_16S` and `biocide_copies_per_16S` (a gene
   of class metal+biocide counts in both). The subset was kept after a comparison with the whole of PanRes as the
-  database on three samples: the whole database lowered the totals by 1-7 % (metal) and 5-26 % (biocide), mostly
-  because reads moved to further PanRes entries of the same genes that carry no resistance type; proteins typed as
+  database on three samples: the whole database lowered the totals by 1-7 % (metal) and 5-26 % (biocide), nearly
+  all of it to 296 MegaRes-derived PanRes entries with no resistance type (half or less under the name of the gene
+  that lost the reads, the rest, up to 3 % and 10 % of a sample's copies, under another name); proteins typed as
   antimicrobial only took at most 0.6 % and 2.8 % of the copies. None of these genes enters an ARG table, tier or
   count; the SARG run's tasks and outputs are unchanged. Runs without the option keep every output as before.
 - **Metal and biocide resistance genes on the contigs** (`--metal_biocide_contigs`, off by default; needs an

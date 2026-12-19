@@ -528,7 +528,8 @@ copy per gene. It needs no assembly and no other option.
 - With `--args_oap_prediction`, each sample takes the read, 16S and cell
   estimates of the SARG run (`metadata.txt`) and stage one only extracts the
   candidate reads (`--skip`). Without it, stage one makes the estimates itself:
-  the same values, at the cost of the estimate (minutes per sample).
+  the same values, at the cost of the estimate (about 5 min instead of 2 min
+  per sample of 3.8 M read pairs).
 - Outputs: `05_arg_prediction/read_level/metal_biocide/<sample>_metal_biocide_args_oap/`
   (ARGs-OAP's own folder, with `stage_two_status.txt`: `ok`, `no_hit` or
   `not_normalised`) and `metal_biocide_summary/` with
@@ -544,9 +545,13 @@ copy per gene. It needs no assembly and no other option.
   therefore be counted. Measured against the whole of PanRes on three samples:
   at most 0.6 % of the metal and 2.8 % of the biocide copies per cell belonged
   to proteins PanRes types as antimicrobial resistance only. Searching the
-  whole of PanRes instead was not adopted: PanRes holds further entries of the
-  same metal and biocide genes without a resistance type, which took 1-7 % of
-  the metal and 5-26 % of the biocide copies away from the typed genes.
+  whole of PanRes instead was not adopted: it lowered the class totals by
+  1-7 % (metal) and 5-26 % (biocide), and nearly all of that went to 296
+  PanRes entries taken from MegaRes that carry no resistance type. Half or less
+  of those copies were on an entry with the name of the very gene that lost
+  them (silC, acrB, tolC, mdfA); the rest, up to 3 % of the metal and 10 % of
+  the biocide copies per cell of a sample, on entries with another name, which
+  may be other genes that the subset counts as a metal / biocide gene.
 - Many of the biocide genes are multidrug efflux pumps that ARG databases also
   hold (`also_drug` = 1): the read-level ARG tables can count the same reads.
   These genes are in no ARG table, tier or count, and the two are never merged.
