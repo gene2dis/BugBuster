@@ -121,8 +121,11 @@ bold label names the full entry below (search for it).
   `05_arg_prediction/contig_level/metal_biocide/<sample>/` and
   `05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv`, which adds the bin, geNomad's call, the
   integron, the nearest IS element and the ARG genes on the same contig, each from the tool that ran; with
-  `--isescan_prediction` ISEScan also reads the contigs of these genes (`<sample>.isescan_contigs.tsv`), and
-  `arg_contig_is_elements` keeps counting the ARG-bearing contigs. The summary gains `metal_biocide_contig`,
+  `--isescan_prediction` ISEScan also reads the contigs of these genes (`<sample>.isescan_contigs.tsv`, written by
+  the new `ISESCAN_CONTIG_SUBSET`, which takes `ARG_CONTIG_SUBSET`'s place in such a run), and
+  `arg_contig_is_elements` keeps counting the ARG-bearing contigs. ISEScan's E-values depend on its input's size, so
+  with both flags an IS element close to its cutoff can change on an ARG-bearing contig (127 of 129 elements
+  unchanged on six assemblies); a run without the flag keeps its ISEScan input, tables and cached tasks. The summary gains `metal_biocide_contig`,
   `metal_biocide_cooccurrence` (a gene an ARG tool itself calls is marked and does not count) and
   `metal_biocide_contig_identity` (genes at 50-70, 70-90 and >= 90 % identity). Metals and biocides are two
   classes; none of these genes enters an ARG table, tier or count. Runs without the option keep every output as

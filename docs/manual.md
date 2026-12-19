@@ -1055,7 +1055,12 @@ columns) and `<sample>.metal_biocide_identity_bands.tsv`. The run-level
 tools that ran, the bin, geNomad's plasmid / virus call, the integron
 (`--integronfinder_prediction`), the nearest IS element (`--isescan_prediction`, which
 then also reads the contigs of these genes; `<sample>.isescan_contigs.tsv` says why each
-contig was chosen) and the ARG genes on the same contig. It needs no
+contig was chosen) and the ARG genes on the same contig. ISEScan's E-values depend on
+the size of its input, so with both flags an IS element close to its cutoff can appear
+or disappear on an ARG-bearing contig too (measured on six assemblies: 127 of 129
+elements unchanged, one 171 bp partial element lost, one assigned to another cluster of
+the same family); without `--metal_biocide_contigs` ISEScan's input and tables are as
+before. It needs no
 `--contig_tax_and_arg`. The summary gains `metal_biocide_contig`,
 `metal_biocide_cooccurrence` and `metal_biocide_contig_identity` (7.2).
 
