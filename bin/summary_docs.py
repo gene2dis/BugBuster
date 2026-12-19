@@ -1540,6 +1540,9 @@ def readme_blocks(ctx):
         if s.get("n_tier1_genes_all_methods") is not None:
             m.append(f"{s['n_tier1_genes_all_methods']} tier 1 genes found by both CARD-based methods.")
         blocks += [("h", 2, "Antimicrobial resistance genes"), ("ul", m)]
+    mb = metal_biocide_lines(tables)
+    if mb:
+        blocks += [("h", 2, "Metal and biocide resistance"), ("ul", mb)]
     if s.get("attention"):
         blocks += [("h", 2, "Attention"), ("ul", [text for _, text, _ in s["attention"]])]
     blocks += [("h", 2, "Tables")]
@@ -1721,6 +1724,7 @@ def llm_guide(ctx):
             "- Which organisms carry an ARG (linkage, assembled contigs): `tables/arg_contig_long.tsv` (`host_taxon`, "
             "`bin`, `mobile_class`), summarised in `tables/arg_contig_hosts.tsv`; ARGs shared between MAGs in "
             "`tables/arg_cluster_sharing.tsv`.",
+            *metal_biocide_recipes(tables),
             "- Software versions: `README.md`, section Software versions (per batch when several were merged).", ""]
     # placeholders (<sample>, taxonomy_<rank>_wide) in backticks outside the fenced run facts, as in README (R5-12)
     fenced = False
@@ -1730,6 +1734,59 @@ def llm_guide(ctx):
         elif not fenced:
             out[i] = _md_inline(line)
     return "\n".join(out)
+
+
+def metal_biocide_lines(tables):
+    """README lines of the metal / biocide levels that ran (roadmap Phase 36d); [] when none did."""
+    out = []
+    if "metal_biocide_read_long" in tables:
+        long = tables["metal_biocide_read_long"][0]
+        out.append(f"Reads: {long['panres_id'].nunique():,} PanRes metal / biocide proteins with reads in "
+                   f"{long['sample'].nunique():,} samples (`tables/metal_biocide_read_long.tsv`; class totals and "
+                   "`metal_biocide_read_status` per sample in `tables/samples_qc.tsv`).")
+    if "metal_biocide_contig" in tables:
+        contig = tables["metal_biocide_contig"][0]
+        out.append(f"Contigs: {len(contig):,} genes in {len(contig[['batch', 'assembly']].drop_duplicates()):,} "
+                   "assemblies (`tables/metal_biocide_contig.tsv`, with `metal_biocide_cooccurrence` and "
+                   "`metal_biocide_contig_identity`).")
+    if "metal_biocide_mags" in tables:
+        mags = tables["metal_biocide_mags"][0]
+        out.append(f"MAGs: {len(mags):,} genes in {len(mags[['batch', 'assembly', 'bin']].drop_duplicates()):,} "
+                   "MAGs (`tables/metal_biocide_mags.tsv`; counts per MAG in `tables/mags.tsv`).")
+    if out:
+        out.append("These genes are reported apart from the antimicrobial resistance genes (the report's section "
+                   "Metal and biocide resistance): they are in no ARG table, tier or count, and the read-level and "
+                   "contig-level results are never merged.")
+    return out
+
+
+def metal_biocide_recipes(tables):
+    """LLM_GUIDE recipes of the metal / biocide levels that ran; [] when none did."""
+    out = []
+    if "metal_biocide_read_long" in tables:
+        out.append("- Metal / biocide resistance genes of a sample (reads): `tables/metal_biocide_read_long.tsv`, "
+                   "filter `sample`, sort `copies_per_cell`; the class totals are in `tables/samples_qc.tsv`. "
+                   "`metal_biocide_read_status` blank = the stage did not run on the sample; `not_normalised` = it "
+                   "ran and the abundances are blank; `no_hit` = it ran and found none (0). Never add the metal "
+                   "and biocide totals (a `metal+biocide` gene is in both), and never add them to ARG abundances.")
+    if "metal_biocide_contig" in tables:
+        out.append("- Metal / biocide genes on plasmids, in integrons or next to ARGs: "
+                   "`tables/metal_biocide_contig.tsv` (`mobile_class`, `integron_id`, `is_distance_bp`, `bin`) and "
+                   "`tables/metal_biocide_cooccurrence.tsv` (`cooccurs_with_arg == 1`). A context column that is "
+                   "absent means its tool did not run, not that there is none; prefer `found_by` both or "
+                   "amrfinderplus, and read `panres_ecoli_homolog == 1` as a likely housekeeping gene.")
+    if "metal_biocide_mags" in tables:
+        out.append("- Which genomes carry metal / biocide genes: `tables/metal_biocide_mags.tsv` (`mag_tier`, "
+                   "`mag_species`), counts per MAG in `tables/mags.tsv` (`n_metal_genes`, `n_biocide_genes`; blank "
+                   "= the stage did not run for that results directory). Genes on unbinned contigs are in "
+                   "`metal_biocide_contig` only.")
+    if out:
+        out.append("- Metal / biocide genes by compound: split `compound` on `;`; a gene counts under each of its "
+                   "compounds. An element name is a metal; antimicrobial drug class names come from multidrug "
+                   "pumps PanRes also types as biocide (`also_drug == 1`) and are not biocide compounds; `Acid` "
+                   "marks acid-resistance genes (gad, hde, ydeP, eefA) that PanRes classes as biocide. The figures "
+                   "`metal_biocide_read_heatmap` and `metal_biocide_contig_heatmap` follow these rules.")
+    return out
 
 
 def write_docs(outdir, ctx):

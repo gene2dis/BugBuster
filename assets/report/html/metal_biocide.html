@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% import "macros.html" as m %}
+{% set f = s.facts %}
+{% block body %}
+<h1>Metal and biocide resistance</h1>
+{% for p in s.lists.intro %}<p>{{ p }}</p>
+{% endfor %}
+{% if f.reads %}
+<h2>In the reads</h2>
+<p>{{ s.lists.reads[0] }}{{ m.refs(s, figs=["metal_biocide_read_heatmap"], tabs=["read_samples", "read_genes"]) }}.</p>
+{% for p in s.lists.reads[1:] %}<p>{{ p }}</p>
+{% endfor %}
+{{ m.figure(s, "metal_biocide_read_heatmap", specs) }}
+{{ m.table(s, "read_samples", sample_links) }}
+{{ m.table(s, "read_genes", sample_links) }}
+{% endif %}
+{% if f.contigs %}
+<h2>On the contigs</h2>
+<p>{{ s.lists.contigs[0] }}{{ m.refs(s, figs=["metal_biocide_contig_heatmap"], tabs=["contig"]) }}.</p>
+{% for p in s.lists.contigs[1:] %}<p>{{ p }}</p>
+{% endfor %}
+{{ m.figure(s, "metal_biocide_contig_heatmap", specs) }}
+{{ m.table(s, "contig", sample_links) }}
+<h3>Mobile context</h3>
+<ul>
+{% for line in s.lists.mobile %}<li>{{ line }}</li>
+{% endfor %}</ul>
+<h3>With resistance genes on the same contig</h3>
+<p>{{ f.cooccurrence }}{{ m.refs(s, tabs=["cooccurrence"]) }}.</p>
+{{ m.table(s, "cooccurrence", sample_links) }}
+<h3>How close to the reference proteins</h3>
+<p>{{ f.identity }}{{ m.refs(s, tabs=["identity"]) }}.</p>
+{{ m.table(s, "identity", sample_links) }}
+{% endif %}
+{% if f.mags %}
+<h2>In the MAGs</h2>
+<p>{{ s.lists.mags[0] }}{{ m.refs(s, tabs=["mags"]) }}.</p>
+{% for p in s.lists.mags[1:] %}<p>{{ p }}</p>
+{% endfor %}
+{{ m.table(s, "mags", sample_links) }}
+{% endif %}
+{% endblock %}

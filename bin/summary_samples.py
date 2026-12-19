@@ -17,6 +17,7 @@ import pandas as pd
 import figure_style as fs
 from summary_args import METHOD_LABELS
 from summary_figures import READ_FATE_PARTS
+from summary_metal_biocide import NOT_NORMALISED, READ_STATUS_COLUMN as MB_STATUS, READ_TOTAL_COLUMNS as MB_TOTALS
 
 TOP_SPECIES = 10
 MAX_ARG_ROWS = 40
@@ -144,6 +145,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
     sd, rare, div, arg, sarg = (by_sample(t[name][0]) if name in t else None
                                 for name in ("sequencing_depth", "arg_rarefaction", "diversity", "arg_long",
                                              "arg_sarg_long"))
+    mb = by_sample(t["metal_biocide_read_long"][0]) if "metal_biocide_read_long" in t else None
     sd_cols = list(t["sequencing_depth"][0].columns) if sd is not None else []
     low_cov = set(s.get("low_coverage_samples") or [])
     attention, named_by = s.get("attention", []), s.get("attention_samples", [])
@@ -301,6 +303,32 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                            "rows": [[fmt(v) for v in x] for x in top[gcols].itertuples(index=False)],
                            "note": note if ran else NOT_RUN, "not_run": not ran,
                            "source": "tables/arg_sarg_long.tsv", "links": links(("sarg", "ARGs-OAP (SARG)"))})
+
+        # metal / biocide resistance genes in the reads: the class totals and the stage's outcome (samples_qc), then
+        # the sample's genes. Not run = a blank status, the only cell that is blank where the stage did not run
+        if mb is not None and MB_STATUS in r.index:
+            state = "" if pd.isna(r[MB_STATUS]) else str(r[MB_STATUS])
+            ran = state != ""
+            cols = [c for c in MB_TOTALS + [MB_STATUS] if c in r.index]
+            mb_links = links(("metal_biocide", "Metal and biocide resistance"))
+            blocks.append({"id": "metal_biocide", "title": "Metal and biocide resistance (read level)", "svg": None,
+                           "header": ["samples_qc column", "value"],
+                           "rows": [[c, fmt(r[c])] for c in cols] if ran else [],
+                           "note": ("" if state != NOT_NORMALISED else "ARGs-OAP had no 16S or no cell estimate "
+                                    "for this sample, so the abundances are blank.") if ran else NOT_RUN,
+                           "not_run": not ran, "source": "tables/samples_qc.tsv", "links": mb_links})
+            g = mb(sample)
+            if ran and len(g):
+                key = "copies_per_cell" if g["copies_per_cell"].notna().any() else "hits"
+                top = g.sort_values(key, ascending=False, kind="stable").head(TOP_SARG)
+                gcols = [c for c in ("gene", "panres_id", "class", "compound", "hits", "copies_per_cell", "copies_per_16S")
+                         if c in g.columns]
+                blocks.append({"id": "metal_biocide_genes", "title": "Metal and biocide resistance genes", "svg": None,
+                               "header": gcols,
+                               "rows": [[fmt(v) for v in x] for x in top[gcols].itertuples(index=False)],
+                               "note": (f"The {TOP_SARG} genes with the highest {key} of this sample's {len(g):,}."
+                                        if len(g) > TOP_SARG else ""),
+                               "source": "tables/metal_biocide_read_long.tsv", "links": mb_links})
 
         for b in blocks:
             b.setdefault("not_run", False)

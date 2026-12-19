@@ -6,12 +6,13 @@ Contig_metal_biocide_identity_bands.tsv (METAL_BIOCIDE_CONTIG_REPORT), never the
 raw table, which exist in every --amrfinderplus_prediction run. Reads: metal_biocide_read_genes.tsv and
 metal_biocide_read_cells.tsv (METAL_BIOCIDE_READ_REPORT), never the SARG tables. So a results directory without
 the flags has no metal / biocide table. MAGs: Mag_metal_biocide_genes.tsv (METAL_BIOCIDE_MAG_REPORT), never the
-contig table's bin column, which a run without the MAG flag can also have. These genes never enter an ARG table, tier, method comparison or count,
-and the read and contig tables are never merged with each other.
+contig table's bin column, which a run without the MAG flag can also have. These genes never enter an ARG table,
+tier, method comparison or count, and the read and contig tables are never merged with each other.
 """
 import numpy as np
 import pandas as pd
 
+from panres_metal_biocide import METALS
 from summary_common import die, sort_natural
 
 READ_DIR = ("05_arg_prediction", "read_level", "metal_biocide_summary")
@@ -23,6 +24,7 @@ READ_CELL_COLUMNS = ["sample", "nRead", "n16S", "nCell", "hits", "status"]
 READ_CLASSES = ("metal", "biocide")
 NOT_NORMALISED = "not_normalised"
 READ_STATUS_COLUMN = "metal_biocide_read_status"
+READ_TOTAL_COLUMNS = [f"{cls}_{unit}" for unit in ("copies_per_cell", "copies_per_16S") for cls in READ_CLASSES]
 
 SUMMARY_DIR = ("05_arg_prediction", "contig_level", "summary")
 GENES_FILE = "Contig_metal_biocide_genes.tsv"
@@ -46,6 +48,21 @@ MAG_CONTEXT = ["mobile_class", "integron_id", "integron_type", "is_nearest_famil
 MAG_RANKS = ["phylum", "family", "genus", "species"]
 MAG_COUNT_COLUMNS = ["n_metal_genes", "n_biocide_genes"]
 COOCCURRENCE_CONTEXT = ["bin", "mobile_class", "integron_id", "integron_type", "is_nearest_family", "is_distance_bp"]
+# The report's compound rows (roadmap Phase 36d, owner decisions 2026-12-19). A gene counts in full under each of
+# its compounds. Metals are PanRes's element names; every other compound is a biocide compound, except PanRes's
+# antimicrobial drug classes, which a multidrug pump typed as biocide also carries: those are left out of the
+# figures by this fixed list (the tables keep every compound; a name that is not listed is shown).
+DRUG_CLASSES = frozenset("""Aminocoumarin Aminoglycoside Beta_Lactam Bicyclomycin Cycloserine Elfamycin
+    Folate_Pathway_Antagonist Fosfomycin Fusidane Glycopeptide Ionophore Isoniazid Lincosamide Macrolide
+    Membrane_Targeting Mupirocin Nitrofuran Nitroimidazole Nucleoside Orthosomycin Oxazolidinone Peptide Phenicol
+    Pleuromutilin Polyamine Polymyxin Quinolone Rifamycin Spiropyrimidinetrione Streptogramin Tetracenomycin
+    Tetracycline""".split())
+# AMRFinderPlus and PanRes name the quaternary ammonium compounds differently: one row
+COMPOUND_ALIASES = {"Quaternary_Ammonium": "Quaternary_Ammonium_Compounds_(Qacs)"}
+COMPOUND_LABELS = {"Quaternary_Ammonium_Compounds_(Qacs)": "Quaternary ammonium compounds"}
+NO_COMPOUND = "compound not stated"
+ACID_COMPOUND = "Acid"
+
 
 
 def _read(path, needed):
@@ -165,19 +182,19 @@ def metal_biocide_read_tables(parts, order):
     measured = [s for s in order if s in cells.index and cells.at[s, "status"] != NOT_NORMALISED]
     for unit in ("copies_per_cell", "copies_per_16S"):
         for cls in READ_CLASSES:
-            of_class = genes[_in_class(genes["class"], cls)]
+            of_class = genes[in_class(genes["class"], cls)]
             col = of_class.groupby("sample")[unit].sum(min_count=1).reindex(order)
             col.loc[measured] = col.loc[measured].fillna(0.0)
             col.loc[[s for s in order if s not in measured]] = np.nan
             totals[f"{cls}_{unit}"] = col
-    totals = totals[[f"{cls}_{unit}" for unit in ("copies_per_cell", "copies_per_16S") for cls in READ_CLASSES]]
+    totals = totals[READ_TOTAL_COLUMNS]
     # the stage's outcome per sample (ok, no_hit, not_normalised): blank only where it did not run, which the
     # totals cannot say (they are blank for not_normalised too)
     totals[READ_STATUS_COLUMN] = [cells.at[s, "status"] if s in cells.index else "" for s in order]
     return long, totals, set(cells.index)
 
 
-def _in_class(classes, cls):
+def in_class(classes, cls):
     return classes.str.split("+").map(lambda parts_: cls in parts_).astype(bool)
 
 
@@ -240,8 +257,45 @@ def add_mag_gene_counts(mags, parts):
     for cls, column in zip(READ_CLASSES, MAG_COUNT_COLUMNS):
         counts = {}
         for label, d in ran.items():
-            for (assembly, bin_name), n in d[_in_class(d["class"], cls)].groupby(["assembly", "bin"]).size().items():
+            for (assembly, bin_name), n in d[in_class(d["class"], cls)].groupby(["assembly", "bin"]).size().items():
                 counts[(label, assembly, bin_name)] = int(n)
         mags[column] = pd.array([counts.get((b, a, n), 0) if b in ran else pd.NA
                                  for b, a, n in zip(mags["batch"], mags["assembly"], mags["bin"])], dtype="Int64")
     return mags
+
+
+def compound_label(name):
+    """A compound as the figures write it: 'Disinfecting_Agents_And_Antiseptics' -> 'Disinfecting agents and
+    antiseptics'."""
+    return COMPOUND_LABELS.get(name) or name.replace("_", " ").capitalize()
+
+
+def gene_compounds(compound, cls):
+    """[(compound, group)] of one gene for the report's compound rows: its compounds without the antimicrobial
+    drug classes, each in the group metal (an element name) or biocide. A gene with no compound stated gets one
+    row per class it has; a gene whose compounds are all drug classes gets none."""
+    names = list(dict.fromkeys(COMPOUND_ALIASES.get(x, x) for x in str(compound).split(";") if x))
+    if not names:
+        return [(f"{g}: {NO_COMPOUND}", g) for g in READ_CLASSES if g in str(cls).split("+")]
+    return [(x, "metal" if x in METALS else "biocide") for x in names if x not in DRUG_CLASSES]
+
+
+def compound_matrix(df, by, value=None):
+    """(matrix, groups): compounds x the values of column by; groups: the group of each row (metal, biocide).
+    Cells are the sum of column value (None: the number of rows, i.e. genes) over the genes of a compound, each
+    gene counting in full under each of its compounds, so rows do not add up to the class totals. Metals first,
+    then biocide compounds, each by its highest value. None when no gene has a compound to show."""
+    rows = []
+    values = [1.0] * len(df) if value is None else pd.to_numeric(df[value], errors="coerce")
+    for compound, cls, key, v in zip(df["compound"], df["class"], df[by], values):
+        if pd.isna(v):
+            continue
+        rows += [(c, g, key, float(v)) for c, g in gene_compounds(compound, cls)]
+    if not rows:
+        return None
+    long = pd.DataFrame(rows, columns=["compound", "group", "by", "value"])
+    mat = long.pivot_table(index="compound", columns="by", values="value", aggfunc="sum")
+    group = long.drop_duplicates("compound").set_index("compound")["group"]
+    top = mat.max(axis=1)
+    order = sorted(mat.index, key=lambda c: (group[c] != "metal", -top[c], c))
+    return mat.loc[order], [group[c] for c in order]

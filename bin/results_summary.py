@@ -109,7 +109,7 @@ from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_contig_
                              load_argnorm_amrfinderplus, rgi_contig_hits, sarg_calls, unmapped_warning)
 from summary_nonpareil import load_nonpareil, low_coverage, merge_nonpareil, sample_columns  # noqa: E402
 import summary_depth  # noqa: E402
-from summary_metal_biocide import (add_mag_gene_counts, load_metal_biocide, load_metal_biocide_mags,
+from summary_metal_biocide import (READ_STATUS_COLUMN, add_mag_gene_counts, load_metal_biocide, load_metal_biocide_mags,
                                    load_metal_biocide_reads, metal_biocide_contig_table,
                                    metal_biocide_cooccurrence_table, metal_biocide_identity_table,
                                    metal_biocide_mags_table, metal_biocide_read_tables)
@@ -119,7 +119,7 @@ from summary_contigs import (arg_contig_hosts_table, arg_contig_is_elements_tabl
                              load_arg_gene_abundance, load_contig_table, load_integrons, load_is_elements)
 from summary_figures import (FigureWriter, fig_args, fig_arg_contig_hosts, fig_cog, fig_mag_abundance,  # noqa: E402
                              fig_arg_rarefaction, fig_mag_quality, fig_method_by_category, fig_method_upset,
-                             fig_nonpareil, fig_qc,
+                             fig_metal_biocide_contigs, fig_metal_biocide_reads, fig_nonpareil, fig_qc,
                              fig_sarg, fig_taxonomy, fig_watchlist, short_count)
 from summary_html import write_excel, write_tables  # noqa: E402
 from summary_docs import (set_further_profilers, set_metal_biocide, set_motus,  # noqa: E402
@@ -1277,6 +1277,7 @@ def main(argv=None):
         tables["metal_biocide_contig"] = (mb_contig, False)
         tables["metal_biocide_cooccurrence"] = (metal_biocide_cooccurrence_table(mb_contig), False)
         tables["metal_biocide_contig_identity"] = (metal_biocide_identity_table(mb_parts), False)
+        fig_metal_biocide_contigs(figs, mb_contig)
 
     # ---- metal / biocide resistance genes in the reads (roadmap Phase 36c, MR2): ARGs-OAP on PanRes's metal /
     # biocide proteins, from the stage's own report. Its own long table and class totals in samples_qc; nothing in
@@ -1286,6 +1287,9 @@ def main(argv=None):
         tables["metal_biocide_read_long"] = (mb_reads[0], False)
         for c in mb_reads[1].columns:
             samples[c] = mb_reads[1][c]
+        # hatched: the stage did not run on the sample or ARGs-OAP could not normalise it (no_hit is "not detected")
+        fig_metal_biocide_reads(figs, mb_reads[0], fig_cols, fig_groups, low,
+                                {s for s in order if mb_reads[1].at[s, READ_STATUS_COLUMN] not in ("ok", "no_hit")})
 
     # ---- read-level functional profile and MicrobeCensus
     func = merge_read_functional([b["func"] for b in batches])

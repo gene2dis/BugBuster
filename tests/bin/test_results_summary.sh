@@ -3916,6 +3916,176 @@ assert 'raw("report/samples.html")' in open(f"{sys.argv[2]}/overview.typ").read(
 assert 's.id == "samples"' in open(f"{sys.argv[2]}/report.typ").read()
 PYEOF
 
+# ---- the report section "Metal and biocide resistance" (roadmap Phase 36d, MR5): each part only for a level that
+# ran, the two compound figures, the sample page blocks, README / LLM_GUIDE; nothing of it without the flags
+cp -r st_asm_mbm st_all3
+add_metal_biocide_reads st_all3/results not_normalised
+{
+    # an acid-resistance gene PanRes classes as biocide, and a multidrug pump with two drug classes
+    printf 'sampleA\tPAN50\tgadA\tbiocide\t0\tAcid\t3\t0.8\t0.2\t0.08\n'
+    printf 'sampleA\tPAN60\tacrB\tbiocide\t1\tDisinfecting_Agents_And_Antiseptics;Tetracycline;Beta_Lactam\t5\t1.2\t0.3\t0.12\n'
+} >> st_all3/results/05_arg_prediction/read_level/metal_biocide_summary/metal_biocide_read_genes.tsv
+check "metal / biocide report: the three levels: summary" \
+    documented st_all3_out --results st_all3/results --batch-labels st_asm --min-clean-pairs 10000
+poppler pdftotext -layout st_all3_out/results_summary.pdf st_all3_out/results_summary.txt
+cat > mb_page.py <<'PYEOF'
+import html, re
+def page(path):
+    """A report page as text, without the scripts of its interactive figures."""
+    s = re.sub(r"<script>.*?</script>", " ", open(path).read(), flags=re.S)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(s)))
+PYEOF
+check "metal / biocide report: the section's three parts, its numbers and the documents" py - <<'PYEOF'
+import glob, os, re
+import pandas as pd
+from mb_page import page
+p = page("st_all3_out/report/metal_biocide.html")
+for part in ("In the reads", "On the contigs", "In the MAGs", "Mobile context"):
+    assert part in p, part
+assert "reported in the reads, on the contigs and per MAG" in p
+assert "The stage ran on 2 of 2 samples. 1 sample has reads on these proteins and a cell estimate; 1 sample could " \
+       "not be normalised by ARGs-OAP" in p, p[:1500]
+assert "6 PanRes proteins have reads in some sample ( Figure" in p
+assert "PanRes classes acid-resistance genes" in p
+assert "3 genes in 1 assembly: 2 metal and 2 biocide" in p
+assert "Found by both sources: 1; by AMRFinderPlus only: 0; by the PanRes search only: 2" in p
+assert "Bins: 2 of the 3 genes are on a contig of a refined bin" in p
+assert "2 genes on a plasmid contig, 0 on a virus contig, 1 on a chromosome contig." in p
+assert "Integrons (IntegronFinder): 1 gene in an integron (1 complete): merA." in p
+assert "2 genes on a contig with an IS element, 2 within 5 kb of one" in p
+assert "1 gene is on a contig that also carries an ARG gene and is not called an ARG by any tool" in p
+assert "4 at 90 % or more, 5 at 70-90 % and 15 at 50-70 %" in p
+assert "3 genes in 1 of the 2 MAGs of the assemblies where the stage ran" in p
+assert "1 gene of the contig table is on an unbinned contig and appears in the contig table only" in p
+assert not re.search(r"\(\s*[,)]|,\s*\)", p), "an empty reference"
+# figure and table numbers are unique over the report
+figs = [n for f in glob.glob("st_all3_out/report/*.html") for n in re.findall(r'id="fig-(\d+)"', open(f).read())]
+tabs = [n for f in glob.glob("st_all3_out/report/*.html") for n in re.findall(r'id="tab-(\d+)"', open(f).read())]
+assert len(figs) == len(set(figs)) and len(tabs) == len(set(tabs)), (figs, tabs)
+# the section sits after the bin ARG section in the navigation
+nav = open("st_all3_out/report/index.html").read()
+assert nav.index("bin_args.html") < nav.index("metal_biocide.html") < nav.index("contig_functional.html")
+md, guide = open("st_all3_out/README.md").read(), open("st_all3_out/LLM_GUIDE.md").read()
+assert "## Metal and biocide resistance" in md and "- MAGs: 3 genes in 1 MAGs" in md
+for recipe in ("Metal / biocide resistance genes of a sample (reads)", "Metal / biocide genes on plasmids",
+               "Which genomes carry metal / biocide genes", "Metal / biocide genes by compound"):
+    assert recipe in guide, recipe
+for key in ("metal_biocide_read_heatmap", "metal_biocide_contig_heatmap"):
+    assert f"figures/{key}.png" in guide and f"figures/{key}.*" in md, key
+    for ext in ("svg", "pdf", "png", "csv"):
+        assert os.path.exists(f"st_all3_out/figures/{key}.{ext}"), (key, ext)
+here = os.getcwd()
+for f in ["st_all3_out/README.md", "st_all3_out/LLM_GUIDE.md"] + glob.glob("st_all3_out/report/**/*.html", recursive=True):
+    assert here not in open(f).read(), f"{f}: a local path"
+pdf = re.sub(r"\s+", " ", open("st_all3_out/results_summary.txt").read())
+for text in ("Metal and biocide resistance", "In the reads", "On the contigs", "In the MAGs",
+             "1 gene in an integron (1 complete): merA"):
+    assert text in pdf, text
+# no Attention item
+assert "biocide" not in md.split("## Attention")[1].split("\n## ")[0] if "## Attention" in md else True
+PYEOF
+check "metal / biocide report: the compound rows (a gene under each compound, no drug class, Acid shown)" py - <<'PYEOF'
+import pandas as pd
+r = pd.read_csv("st_all3_out/figures/metal_biocide_read_heatmap.csv")
+a = r[r["sample"] == "sampleA"].set_index("compound")["copies_per_cell"]
+# qacE 0.25 + czcA 0.5 (AMRFinderPlus's and PanRes's names of the quaternary ammonium compounds are one row)
+assert abs(a["Quaternary ammonium compounds"] - 0.75) < 1e-9, a
+assert abs(a["Mercury"] - 0.85) < 1e-9 and abs(a["Cadmium"] - 0.5) < 1e-9 and abs(a["Zinc"] - 0.5) < 1e-9, a
+assert abs(a["Acid"] - 0.2) < 1e-9 and abs(a["Disinfecting agents and antiseptics"] - 0.3) < 1e-9, a
+assert not {"Tetracycline", "Beta lactam"} & set(r["compound"]), set(r["compound"])
+groups = r.drop_duplicates("compound").set_index("compound")["row_group"]
+assert groups["Mercury"] == "metal" and groups["Acid"] == "biocide", groups
+# metals first, each group by its highest value
+assert list(r["compound"].drop_duplicates()) == ["Mercury", "Cadmium", "Zinc", "Quaternary ammonium compounds",
+                                                 "Disinfecting agents and antiseptics", "Acid"], r["compound"]
+# hatched: the sample ARGs-OAP could not normalise
+assert set(r.loc[r["hatched"], "sample"]) == {"sampleB"}, r
+c = pd.read_csv("st_all3_out/figures/metal_biocide_contig_heatmap.csv")
+assert dict(zip(c["compound"], c["genes"])) == {"Mercury": 1.0, "Selenium": 1.0, "Peroxide": 1.0,
+                                                "Disinfecting agents and antiseptics": 1.0}, c
+assert set(c["sample"]) == {"sampleA"} and not c["hatched"].any()
+PYEOF
+check "metal / biocide report: the sample page blocks (totals, status, genes; the not-normalised sample says so)" py - <<'PYEOF'
+from mb_page import page
+a, b = page("st_all3_out/report/samples/sampleA.html"), page("st_all3_out/report/samples/sampleB.html")
+assert "Metal and biocide resistance (read level) samples_qc column value metal_copies_per_cell 1.35 " \
+       "biocide_copies_per_cell 1.25 " in a, a[a.index("Metal and biocide resistance (read level)"):][:400]
+assert "metal_biocide_read_status ok" in a
+assert "Metal and biocide resistance genes gene panres_id class compound hits copies_per_cell copies_per_16S " \
+       "merA PAN10 metal Mercury 12 0.75 0.3" in a
+assert "metal_biocide_read_status not_normalised ARGs-OAP had no 16S or no cell estimate for this sample" in b
+assert "Metal and biocide resistance genes gene" not in b
+assert 'href="../metal_biocide.html"' in open("st_all3_out/report/samples/sampleA.html").read()
+PYEOF
+check "metal / biocide report: reads alone: only that part, a no-hit sample is not hatched, no acid paragraph" py - <<'PYEOF'
+import os
+import pandas as pd
+from mb_page import page
+p = page("mbr_out/report/metal_biocide.html")
+assert "In the reads" in p and "On the contigs" not in p and "In the MAGs" not in p
+assert "reported in the reads. They are kept apart" in p
+assert "1 sample has no read on them" in p and "acid-resistance" not in p
+assert "AMRFinderPlus" not in p
+r = pd.read_csv("mbr_out/figures/metal_biocide_read_heatmap.csv")
+assert not r["hatched"].any(), r
+assert not os.path.exists("mbr_out/figures/metal_biocide_contig_heatmap.svg")
+b = page("mbr_out/report/samples/sampleB.html")
+assert "metal_copies_per_cell 0 biocide_copies_per_cell 0" in b and "metal_biocide_read_status no_hit" in b
+PYEOF
+check "metal / biocide report: contigs alone, no other tool: 'did not run' for geNomad, IntegronFinder and ISEScan" py - <<'PYEOF'
+from mb_page import page
+p = page("mb_core_out/report/metal_biocide.html")
+assert "On the contigs" in p and "In the reads" not in p and "In the MAGs" not in p
+for text in ("Bins: no bin labels in this run", "geNomad did not run", "IntegronFinder did not run, so it is not "
+             "known whether any of these genes is in an integron", "Insertion sequences: ISEScan did not run"):
+    assert text in p, text
+assert "Metal and biocide resistance (read level)" not in page("mb_core_out/report/samples/sampleA.html")
+PYEOF
+cp -r st_all3 st_all3_noint
+py - <<'PYEOF'
+import pandas as pd
+f = "st_all3_noint/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv"
+d = pd.read_csv(f, sep="\t", dtype=str, keep_default_na=False)
+d[["integron_id", "integron_type"]] = ""
+d.to_csv(f, sep="\t", index=False)
+PYEOF
+check "metal / biocide report: IntegronFinder ran and no gene is in an integron: summary" \
+    documented st_all3_noint_out --results st_all3_noint/results --batch-labels st_asm --min-clean-pairs 10000
+check "metal / biocide report: 'ran and none' is not 'did not run'" py - <<'PYEOF'
+from mb_page import page
+p = page("st_all3_noint_out/report/metal_biocide.html")
+assert "Integrons (IntegronFinder): it ran, and none of these genes is in an integron it reported." in p
+assert "IntegronFinder did not run" not in p and "in an integron (" not in p
+PYEOF
+check "metal / biocide report: merged with a results directory without the stages: summary" \
+    documented st_all3_merge --results st_all3/results st_co --batch-labels asm co --min-clean-pairs 10000
+check "metal / biocide report: the merge says where the stages ran; the other batch's samples read 'not run'" py - <<'PYEOF'
+import pandas as pd
+from mb_page import page
+p = page("st_all3_merge/report/metal_biocide.html")
+qc = pd.read_csv("st_all3_merge/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False)
+other = list(qc.loc[qc["batch"] == "co", "sample"])
+assert other, qc
+assert f"The stage ran on 2 of {len(qc)} samples." in p
+assert "3 genes in 1 assembly in the results directories where the stage ran" in p
+r = pd.read_csv("st_all3_merge/figures/metal_biocide_read_heatmap.csv")
+assert set(r.loc[r["hatched"], "sample"]) == {"sampleB"} | set(other), r
+o = page(f"st_all3_merge/report/samples/{other[0]}.html")
+at = o.index("Metal and biocide resistance (read level)")
+assert "Not run in this sample's results directory." in o[at:at + 200], o[at:at + 300]
+PYEOF
+check "metal / biocide report: every link of the pages resolves" \
+    py site_check.py st_all3_out st_all3_merge mbr_out mb_core_out
+check "metal / biocide report: nothing of it without the flags" py - <<'PYEOF'
+import glob, os
+assert not os.path.exists("docs_plain_out/report/metal_biocide.html")
+assert not glob.glob("docs_plain_out/figures/metal_biocide_*")
+for f in glob.glob("docs_plain_out/report/**/*.html", recursive=True):
+    assert "metal_biocide.html" not in open(f).read(), f
+assert "## Metal and biocide resistance" not in open("docs_plain_out/README.md").read()
+assert "Metal / biocide" not in open("docs_plain_out/LLM_GUIDE.md").read()
+PYEOF
+
 echo
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

@@ -18,6 +18,7 @@ from matplotlib.patches import Patch  # noqa: E402
 
 from summary_args import METHOD_LABELS  # noqa: E402
 from summary_common import CPGE_LABEL, NA_NOT_RUN, strip_gtdb  # noqa: E402
+from summary_metal_biocide import compound_label, compound_matrix  # noqa: E402
 from summary_taxonomy import genus_rank, species_rank  # noqa: E402
 
 
@@ -609,6 +610,50 @@ def fig_sarg(fw, mat, cols, groups, low, hatch):
             num, [str(t).replace("_", " ") for t in num.index], cols, groups, low, hatch, "log10 copies per cell",
             "sarg", feature_name="sarg_type", value_name="copies_per_cell",
             hatch_label=f"{fs.DAGGER} low depth, not run or not normalised")
+
+
+def fig_metal_biocide_reads(fw, long, cols, groups, low, hatch):
+    """Metal / biocide resistance gene copies per cell by compound, samples as columns (roadmap Phase 36d)."""
+    if long is None or long.empty:
+        return
+    res = compound_matrix(long[long["sample"].isin(cols)], "sample", "copies_per_cell")
+    if res is None:
+        return
+    mat, row_groups = res
+    keep = mat.fillna(0).gt(0).any(axis=1)
+    mat, row_groups = mat[keep], [g for g, k in zip(row_groups, keep) if k]
+    if mat.empty:
+        return
+    heatmap(fw, "metal_biocide_read_heatmap", "Metal and biocide resistance genes in the reads, by compound",
+            "log10 copies per cell (ARGs-OAP on the metal / biocide proteins of PanRes), summed over the genes of "
+            "each compound. A gene with several compounds counts in full under each, so rows do not add up to the "
+            "class totals. Antimicrobial drug classes are not shown: they come from multidrug pumps that PanRes "
+            "also types as biocide, which still count under their biocide compound. Grey: not detected; hatched: "
+            "the stage did not run on the sample, or ARGs-OAP could not normalise it.",
+            mat, [compound_label(c) for c in mat.index], cols, groups, low, hatch, "log10 copies per cell",
+            "metal_biocide", row_groups=row_groups, row_group_title="", feature_name="compound",
+            value_name="copies_per_cell", hatch_label="not run or not normalised")
+
+
+def fig_metal_biocide_contigs(fw, contig):
+    """Metal / biocide resistance genes per compound and assembly (gene counts)."""
+    if contig is None or contig.empty:
+        return
+    several = contig["batch"].nunique() > 1
+    df = contig.assign(_asm=(contig["batch"] + ": " + contig["assembly"]) if several else contig["assembly"])
+    res = compound_matrix(df, "_asm")
+    if res is None:
+        return
+    mat, row_groups = res
+    cols = list(dict.fromkeys(df["_asm"]))
+    heatmap(fw, "metal_biocide_contig_heatmap", "Metal and biocide resistance genes on the contigs, by compound",
+            "log10 number of genes per compound and assembly (AMRFinderPlus stress genes and DIAMOND hits on PanRes, "
+            "one row of metal_biocide_contig per gene). A gene with several compounds counts under each; "
+            "antimicrobial drug classes are not shown. Only assemblies with a gene are drawn. Grey: no gene. Gene counts depend on how much of each "
+            "community was assembled: compare assemblies with care.",
+            mat, [compound_label(c) for c in mat.index], cols, [""] * len(cols), set(), set(), "log10 genes",
+            "metal_biocide", row_groups=row_groups, row_group_title="", feature_name="compound",
+            value_name="genes")
 
 
 def fig_cog(fw, mat, unit, cols, groups, low, hatch, backend, key="function_cog_heatmap", section="functional",
