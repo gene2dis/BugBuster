@@ -555,7 +555,8 @@ TABLE_DOCS = {
                        "classes, and a gene with several compounds in each of them, so compound totals do not add "
                        "up to the class total. The class totals per sample are in samples_qc. A sample without a "
                        "row had no read on these proteins, or the stage did not run on it, or it could not be "
-                       "normalised: samples_qc tells them apart (0 against blank). The table carries no metadata "
+                       "normalised: in samples_qc the totals are 0 for the first and blank for the other two, which the "
+                       "stage's metal_biocide_read_cells.tsv (status) tells apart. The table carries no metadata "
                        "column: join samples_qc on sample. Never merged with the SARG tables, the ARG tables or the "
                        "contig-level metal / biocide tables.",
         "columns": SAMPLE_KEY[:1] + [

@@ -43,7 +43,7 @@ workflow READ_METAL_BIOCIDE {
     ch_input = use_sarg
         ? reads.join(sarg.map { meta, dir -> [meta, dir.resolve('metadata.txt')] }, failOnMismatch: true, failOnDuplicate: true)
         : reads.map { meta, files -> [meta, files, []] }
-    METAL_BIOCIDE_READS(ch_input, METAL_BIOCIDE_READ_DB.out.db.first())
+    METAL_BIOCIDE_READS(ch_input, METAL_BIOCIDE_READ_DB.out.db)
 
     METAL_BIOCIDE_READ_REPORT(
         METAL_BIOCIDE_READS.out.args_oap.map { _meta, dir -> dir }.collect(sort: true),

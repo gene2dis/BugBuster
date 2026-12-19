@@ -180,7 +180,7 @@ nextflow_pipeline {
         }
     }
 
-    test("The read flag alone ignores the contig cutoffs and needs no assembly") {
+    test("The read flag alone needs no assembly") {
         options "-stub -preview"
 
         when {

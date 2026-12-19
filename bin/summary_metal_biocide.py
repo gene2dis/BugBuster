@@ -155,7 +155,7 @@ def metal_biocide_read_tables(parts, order):
     measured = [s for s in order if s in cells.index and cells.at[s, "status"] != NOT_NORMALISED]
     for unit in ("copies_per_cell", "copies_per_16S"):
         for cls in READ_CLASSES:
-            of_class = genes[genes["class"].str.split("+").map(lambda parts_: cls in parts_)]
+            of_class = genes[genes["class"].str.split("+").map(lambda parts_: cls in parts_).astype(bool)]
             col = of_class.groupby("sample")[unit].sum(min_count=1).reindex(order)
             col.loc[measured] = col.loc[measured].fillna(0.0)
             col.loc[[s for s in order if s not in measured]] = np.nan

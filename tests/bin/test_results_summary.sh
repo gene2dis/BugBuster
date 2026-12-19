@@ -1249,6 +1249,18 @@ md = open("mbr_v_out/README.md").read()
 contig = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes on the contigs"))
 assert "| not run |" in contig, contig
 PYEOF
+# no sample with a gene row (header-only genes table): 0 for the no-hit sample, a header-only long table
+cp -r run1 run1_mbr_none
+add_metal_biocide_reads run1_mbr_none/results no_hit sampleB
+check "metal / biocide reads: no gene row in the run: summary" \
+    documented mbr_none_out --results run1_mbr_none/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide reads: 0 for the no-hit sample, blank for the other, header-only table" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("mbr_none_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert float(q.loc["sampleB", "metal_copies_per_cell"]) == 0 and float(q.loc["sampleB", "biocide_copies_per_16S"]) == 0
+assert q.loc["sampleA", "metal_copies_per_cell"] == "", q.loc["sampleA"]
+assert len(pd.read_csv("mbr_none_out/tables/metal_biocide_read_long.tsv", sep="\t")) == 0
+PYEOF
 # not normalised (no 16S or no cells): blank totals, not 0
 cp -r run1 run1_mbr_nn
 add_metal_biocide_reads run1_mbr_nn/results not_normalised

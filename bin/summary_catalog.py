@@ -180,7 +180,9 @@ STAGES = [
         "key": "metal_biocide_contigs", "title": "Metal and biocide resistance genes on the contigs",
         "params": "--metal_biocide_contigs (needs an assembly; turns AMRFinderPlus on), --panres_db, "
                   "--metal_biocide_min_identity, --metal_biocide_min_coverage",
-        # PANRES_METAL_BIOCIDE also runs for --metal_biocide_reads alone, so it is in neither list
+        # PANRES_METAL_BIOCIDE also runs for --metal_biocide_reads alone, so it is in neither list. A run with
+        # the contig flag in which no assembly has a contig therefore reads 'not run' here (its empty
+        # assemblies have their own Attention item)
         "processes": ["DIAMOND_PANRES", "METAL_BIOCIDE_GENES", "METAL_BIOCIDE_CONTIG_REPORT"],
         "summary": "metal_biocide_contig (each gene with its class, compound, the source that found it and the "
                    "contig's bin, plasmid / virus call, integron and nearest IS element when those tools ran), "
