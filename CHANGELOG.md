@@ -112,6 +112,32 @@ bold label names the full entry below (search for it).
   select contigs for ISEScan, and the report says so. It reads the CARD database of `--rgi_prediction`
   (`--rgi_card_version`, `--custom_rgi_card_db`); about 0.016 CPU-hours per Mbp, under 2 GB. Runs without the
   option keep every output as before.
+- **Metal and biocide resistance genes per MAG** (`--metal_biocide_mags`, off by default; needs `--include_binning`
+  and `--metal_biocide_contigs`, checked at launch; roadmap Phase 36d). No search of its own: the new process
+  `METAL_BIOCIDE_MAG_REPORT` takes the rows of `Contig_metal_biocide_genes.tsv` whose contig is in a refined bin
+  and writes `05_arg_prediction/bin_level/metal_biocide/Mag_metal_biocide_genes.tsv` (one row per bin and gene) and
+  `Mag_metal_biocide_counts.tsv` (genes per bin and class). The flag also labels the contigs with their bin, which
+  until now needed `--contig_tax_and_arg` or `--arg_bin_clustering`, so the contig table has its `bin` column in a
+  run with binning and the contig flag alone. The summary gains `metal_biocide_mags` (each gene with the MAG's
+  quality tier, GTDB-Tk classification and, with `--dereplicate_mags`, its cluster) and the `mags` columns
+  `n_metal_genes` and `n_biocide_genes`. Genes on unbinned contigs stay in the contig table only. Runs without the
+  option keep every output as before.
+- **Report section "Metal and biocide resistance"** (roadmap Phase 36d), in the HTML report and the PDF when any
+  of `--metal_biocide_reads`, `--metal_biocide_contigs` or `--metal_biocide_mags` ran, each part only for a level
+  that ran. Reads: the new figure `metal_biocide_read_heatmap` (copies per cell by compound and sample), the class
+  totals per sample and the most abundant genes. Contigs: the new figure `metal_biocide_contig_heatmap` (genes by
+  compound and assembly), the genes with the source that found them, their plasmid / virus call, integron and
+  nearest IS element, the co-occurrence with ARGs and the identity bands; the text says when geNomad,
+  IntegronFinder or ISEScan did not run, which is not the same as finding none. MAGs: the genes per MAG. In the
+  figures a gene with several compounds counts in full under each (rows do not add up to the class totals), a
+  metal is an element name and any other compound a biocide compound, the antimicrobial drug classes that
+  multidrug pumps typed as biocide also carry are left out (the tables keep them), and the acid-resistance genes
+  PanRes classes as biocide are shown under `Acid` with a sentence that says what they are. Each sample page gains
+  the sample's class totals, status and genes. README.md and LLM_GUIDE.md describe the section and give recipes.
+  No Attention item is raised.
+- `samples_qc` gains `metal_biocide_read_status` with `--metal_biocide_reads` (`ok`, `no_hit`, `not_normalised`;
+  blank where the stage did not run): the class totals are blank both for a sample the stage did not run on and
+  for one ARGs-OAP could not normalise.
 - **Metal and biocide resistance genes in the reads** (`--metal_biocide_reads`, off by default; needs no assembly
   and no other option; roadmap Phase 36c). ARGs-OAP 4.0.0 at its defaults with the 748 metal / biocide proteins of
   PanRes 3.0.0 as a custom database (`--panres_db`, `--custom_panres_db`), in copies per cell and per 16S copy per

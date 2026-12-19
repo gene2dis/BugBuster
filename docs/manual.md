@@ -313,6 +313,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--amrfinderplus_prediction` | `false` | `true`, `false` | AMRFinderPlus (combined mode, `--plus`) on the contigs and their genes, next to DeepARG (needs an assembly); see 5.8 |
 | `--rgi_contig_prediction` | `false` | `true`, `false` | RGI (`rgi main`, protein mode, CARD) on the genes of the contigs (needs an assembly); see 5.8 |
 | `--metal_biocide_contigs` | `false` | `true`, `false` | Metal and biocide resistance genes on the contigs: AMRFinderPlus's stress genes and DIAMOND against PanRes (needs an assembly; turns AMRFinderPlus on); see 5.8 |
+| `--metal_biocide_mags` | `false` | `true`, `false` | The contig-level metal and biocide resistance genes per refined bin (needs `--include_binning` and `--metal_biocide_contigs`; no search of its own); see 5.8 |
 | `--metal_biocide_reads` | `false` | `true`, `false` | Metal and biocide resistance genes in the reads: ARGs-OAP with PanRes's metal / biocide proteins as its database (needs no assembly); see 5.4 |
 | `--integronfinder_prediction` | `false` | `true`, `false` | Integrons on the contigs with IntegronFinder (needs an assembly); see 5.8 |
 | `--isescan_prediction` | `false` | `true`, `false` | IS elements on the ARG-bearing contigs with ISEScan (needs an ARG tool on the contigs); see 5.8 |
@@ -1108,6 +1109,25 @@ before. It needs no
 `--contig_tax_and_arg`. The summary gains `metal_biocide_contig`,
 `metal_biocide_cooccurrence` and `metal_biocide_contig_identity` (7.2).
 
+`--metal_biocide_mags` (needs `--include_binning` and `--metal_biocide_contigs`) reports
+these genes per refined bin. It runs no search: `METAL_BIOCIDE_MAG_REPORT` takes the rows
+of `Contig_metal_biocide_genes.tsv` whose contig is in a refined bin (Binette's bins with
+two or more binners, the binner's own with one) and writes
+`05_arg_prediction/bin_level/metal_biocide/Mag_metal_biocide_genes.tsv` (one row per bin
+and gene, with the contig table's columns) and `Mag_metal_biocide_counts.tsv` (genes per
+bin and class; a metal+biocide gene counts in both). The flag also labels the contigs
+with their bin, which otherwise needs `--contig_tax_and_arg` or `--arg_bin_clustering`,
+so the contig table then has its `bin` column. The summary gains `metal_biocide_mags`
+(each gene with the MAG's quality tier, GTDB-Tk classification and, with
+`--dereplicate_mags`, its cluster) and the `mags` columns `n_metal_genes` and
+`n_biocide_genes`. A MAG holds only the contigs a binner placed in it: plasmids,
+integrons and other mobile elements are often left unbinned, so a gene on an unbinned
+contig is in the contig table only.
+
+With any of the three flags the report has the section "Metal and biocide resistance"
+(7.2): what ran, the read-level abundance by compound, the contig genes with their
+mobile context and co-occurrence with ARGs, and the genes per MAG.
+
 How to read it: the search is by similarity to known genes at high identity, so a
 community far from the reference organisms has few or no hits, which is no evidence of
 absence; the identity-band table counts the more distant hits (50-70, 70-90 and >= 90 %
@@ -1561,6 +1581,9 @@ results/
 │   │   └── figures/                            # ARG blob plot per assembly
 │   │       └── {sample}_ARG_blob_plot.*        # (.pdf/.svg/.png, values in .csv; coassembly_* under co-assembly)
 │   └── bin_level/                              # Bin-level ARG (if arg_bin_clustering=true)
+│       ├── metal_biocide/                      # Metal / biocide genes per refined bin (if metal_biocide_mags=true)
+│       │   ├── Mag_metal_biocide_genes.tsv     # One row per bin and gene (the contig table's rows with a bin)
+│       │   └── Mag_metal_biocide_counts.tsv    # Genes per bin: all, metal, biocide
 │       ├── proteins/                           # Per-bin Pyrodigal proteins (shared gene calling, split by bin)
 │       │   └── {sample}/                       # (coassembly/ under co-assembly)
 │       ├── deeparg/                            # Per-bin DeepARG hits (DEEPARG_CONTIGS split by bin)
@@ -1694,6 +1717,8 @@ How the summary reports the results:
 - **Contig ARGs (linkage).** With `--contig_tax_and_arg`, `arg_contig_long` lists every DeepARG hit with its contig's Metabuli taxon (lowest rank reached), bin, MIMAG tier and geNomad class, and `arg_contig_hosts` the ARG genes per host genus. The ARG and the taxon are on one assembled contig, unlike the read-level candidate hosts; the counts are genes on contigs, not read abundance. With `--contig_level_functional`, `arg_contig_abundance` adds each gene's reads per sample (count, TPM, CPGE). `arg_deeparg_card` gives every DeepARG hit (contig and bin) the CARD ARO argNorm maps its best hit to (`ARGNORM_DEEPARG`), with the CARD gene, tier, drug classes and the contig's bin; Loose mappings get no tier. With `--amrfinderplus_prediction`, `arg_contig_amrfinderplus` lists every AMRFinderPlus ARG gene the same way (with whether DeepARG calls it too), and `arg_contig_method_overlap` counts the genes each tool calls, by each tool's class. With `--integronfinder_prediction`, `contig_integrons` counts the complete integrons, In0 and CALIN per assembly, and `arg_contig_mobile` gains `arg_genes_in_integron`. With `--isescan_prediction`, `arg_contig_is_elements` lists the IS elements on the ARG-bearing contigs per family, and `arg_contig_mobile` gains `arg_genes_near_is` (within 5 kb). With `--rgi_contig_prediction` too, `arg_contig_rgi` lists every gene RGI calls on the contigs (Perfect or Strict) with its CARD ARO, identity, the gene and tier of the read-level calls and whether DeepARG and AMRFinderPlus call the same gene; `arg_contig_method_overlap` then names the tools that call each gene, joined by `+` (`deeparg+amrfinderplus+rgi`, `deeparg+rgi`, `rgi`, ...), with `rgi_drug_class`, and exists for DeepARG and RGI without AMRFinderPlus as well. Most genes only RGI calls are low-identity Strict hits.
 - **Metal and biocide resistance genes.** With `--metal_biocide_contigs`, `metal_biocide_contig` lists the genes of each assembly that AMRFinderPlus reports as METAL or BIOCIDE stress genes or whose best PanRes hit passes the cutoffs (`class`, `compound`, `found_by`, each source's columns), with the bin, geNomad call, integron and nearest IS element of the tools that ran. `metal_biocide_cooccurrence` holds the genes whose contig also carries a gene an ARG tool calls: `cooccurs_with_arg` = 1 for a gene that shares a contig with a different ARG gene, while a gene an ARG tool itself calls (`is_arg` = 1, mostly multidrug efflux pumps) is marked and does not count. `metal_biocide_contig_identity` counts, per class, the genes whose best PanRes hit has 50-70, 70-90 and >= 90 % identity at the coverage cutoff; only the top band is reported as genes. None of these genes enters an ARG table, tier or count, and the report has no section for them yet.
 - **Metal and biocide resistance genes in the reads.** With `--metal_biocide_reads`, `metal_biocide_read_long` has one row per sample and PanRes protein with reads (`gene`, `class`, `also_drug`, `compound`, `hits`, `copies_per_cell`, `copies_per_16S`), and `samples_qc` gains `metal_copies_per_cell`, `biocide_copies_per_cell`, `metal_copies_per_16S` and `biocide_copies_per_16S`: 0 for a sample with no hit, blank for a sample the stage did not run on or that could not be normalised. A gene of class metal+biocide counts in both totals. The table carries no metadata column (join `samples_qc` by `sample`). These values are in no ARG table, method comparison, depth table or Attention item, and the report has no section for them yet.
+- **Metal and biocide resistance genes per MAG.** With `--metal_biocide_mags`, `metal_biocide_mags` has one row per refined MAG and gene (`mag_tier`, `mag_phylum` to `mag_species`, `cluster` when the MAGs were dereplicated, then the gene's columns), and `mags` gains `n_metal_genes` and `n_biocide_genes` (0 for a MAG without a gene, blank for a results directory where the stage did not run). No search of its own: the contig-level genes whose contig is in a refined bin.
+- **The report section "Metal and biocide resistance".** Present when any of the three levels ran, each part only for a level that ran. Reads: the figure `metal_biocide_read_heatmap` (copies per cell by compound and sample), the class totals per sample with `metal_biocide_read_status` (`ok`, `no_hit`, `not_normalised`; blank where the stage did not run) and the most abundant genes. Contigs: the figure `metal_biocide_contig_heatmap` (genes by compound and assembly), the genes with the source that found them, the plasmid / virus call, integron and nearest IS element (the text says when geNomad, IntegronFinder or ISEScan did not run, which is not the same as none found), the co-occurrence with ARGs and the identity bands. MAGs: the genes per MAG. In both figures a gene with several compounds counts in full under each, so rows do not add up to the class totals; a metal is an element name, any other compound a biocide compound; the antimicrobial drug classes that multidrug pumps typed as biocide also carry are left out of the figures (the tables keep them); the acid-resistance genes PanRes classes as biocide are shown under `Acid`, and the text says what they are. Each sample page has the sample's totals, status and genes. No Attention item is raised.
 - **Bin-level ARG clusters.** With `--arg_bin_clustering`, `arg_mag_long` lists the ARG genes of the MAGs and their MMseqs2 cluster at 90, 95, 99 and 100 % identity, and `arg_cluster_sharing` the 90 % clusters found in more than one MAG. A shared cluster is the same sequence in different genomes: consistent with transfer, not evidence of it alone.
 - **Contig functional profile.** With `--contig_level_functional`, `function_contig_long` and `function_contig_<ontology>` (ko, cog, ec, pfam, cazy from eggNOG, cazy_dbcan from dbCAN) hold AGGREGATE_FUNCTIONS' tables, in CPGE when MicrobeCensus ran, else in TPM. TPM_i = RPK_i / (sum of RPK_j) x 1e6 is a share of the reads on predicted genes (compositional); CPGE_i = RPK_i / genome equivalents is reads per kb per genome equivalent (not compositional; a single-copy gene is about 1000 / read length). A gene with two terms of one ontology counts for each. COG categories and eggNOG CAZy families are named; KO, EC and Pfam keep their identifiers only. These tables are never merged with the read-level `function_read_*`.
 - **ARGs per genome equivalent.** When MicrobeCensus ran, `arg_gene_rpkg`, `arg_family_rpkg` and `arg_drug_class_rpkg` repeat the RPKM matrices per genome equivalent (RPKM x clean read pairs / 1e6 / genome equivalents).
@@ -2119,6 +2144,7 @@ The following outputs are only generated when specific parameters are enabled:
 | `05_arg_prediction/read_level/kmarvel/` | `kmarvel_prediction=true` | K-MARVEL per-sample ARG tables and the `kmarvel_summary/` matrices |
 | `05_arg_prediction/contig_level/` | `contig_tax_and_arg=true` (`deeparg/` also with `arg_bin_clustering=true`) | Contig-level ARG predictions |
 | `05_arg_prediction/bin_level/` | `arg_bin_clustering=true` | Bin-level ARG clustering |
+| `05_arg_prediction/bin_level/metal_biocide/` | `metal_biocide_mags=true` | The contig-level metal and biocide resistance genes per refined bin |
 | `06_contig_taxonomy/metabuli/`, `figures/` | `contig_tax_and_arg=true` | Contig taxonomy with Metabuli and BlobTools plots |
 | `06_contig_taxonomy/genomad/` | `genomad_prediction=true` | geNomad plasmid / virus / provirus calls |
 | `06_contig_taxonomy/checkv/` | `checkv_prediction=true` | CheckV quality of geNomad's viruses and proviruses |
