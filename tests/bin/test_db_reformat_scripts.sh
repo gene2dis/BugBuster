@@ -132,6 +132,18 @@ build_fixtures() {
         && echo 1.8 > genomad_db/version.txt \
         && tar -czf "${f}/genomad_db_v1.8.tar.gz" genomad_db )
 
+    # PanRes: each file of the Zenodo record is served at <files-url>/<name>/content
+    # (ok: the five files of a release 3.0.0; old: version.txt of another release)
+    local pf
+    for pf in panres_proteins.faa panres_genes.fa PanGenes.tsv PanProteins.tsv; do
+        mkdir -p "${f}/panres/ok/${pf}" "${f}/panres/old/${pf}"
+        echo "fixture ${pf}" > "${f}/panres/ok/${pf}/content"
+        cp "${f}/panres/ok/${pf}/content" "${f}/panres/old/${pf}/content"
+    done
+    mkdir -p "${f}/panres/ok/version.txt" "${f}/panres/old/version.txt"
+    printf '# PanRes – version 3.0.0\n\nRelease date: 04-12-2026\n' > "${f}/panres/ok/version.txt/content"
+    printf '# PanRes – version 2.1.0\n' > "${f}/panres/old/version.txt/content"
+
     # Mock eggNOG emapper-3.0 data repository: the seven uncompressed data
     # files the reformat script fetches from the base URL
     mkdir -p "${f}/eggnogdb"
@@ -557,6 +569,39 @@ expect_err "genomad: wrong md5 fails" "md5sum: WARNING: 1 computed checksum did 
 expect_err "genomad: another release than the registry's fails" "ERROR: geNomad database version 1.8, expected 1.9" genomad_db_reformat.sh \
     "${BASE_URL}/genomad_db_v1.8.tar.gz" "${GENOMAD_OLD_MD5}" 1.9
 expect_err "genomad: 404 URL fails" "ERROR 404: File not found." genomad_db_reformat.sh "${BASE_URL}/no_such_file.tar.gz" "${GENOMAD_MD5}" 1.9
+
+#
+# panres_db_reformat.sh
+#
+echo "--- panres_db_reformat.sh ---"
+panres_files() {  # panres_files <ok|old> [file whose md5 is wrong]: the registry's "<name>:<md5> ..." list
+    local set="$1" bad="${2:-}" pf out=""
+    for pf in panres_proteins.faa panres_genes.fa PanGenes.tsv PanProteins.tsv version.txt; do
+        if [ "${pf}" = "${bad}" ]; then
+            out+="${pf}:00000000000000000000000000000000 "
+        else
+            out+="${pf}:$(md5sum "${FIXTURES}/panres/${set}/${pf}/content" | cut -d' ' -f1) "
+        fi
+    done
+    echo "${out% }"
+}
+expect_pass "panres: the five files downloaded and verified" panres_db_reformat.sh "${BASE_URL}/panres/ok" "$(panres_files ok)" 3.0.0
+for pf in panres_proteins.faa panres_genes.fa PanGenes.tsv PanProteins.tsv version.txt; do
+    check_file "panres: ${pf} in panres_db" "panres_db/${pf}"
+done
+if [ "$(ls "${LAST_WORKDIR}")" = "panres_db" ]; then
+    echo "✓ panres: no leftover files"
+    PASS=$((PASS + 1))
+else
+    echo "✗ panres: leftover files: $(ls "${LAST_WORKDIR}" | tr '\n' ' ')"
+    FAIL=$((FAIL + 1))
+fi
+expect_pass "panres: a trailing slash on the URL and a v-prefixed version are accepted" panres_db_reformat.sh "${BASE_URL}/panres/ok/" "$(panres_files ok)" v3.0.0
+expect_err "panres: wrong md5 fails and names the file" "ERROR: md5 mismatch for PanGenes.tsv" panres_db_reformat.sh "${BASE_URL}/panres/ok" "$(panres_files ok PanGenes.tsv)" 3.0.0
+expect_err "panres: another release than the registry's fails" "expected version 3.0.0" panres_db_reformat.sh "${BASE_URL}/panres/old" "$(panres_files old)" 3.0.0
+expect_err "panres: 404 URL fails" "ERROR 404: File not found." panres_db_reformat.sh "${BASE_URL}/panres/no_such" "$(panres_files ok)" 3.0.0
+expect_err "panres: a file list without the tables fails" "ERROR: PanRes file panres_proteins.faa missing or empty" panres_db_reformat.sh "${BASE_URL}/panres/ok" \
+    "version.txt:$(md5sum "${FIXTURES}/panres/ok/version.txt/content" | cut -d' ' -f1)" 3.0.0
 
 #
 # eggnog_db_reformat.sh

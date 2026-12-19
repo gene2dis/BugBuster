@@ -1,0 +1,32 @@
+name: panres_metal_biocide
+description: Writes the metal / biocide resistance proteins of a PanRes directory and their labels (bin/panres_metal_biocide.py) - the retained genes whose ResistanceType names a metal or a biocide, 748 proteins in PanRes 3.0.0 - as the database of --metal_biocide_contigs (roadmap Phase 36b, MR1)
+keywords:
+  - metal resistance
+  - biocide resistance
+  - database
+  - panres
+tools:
+  - python:
+      description: Python standard library; the script reads the PanRes tables and FASTA without pandas
+      homepage: https://www.python.org
+      documentation: https://docs.python.org/3/
+      licence: ["PSF-2.0"]
+
+input:
+  - panres_db:
+      type: directory
+      description: PanRes files as Zenodo gives them (panres_proteins.faa, PanGenes.tsv, PanProteins.tsv; version.txt when present) - the registry download or --custom_panres_db
+      pattern: "*"
+
+output:
+  - subset:
+      type: file
+      description: The metal / biocide proteins (panres_metal_biocide.faa) and their labels (panres_metal_biocide_labels.tsv - id, gene, class, also_drug, compound, pangene, source, ecoli_homolog, length_aa)
+      pattern: "panres_metal_biocide{.faa,_labels.tsv}"
+  - versions:
+      type: file
+      description: Software versions (python)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"
