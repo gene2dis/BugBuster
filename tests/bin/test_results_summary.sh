@@ -1208,13 +1208,17 @@ assert set(r["batch"]) == {"run1"} and list(r["hits"]) == ["12", "2", "8", "4"]
 q = t("samples_qc").set_index("sample")
 plain = t("samples_qc", "docs_plain_out").set_index("sample")
 new = [c for c in q.columns if c not in plain.columns]
-assert new == ["metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S", "biocide_copies_per_16S"], new
+assert new == ["metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S", "biocide_copies_per_16S",
+               "metal_biocide_read_status"], new
+# the stage's outcome per sample: the fifth column (roadmap Phase 36d)
+assert list(q["metal_biocide_read_status"]) == ["ok", "no_hit"], q["metal_biocide_read_status"]
+added, new = new, new[:4]
 # the metal+biocide gene counts in both classes: metal 0.75 + 0.1 + 0.5, biocide 0.25 + 0.5
 a = q.loc["sampleA"]
 assert [round(float(a[c]), 6) for c in new] == [1.35, 0.75, 0.54, 0.3], a[new]
 # no read left after the search: 0, not blank
 assert [float(q.loc["sampleB", c]) for c in new] == [0.0, 0.0, 0.0, 0.0], q.loc["sampleB", new]
-assert q.drop(columns=new).equals(plain), "samples_qc: an existing column changed"
+assert q.drop(columns=added).equals(plain), "samples_qc: an existing column changed"
 differ = [x for x in sorted(os.listdir("docs_plain_out/tables")) if x != "samples_qc.tsv"
           and not filecmp.cmp(f"docs_plain_out/tables/{x}", f"mbr_out/tables/{x}", shallow=False)]
 assert differ == [], differ
@@ -1272,6 +1276,7 @@ q = pd.read_csv("mbr_nn_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_de
 assert [q.loc["sampleB", c] for c in ("metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S",
                                        "biocide_copies_per_16S")] == ["", "", "", ""], q.loc["sampleB"]
 assert float(q.loc["sampleA", "metal_copies_per_cell"]) == 1.35
+assert list(q["metal_biocide_read_status"]) == ["ok", "not_normalised"], q["metal_biocide_read_status"]
 PYEOF
 # the read flag alone, nothing else in the results directory
 mkdir -p mbr_only/results
@@ -1297,6 +1302,8 @@ def t(out, name):
 q = t("mbr_merge_out", "samples_qc").set_index("sample")
 cols = ["metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S", "biocide_copies_per_16S"]
 assert [q.loc["sampleB", c] for c in cols] == ["", "", "", ""], q.loc["sampleB", cols]
+# blank status = the stage did not run on the sample
+assert list(q["metal_biocide_read_status"]) == ["ok", ""], q["metal_biocide_read_status"]
 single = t("mbr_out", "samples_qc").set_index("sample")
 assert list(q.loc["sampleA", cols]) == list(single.loc["sampleA", cols])
 m, s = t("mbr_merge_out", "metal_biocide_read_long"), t("mbr_out", "metal_biocide_read_long")
@@ -2287,6 +2294,96 @@ check "no MAG passes galah's filter: documented" \
 check "no MAG passes galah's filter: the report has no cluster sentence" py - <<'PYEOF'
 html = open("st_asm_derep0_out/report/mags.html").read()
 assert "No refined MAG passed galah's quality filter" in html and "clusters at" not in html, html
+PYEOF
+# Metal / biocide resistance genes per MAG (--metal_biocide_mags, roadmap Phase 36d, MR4): the stage's own table
+# (Mag_metal_biocide_genes.tsv) gives metal_biocide_mags and two mags columns. The contig table's bin column alone
+# (a run with --contig_tax_and_arg and the contig flag, no MAG flag) gives neither
+add_metal_biocide_mags() {
+    # add_metal_biocide_mags <results dir>: three genes in sampleA's binette_bin10 (a metal, a metal+biocide and a
+    # biocide gene) and none in its other bins
+    local d="$1/05_arg_prediction/bin_level/metal_biocide"
+    mkdir -p "${d}"
+    {
+        printf 'Sample\tbin\tcontig_name\tgene_id\tstart\tstop\tgene\tclass\talso_drug\tcompound\tfound_by\tidentity\tmobile_class\tintegron_id\tintegron_type\tis_arg\n'
+        printf 'sampleA\tbinette_bin10\tk141_0\tk141_0_3\t2100\t3800\tmerA\tmetal\t0\tMercury\tboth\t99.1\tplasmid\tintegron_01\tcomplete\t0\n'
+        printf 'sampleA\tbinette_bin10\tk141_77\tk141_77_2\t300\t900\tsodB\tmetal+biocide\t0\tSelenium;Peroxide\tpanres\t90.2\tchromosome\t\t\t0\n'
+        printf 'sampleA\tbinette_bin10\tk141_0\tk141_0_1\t1\t950\tacrA\tbiocide\t1\tDisinfecting_Agents_And_Antiseptics;Tetracycline\tpanres\t93.0\tplasmid\t\t\t1\n'
+    } > "${d}/Mag_metal_biocide_genes.tsv"
+    printf 'Sample\tbin\tgenes\tmetal_genes\tbiocide_genes\nsampleA\tbinette_bin10\t3\t2\t2\n' > "${d}/Mag_metal_biocide_counts.tsv"
+}
+cp -r st_asm st_asm_mbc
+add_metal_biocide st_asm_mbc/results sampleA
+check "metal / biocide MAGs: the contig table with a bin column, no MAG stage: summary" \
+    documented st_asm_mbc_out --results st_asm_mbc/results --batch-labels st_asm --min-clean-pairs 10000
+check "metal / biocide MAGs: no MAG table and mags unchanged from the contig table's bin column alone" py - <<'PYEOF'
+import filecmp, os
+assert not os.path.exists("st_asm_mbc_out/tables/metal_biocide_mags.tsv")
+assert "bin" in open("st_asm_mbc_out/tables/metal_biocide_contig.tsv").readline().split("\t")
+assert filecmp.cmp("st_asm_out/tables/mags.tsv", "st_asm_mbc_out/tables/mags.tsv", shallow=False)
+md = open("st_asm_mbc_out/README.md").read()
+row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes per MAG"))
+assert "| not run |" in row, row
+assert "n_metal_genes" not in open("st_asm_mbc_out/report/dictionary.html").read()
+PYEOF
+cp -r st_asm_mbc st_asm_mbm
+add_metal_biocide_mags st_asm_mbm/results
+check "metal / biocide MAGs: every column documented" \
+    documented st_asm_mbm_out --results st_asm_mbm/results --batch-labels st_asm --min-clean-pairs 10000
+check "metal / biocide MAGs: the MAG table with tier and GTDB-Tk ranks, the mags counts, other tables unchanged" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+def t(out, name):
+    return pd.read_csv(f"{out}/tables/{name}.tsv", sep="\t", dtype=str, keep_default_na=False)
+m = t("st_asm_mbm_out", "metal_biocide_mags")
+assert list(m.columns) == ["assembly", "batch", "bin", "mag_tier", "mag_phylum", "mag_family", "mag_genus",
+                           "mag_species", "contig", "gene_id", "gene", "class", "also_drug", "compound", "found_by",
+                           "identity", "mobile_class", "integron_id", "integron_type", "is_arg"], list(m.columns)
+# metal, metal+biocide, biocide within the MAG
+assert list(m["gene"]) == ["merA", "sodB", "acrA"] and set(m["bin"]) == {"binette_bin10"}, m
+mags = t("st_asm_mbm_out", "mags")
+old = t("st_asm_out", "mags")
+row = mags[(mags["assembly"] == "sampleA") & (mags["bin"] == "binette_bin10")].iloc[0]
+assert (m["mag_tier"] == row["quality_tier"]).all() and row["quality_tier"], row
+assert (m["mag_species"] == row["species"]).all() and (m["mag_phylum"] == row["phylum"]).all(), m
+assert [c for c in mags.columns if c not in old.columns] == ["n_metal_genes", "n_biocide_genes"], mags.columns
+assert mags.drop(columns=["n_metal_genes", "n_biocide_genes"]).equals(old), "mags: an existing column changed"
+# the metal+biocide gene counts in both; a MAG without a gene has 0
+assert (row["n_metal_genes"], row["n_biocide_genes"]) == ("2", "2"), row
+rest = mags[~((mags["assembly"] == "sampleA") & (mags["bin"] == "binette_bin10"))]
+assert len(rest) and set(rest["n_metal_genes"]) == {"0"} and set(rest["n_biocide_genes"]) == {"0"}, rest
+differ = [x for x in sorted(os.listdir("st_asm_mbc_out/tables")) if x != "mags.tsv"
+          and not filecmp.cmp(f"st_asm_mbc_out/tables/{x}", f"st_asm_mbm_out/tables/{x}", shallow=False)]
+assert differ == [], differ
+extra = sorted(set(os.listdir("st_asm_mbm_out/tables")) - set(os.listdir("st_asm_mbc_out/tables")))
+assert extra == ["metal_biocide_mags.tsv"], extra
+md = open("st_asm_mbm_out/README.md").read()
+row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes per MAG"))
+assert "| ran |" in row, row
+assert "Metal and biocide resistance genes per MAG: no search" in open("st_asm_mbm_out/report/methods.html").read()
+assert "n_metal_genes" in open("st_asm_mbm_out/report/dictionary.html").read()
+for page in ("st_asm_mbm_out/README.md", "st_asm_mbm_out/LLM_GUIDE.md"):
+    assert "metal_biocide_mags" in open(page).read(), page
+PYEOF
+# with dereplication the table names the MAG's cluster; merged with a batch without the stage, that batch's MAGs
+# have blank counts
+cp -r st_asm_derep st_asm_derep_mbm
+add_metal_biocide st_asm_derep_mbm/results sampleA
+add_metal_biocide_mags st_asm_derep_mbm/results
+check "metal / biocide MAGs with dereplication: documented" \
+    documented st_asm_derep_mbm_out --results st_asm_derep_mbm/results --min-clean-pairs 10000
+check "metal / biocide MAGs merged with a batch without the stage: documented" \
+    documented st_mbm_merge --results st_asm_mbm/results st_co --batch-labels asm co --min-clean-pairs 10000
+check "metal / biocide MAGs: the cluster column with dereplication; blank counts for the batch without the stage" py - <<'PYEOF'
+import pandas as pd
+def t(out, name):
+    return pd.read_csv(f"{out}/tables/{name}.tsv", sep="\t", dtype=str, keep_default_na=False)
+m = t("st_asm_derep_mbm_out", "metal_biocide_mags")
+assert list(m.columns)[7:10] == ["mag_species", "cluster", "contig"], list(m.columns)
+assert set(m["cluster"]) == {"sampleA_binette_bin10"}, m["cluster"]
+mags = t("st_mbm_merge", "mags")
+assert set(mags.loc[mags["batch"] == "co", "n_metal_genes"]) == {""}, mags
+assert "2" in set(mags.loc[mags["batch"] == "asm", "n_metal_genes"])
+assert set(t("st_mbm_merge", "metal_biocide_mags")["batch"]) == {"asm"}
 PYEOF
 # Roadmap Phase 21, RV13 (R5-01): mag_cluster_abundance's columns were not in RESERVED_COLUMNS, so a --metadata
 # column named cluster (or relative_abundance_pct, trimmed_mean_x, covered_fraction) stopped the summary with a

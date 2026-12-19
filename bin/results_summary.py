@@ -109,9 +109,10 @@ from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_contig_
                              load_argnorm_amrfinderplus, rgi_contig_hits, sarg_calls, unmapped_warning)
 from summary_nonpareil import load_nonpareil, low_coverage, merge_nonpareil, sample_columns  # noqa: E402
 import summary_depth  # noqa: E402
-from summary_metal_biocide import (load_metal_biocide, load_metal_biocide_reads, metal_biocide_contig_table,
+from summary_metal_biocide import (add_mag_gene_counts, load_metal_biocide, load_metal_biocide_mags,
+                                   load_metal_biocide_reads, metal_biocide_contig_table,
                                    metal_biocide_cooccurrence_table, metal_biocide_identity_table,
-                                   metal_biocide_read_tables)
+                                   metal_biocide_mags_table, metal_biocide_read_tables)
 from summary_contigs import (arg_contig_hosts_table, arg_contig_is_elements_table,  # noqa: E402
                              arg_contig_long_table, arg_rows, contig_integrons_table, contig_mobile_table,
                              has_amrfinderplus, has_checkv, has_genomad, has_integron, has_isescan, has_rgi_contig,
@@ -121,7 +122,7 @@ from summary_figures import (FigureWriter, fig_args, fig_arg_contig_hosts, fig_c
                              fig_nonpareil, fig_qc,
                              fig_sarg, fig_taxonomy, fig_watchlist, short_count)
 from summary_html import write_excel, write_tables  # noqa: E402
-from summary_docs import (set_further_profilers, set_metal_biocide_reads, set_motus,  # noqa: E402
+from summary_docs import (set_further_profilers, set_metal_biocide, set_motus,  # noqa: E402
                           undocumented_columns, write_docs)
 import summary_report  # noqa: E402
 from summary_pdf import write_pdf  # noqa: E402
@@ -237,6 +238,7 @@ RESERVED_COLUMNS = {
     # class totals of --metal_biocide_reads in samples_qc (metal_biocide_read_long itself carries no metadata
     # column, so its class, compound and hits need no entry here; roadmap Phase 36c)
     "metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S", "biocide_copies_per_16S",
+    "metal_biocide_read_status",
     "mc_avg_genome_size_bp", "mc_genome_equivalents", "func_reads_assigned",
     "func_fraction_annotated", "n_samples_evaluable", "backend",
     "ontology", "accession", "term_description",
@@ -624,6 +626,14 @@ def method_notes(ctx):
                      "an ARG tool itself calls an ARG is marked and not counted as co-occurring. The bin, "
                      "plasmid / virus, integron and IS columns are present when those tools ran. These genes are "
                      "in no ARG table, tier or count.")
+    if "metal_biocide_mags" in t:
+        notes.append(f"Metal and biocide resistance genes per MAG{where('metal_biocide_mags')}: no search of its "
+                     "own. metal_biocide_mags holds the contig-level genes whose contig is in a refined bin, with "
+                     "the MAG's quality tier, GTDB-Tk classification and, when the MAGs were dereplicated, its "
+                     "cluster; mags counts them per MAG (n_metal_genes, n_biocide_genes, a metal+biocide gene in "
+                     "both). A gene on an unbinned contig is in metal_biocide_contig only, and a MAG holds only "
+                     "the contigs the binner placed in it: plasmids and other mobile elements are often left "
+                     "unbinned.")
     if "metal_biocide_read_long" in t:
         notes.append(f"Metal and biocide resistance genes in the reads{where('metal_biocide_reads')}: ARGs-OAP "
                      "with the metal / biocide proteins of PanRes as its database, at its defaults (a read counts "
@@ -631,7 +641,8 @@ def method_notes(ctx):
                      "copies per cell and per 16S copy, from the same cell and 16S estimate. "
                      "metal_biocide_read_long has one row per sample and PanRes protein with reads; the class "
                      "totals in samples_qc (metal_copies_per_cell, biocide_copies_per_cell and the per-16S pair) "
-                     "are sums of those rows, a gene of class metal+biocide counting in both. Many biocide "
+                     "are sums of those rows, a gene of class metal+biocide counting in both; "
+                     "metal_biocide_read_status says whether the sample was normalised. Many biocide "
                      "entries are multidrug efflux pumps (also_drug = 1), and with only these proteins in the "
                      "database a read of a related pump that is not in the set can be counted for one. These "
                      "genes are in no ARG table, tier or count, and are not merged with the contig-level genes.")
@@ -771,6 +782,7 @@ def main(argv=None):
         is_elements = load_is_elements(root)
         metal_biocide = load_metal_biocide(root)
         metal_biocide_reads = load_metal_biocide_reads(root)
+        metal_biocide_mags = load_metal_biocide_mags(root)
         mb_reads_ran = set(metal_biocide_reads[1]["sample"]) if metal_biocide_reads is not None else set()
         contig_args = arg_rows(contig_table)
         assembly = load_assembly(root)
@@ -810,6 +822,7 @@ def main(argv=None):
                                 ("isescan", is_elements is not None or has_isescan(contig_table)),
                                 ("metal_biocide_contigs", metal_biocide is not None),
                                 ("metal_biocide_reads", metal_biocide_reads is not None),
+                                ("metal_biocide_mags", metal_biocide_mags is not None),
                                 ("dereplication", derep is not None),
                                 # no table of its own: MetaBAT2's depth columns (the binning tables)
                                 ("multisample", "MULTISAMPLE_SPLIT_DEPTH" in processes
@@ -827,7 +840,7 @@ def main(argv=None):
                         # table's amrfinderplus columns (--contig_tax_and_arg): without them they are not read
                         "an_dran": an_dran, "an_amr": an_amr if has_amrfinderplus(contig_table) else None,
                         "integrons": integrons, "is_elements": is_elements, "metal_biocide": metal_biocide,
-                        "metal_biocide_reads": metal_biocide_reads,
+                        "metal_biocide_reads": metal_biocide_reads, "metal_biocide_mags": metal_biocide_mags,
                         "func": func, "mc": mc, "contig_args": contig_args,
                         "contig_table": contig_table, "assembly": assembly, "mags": mags, "derep": derep,
                         "clusters": clusters,
@@ -1000,7 +1013,9 @@ def main(argv=None):
             "assigned_max": round(float(assigned.max()) * 100, 1) if len(assigned) else None,
         }
     set_motus(ran="motus" in summary, primary=motus_primary)
-    set_metal_biocide_reads(any(b["metal_biocide_reads"] is not None for b in batches))
+    set_metal_biocide(reads=any(b["metal_biocide_reads"] is not None for b in batches),
+                      mags=(any(b["metal_biocide_mags"] is not None for b in batches)
+                            and any(b["mags"] is not None for b in batches)))
     for profiler, labels in dropped_tx:
         warn(f"{profiler} was run against different databases in the results directories ({', '.join(labels)}): "
              f"it is not the primary profiler, so its tables and report section are left out of this summary")
@@ -1317,7 +1332,9 @@ def main(argv=None):
 
     # ---- MAGs: CheckM2, MIMAG tier, GTDB-Tk, Bakta; depth per sample
     mag_parts = [(b["label"], b["mags"]) for b in batches]
-    mags = mags_table(mag_parts)
+    # n_metal_genes / n_biocide_genes only when --metal_biocide_mags ran (roadmap Phase 36d, MR4)
+    mb_mag_parts = [(b["label"], b["metal_biocide_mags"]) for b in batches]
+    mags = add_mag_gene_counts(mags_table(mag_parts), mb_mag_parts)
     if mags is not None:
         tables["mags"] = (mags, False)
         fig_mag_quality(figs, mags)
@@ -1348,6 +1365,13 @@ def main(argv=None):
             cab = with_meta(cab.drop(columns="batch"), samples, meta_cols, order, ["cluster"])
             lead = ["cluster", "batch", "assembly", "bin", "sample"]
             tables["mag_cluster_abundance"] = (cab[lead + [c for c in cab.columns if c not in lead]], False)
+
+    # ---- metal / biocide resistance genes per MAG (roadmap Phase 36d, MR4): the stage's own table, with the
+    # MAG's tier and GTDB-Tk ranks from mags and its cluster when dereplicated. Only when the stage ran: the contig
+    # table's bin column alone (a run with --contig_tax_and_arg) gives no MAG table
+    mb_mags = metal_biocide_mags_table(mb_mag_parts, mags, mclusters)
+    if mb_mags is not None:
+        tables["metal_biocide_mags"] = (mb_mags, False)
 
     # ---- contig ARGs with their taxon and bin (linkage), and their abundance per sample
     clong = arg_contig_long_table([(b["label"], b["contig_args"]) for b in batches], mags)
@@ -1537,6 +1561,8 @@ def main(argv=None):
             "metal_biocide_contigs": any((b["assembly"] is not None or "contig_arg" in b["found"])
                                          and "metal_biocide_contigs" not in b["found"] for b in batches),
             "metal_biocide_reads": any("metal_biocide_reads" not in b["found"] for b in batches),
+            "metal_biocide_mags": any(b["mags"] is not None and "metal_biocide_mags" not in b["found"]
+                                      for b in batches),
         },
     }
     ctx["method_notes"], arg_notes = method_notes(ctx)

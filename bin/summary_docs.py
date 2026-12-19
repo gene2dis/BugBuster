@@ -532,6 +532,26 @@ TABLE_DOCS = {
              "as in metal_biocide_contig, when the tools ran"),
         ],
     },
+    "metal_biocide_mags": {
+        "title": "Metal and biocide resistance genes per MAG",
+        "description": "One row per refined MAG and metal / biocide resistance gene (--metal_biocide_mags): the "
+                       "genes of metal_biocide_contig whose contig is in a bin. No search of its own. A gene on "
+                       "an unbinned contig is not here, and binners often leave plasmids and other mobile "
+                       "elements out of a bin, so a MAG's list is a lower bound. Join mags on batch, assembly and "
+                       "bin for the MAG's other columns. These genes are in no ARG table, tier or count.",
+        "columns": ASSEMBLY_KEY + [
+            ("bin", "the refined bin (MAG), as in mags"),
+            ("mag_tier", "the MAG's MIMAG quality tier (mags quality_tier)"),
+            ("mag_phylum, mag_family, mag_genus, mag_species", "the MAG's GTDB-Tk classification at those ranks "
+                                                               "(mags); blank when GTDB-Tk gave none"),
+            ("cluster", "the MAG's dereplication cluster (mag_clusters), present only when some results directory "
+                        "ran --dereplicate_mags; blank for a MAG that was not clustered"),
+            ("contig, gene_id, gene, class, also_drug, compound, found_by, identity", "as in metal_biocide_contig"),
+            ("mobile_class, integron_id, integron_type, is_nearest_family, is_distance_bp",
+             "as in metal_biocide_contig, when the tools ran"),
+            ("is_arg", "1 when an ARG tool calls this same gene an ARG"),
+        ],
+    },
     "metal_biocide_contig_identity": {
         "title": "Genes by identity to the nearest PanRes metal / biocide protein",
         "description": "Per assembly and class, the genes whose best PanRes hit covers at least min_coverage % of "
@@ -1005,9 +1025,10 @@ MOTUS_COLUMNS = {
 }
 
 
-# samples_qc's class totals of --metal_biocide_reads (roadmap Phase 36c): documented only when the stage ran, so
-# the data dictionary of a run without the flag is as before
-METAL_BIOCIDE = {"reads": False}
+# samples_qc's class totals and status of --metal_biocide_reads (roadmap Phase 36c, 36d) and the mags counts of
+# --metal_biocide_mags (36d): documented only when the stage ran, so the data dictionary of a run without the
+# flags is as before
+METAL_BIOCIDE = {"reads": False, "mags": False}
 METAL_BIOCIDE_READ_COLUMNS = [
     ("metal_copies_per_cell, biocide_copies_per_cell", "--metal_biocide_reads: summed copies per cell of the "
                                                        "metal and of the biocide resistance genes found in "
@@ -1016,11 +1037,20 @@ METAL_BIOCIDE_READ_COLUMNS = [
                                                        "found, blank when the stage did not run on the "
                                                        "sample or ARGs-OAP had no 16S or cell estimate"),
     ("metal_copies_per_16S, biocide_copies_per_16S", "the same totals per 16S rRNA gene copy"),
+    ("metal_biocide_read_status", "--metal_biocide_reads, the stage's outcome for the sample: ok, no_hit (no read "
+                                  "matched: the totals are 0) or not_normalised (ARGs-OAP had no 16S or no cell "
+                                  "estimate: the totals are blank); blank when the stage did not run on the sample"),
+]
+METAL_BIOCIDE_MAG_COLUMNS = [
+    ("n_metal_genes, n_biocide_genes", "--metal_biocide_mags: the MAG's metal and biocide resistance genes "
+                                       "(metal_biocide_mags; a gene of class metal+biocide counts in both); 0 for "
+                                       "a MAG without one, blank for the MAGs of a results directory the stage "
+                                       "did not run in"),
 ]
 
 
-def set_metal_biocide_reads(ran):
-    METAL_BIOCIDE["reads"] = bool(ran)
+def set_metal_biocide(reads, mags):
+    METAL_BIOCIDE.update(reads=bool(reads), mags=bool(mags))
 
 
 def set_further_profilers(profilers):
@@ -1091,6 +1121,8 @@ def table_doc(name, group_by=None):
             at = next(i for i, (spec, _) in enumerate(cols) if spec.startswith("mc_avg_genome_size_bp"))
             cols = cols[:at] + METAL_BIOCIDE_READ_COLUMNS + cols[at:]
         doc = dict(doc, columns=cols)
+    elif name == "mags" and METAL_BIOCIDE["mags"]:
+        doc = dict(TABLE_DOCS[name], columns=list(TABLE_DOCS[name]["columns"]) + METAL_BIOCIDE_MAG_COLUMNS)
     elif name == "taxonomy_long" and MOTUS["primary"]:
         doc = _with_motus_count(TABLE_DOCS[name])
     elif name in TABLE_DOCS:
@@ -1370,6 +1402,12 @@ STAGE_PITFALLS = {
                              "the better supported ones. With --metal_biocide_contigs ISEScan also reads the "
                              "contigs of these genes; arg_contig_is_elements still counts the ARG-bearing "
                              "contigs only.",
+    "metal_biocide_mags": "Metal and biocide genes per MAG (metal_biocide_mags, mags n_metal_genes and "
+                          "n_biocide_genes) are the contig-level genes whose contig a binner placed in a bin: no "
+                          "search of its own. Plasmids, integrons and other mobile elements are often left "
+                          "unbinned, so a MAG without a gene may still carry one on an unbinned contig "
+                          "(metal_biocide_contig, bin blank). A co-assembly's MAGs repeat genomes of its samples' "
+                          "own assemblies: do not add counts across assemblies.",
     "metal_biocide_reads": "Read-level metal and biocide genes (metal_biocide_read_long, the samples_qc totals) "
                            "are reads at >= 80 % identity to a PanRes metal / biocide protein: genes of organisms "
                            "far from the reference ones are missed, so a low value is no evidence of absence. "

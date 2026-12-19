@@ -1,11 +1,12 @@
-"""Metal and biocide resistance genes on the contigs (--metal_biocide_contigs; roadmap Phase 36b, MR3) and in the
-reads (--metal_biocide_reads; Phase 36c, MR2).
+"""Metal and biocide resistance genes on the contigs (--metal_biocide_contigs; roadmap Phase 36b, MR3), in the
+reads (--metal_biocide_reads; Phase 36c, MR2) and per refined bin (--metal_biocide_mags; Phase 36d, MR4).
 
 The summary reads only the stages' own tables. Contigs: Contig_metal_biocide_genes.tsv and
 Contig_metal_biocide_identity_bands.tsv (METAL_BIOCIDE_CONTIG_REPORT), never the STRESS rows of AMRFinderPlus's
 raw table, which exist in every --amrfinderplus_prediction run. Reads: metal_biocide_read_genes.tsv and
 metal_biocide_read_cells.tsv (METAL_BIOCIDE_READ_REPORT), never the SARG tables. So a results directory without
-the flags has no metal / biocide table. These genes never enter an ARG table, tier, method comparison or count,
+the flags has no metal / biocide table. MAGs: Mag_metal_biocide_genes.tsv (METAL_BIOCIDE_MAG_REPORT), never the
+contig table's bin column, which a run without the MAG flag can also have. These genes never enter an ARG table, tier, method comparison or count,
 and the read and contig tables are never merged with each other.
 """
 import numpy as np
@@ -21,6 +22,7 @@ READ_GENE_COLUMNS = ["sample", "panres_id", "gene", "class", "also_drug", "compo
 READ_CELL_COLUMNS = ["sample", "nRead", "n16S", "nCell", "hits", "status"]
 READ_CLASSES = ("metal", "biocide")
 NOT_NORMALISED = "not_normalised"
+READ_STATUS_COLUMN = "metal_biocide_read_status"
 
 SUMMARY_DIR = ("05_arg_prediction", "contig_level", "summary")
 GENES_FILE = "Contig_metal_biocide_genes.tsv"
@@ -36,6 +38,13 @@ OPTIONAL = ["bin", "mobile_class", "plasmid_score", "virus_score", "provirus", "
 ARG = ["is_arg", "arg_called_by", "contig_other_arg_genes", "contig_other_args", "arg_tools"]
 BAND_COLUMNS = ["class", "identity_band", "genes", "min_coverage"]
 BAND_ORDER = {"50-70": 0, "70-90": 1, ">=90": 2}
+MAG_DIR = ("05_arg_prediction", "bin_level", "metal_biocide")
+MAG_GENES_FILE = "Mag_metal_biocide_genes.tsv"
+MAG_GENE_COLUMNS = ["contig", "gene_id", "gene", "class", "also_drug", "compound", "found_by", "identity"]
+MAG_CONTEXT = ["mobile_class", "integron_id", "integron_type", "is_nearest_family", "is_distance_bp"]
+# the MAG's GTDB-Tk ranks shown in metal_biocide_mags, prefixed (mags' own 'class' would clash with the gene's)
+MAG_RANKS = ["phylum", "family", "genus", "species"]
+MAG_COUNT_COLUMNS = ["n_metal_genes", "n_biocide_genes"]
 COOCCURRENCE_CONTEXT = ["bin", "mobile_class", "integron_id", "integron_type", "is_nearest_family", "is_distance_bp"]
 
 
@@ -138,7 +147,8 @@ def metal_biocide_read_tables(parts, order):
     columns are the class totals, summed from those rows: <class>_copies_per_cell and <class>_copies_per_16S for
     metal and biocide, a gene of class metal+biocide counting in both. 0 for a sample the stage ran on and found
     nothing in; blank for a sample it did not run on, and for one ARGs-OAP could not normalise (no 16S or no
-    cells)."""
+    cells). The last column, metal_biocide_read_status, is the stage's outcome for the sample, blank where it
+    did not run."""
     ran = [(label, d) for label, d in parts if d is not None]
     if not ran:
         return None
@@ -155,10 +165,83 @@ def metal_biocide_read_tables(parts, order):
     measured = [s for s in order if s in cells.index and cells.at[s, "status"] != NOT_NORMALISED]
     for unit in ("copies_per_cell", "copies_per_16S"):
         for cls in READ_CLASSES:
-            of_class = genes[genes["class"].str.split("+").map(lambda parts_: cls in parts_).astype(bool)]
+            of_class = genes[_in_class(genes["class"], cls)]
             col = of_class.groupby("sample")[unit].sum(min_count=1).reindex(order)
             col.loc[measured] = col.loc[measured].fillna(0.0)
             col.loc[[s for s in order if s not in measured]] = np.nan
             totals[f"{cls}_{unit}"] = col
     totals = totals[[f"{cls}_{unit}" for unit in ("copies_per_cell", "copies_per_16S") for cls in READ_CLASSES]]
+    # the stage's outcome per sample (ok, no_hit, not_normalised): blank only where it did not run, which the
+    # totals cannot say (they are blank for not_normalised too)
+    totals[READ_STATUS_COLUMN] = [cells.at[s, "status"] if s in cells.index else "" for s in order]
     return long, totals, set(cells.index)
+
+
+def _in_class(classes, cls):
+    return classes.str.split("+").map(lambda parts_: cls in parts_).astype(bool)
+
+
+def load_metal_biocide_mags(root):
+    """The genes of the refined bins of one results directory (one row per bin and gene), or None when
+    --metal_biocide_mags did not run."""
+    path = root.joinpath(*MAG_DIR) / MAG_GENES_FILE
+    if not path.exists():
+        return None
+    try:
+        df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+    except pd.errors.EmptyDataError:
+        # a stub
+        df = pd.DataFrame(columns=["Sample", "bin", "contig_name"] + MAG_GENE_COLUMNS[1:])
+    missing = [c for c in ["Sample", "bin", "contig_name"] + MAG_GENE_COLUMNS[1:] if c not in df.columns]
+    if missing:
+        die(f"{path}: not the table of METAL_BIOCIDE_MAG_REPORT (lacks {', '.join(missing)})")
+    return df.rename(columns={"Sample": "assembly", "contig_name": "contig"})
+
+
+def metal_biocide_mags_table(parts, mags, clusters):
+    """metal_biocide_mags: one row per refined MAG and metal / biocide gene. parts: [(batch label,
+    load_metal_biocide_mags result or None)]; mags, clusters: the summary's mags and mag_clusters tables or None.
+    None when no batch ran the stage. Each row carries the MAG's quality tier and GTDB-Tk ranks from mags, and its
+    cluster only when some batch was dereplicated."""
+    frames = [d.assign(batch=label) for label, d in parts if d is not None]
+    if not frames:
+        return None
+    context = [c for c in MAG_CONTEXT if any(c in f.columns for f in frames)]
+    df = pd.concat(frames, ignore_index=True)
+    key = list(zip(df["batch"], df["assembly"], df["bin"]))
+    of_mag = ({(r["batch"], r["assembly"], r["bin"]): r for r in mags.to_dict("records")}
+              if mags is not None and len(mags) else {})
+
+    def cell(k, column):
+        value = of_mag.get(k, {}).get(column, "")
+        return "" if pd.isna(value) else value
+    out = pd.DataFrame({"assembly": df["assembly"], "batch": df["batch"], "bin": df["bin"],
+                        "mag_tier": [cell(k, "quality_tier") for k in key]})
+    for rank in MAG_RANKS:
+        out[f"mag_{rank}"] = [cell(k, rank) for k in key]
+    if clusters is not None:
+        of_cluster = {(r.batch, r.assembly, r.bin): r.cluster for r in clusters.itertuples(index=False)}
+        out["cluster"] = [of_cluster.get(k, "") for k in key]
+    for c in MAG_GENE_COLUMNS + context + ["is_arg"]:
+        out[c] = df[c] if c in df.columns else ""
+    out = out.fillna("")
+    out["_class"] = out["class"].map(lambda c: 0 if c == "metal" else 2 if c == "biocide" else 1)
+    return sort_natural(out, ["batch", "assembly", "bin", "_class", "gene", "gene_id"]).drop(columns="_class")
+
+
+def add_mag_gene_counts(mags, parts):
+    """mags with n_metal_genes and n_biocide_genes, when some batch ran --metal_biocide_mags: the MAG's genes of
+    each class (a metal+biocide gene in both), 0 for a MAG without one, blank for the MAGs of a batch the stage did
+    not run in. mags unchanged when no batch ran it."""
+    ran = {label: d for label, d in parts if d is not None}
+    if mags is None or not ran:
+        return mags
+    mags = mags.copy()
+    for cls, column in zip(READ_CLASSES, MAG_COUNT_COLUMNS):
+        counts = {}
+        for label, d in ran.items():
+            for (assembly, bin_name), n in d[_in_class(d["class"], cls)].groupby(["assembly", "bin"]).size().items():
+                counts[(label, assembly, bin_name)] = int(n)
+        mags[column] = pd.array([counts.get((b, a, n), 0) if b in ran else pd.NA
+                                 for b, a, n in zip(mags["batch"], mags["assembly"], mags["bin"])], dtype="Int64")
+    return mags
