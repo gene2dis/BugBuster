@@ -80,6 +80,7 @@ include { ISESCAN as NFCORE_ISESCAN                     } from '../../modules/nf
 include { DIAMOND_PANRES                                } from '../../modules/local/diamond_panres/main'
 include { METAL_BIOCIDE_GENES                           } from '../../modules/local/metal_biocide_genes/main'
 include { METAL_BIOCIDE_CONTIG_REPORT                   } from '../../modules/local/metal_biocide_contig_report/main'
+include { METAL_BIOCIDE_MAG_REPORT                      } from '../../modules/local/metal_biocide_mag_report/main'
 include { contigAmrfinderplusOn; flagOn; hasFastaRecord } from './utils_params'
 
 // [meta, contigs] with at least one record; logs the assemblies left out (a
@@ -226,6 +227,14 @@ workflow CONTIG_AMR_MOBILE {
         )
         ch_reports = ch_reports.mix(METAL_BIOCIDE_CONTIG_REPORT.out.genes, METAL_BIOCIDE_CONTIG_REPORT.out.bands)
         ch_versions = ch_versions.mix(METAL_BIOCIDE_CONTIG_REPORT.out.versions)
+
+        // --metal_biocide_mags (needs binning and this flag, checked at launch): the genes of that table whose
+        // contig is in a refined bin, by its bin column. No search (roadmap Phase 36d, MR4)
+        if ( flagOn(params.metal_biocide_mags) ) {
+            METAL_BIOCIDE_MAG_REPORT(METAL_BIOCIDE_CONTIG_REPORT.out.genes)
+            ch_reports = ch_reports.mix(METAL_BIOCIDE_MAG_REPORT.out.genes, METAL_BIOCIDE_MAG_REPORT.out.counts)
+            ch_versions = ch_versions.mix(METAL_BIOCIDE_MAG_REPORT.out.versions)
+        }
     }
 
     emit:

@@ -216,12 +216,16 @@ def contigAmrfinderplusOn() {
     return flagOn(params.amrfinderplus_prediction) || flagOn(params.metal_biocide_contigs)
 }
 
-// The launch error of --metal_biocide_contigs and --metal_biocide_reads, or
-// null. The contig flag needs an assembly and cutoffs between 0 and 100; with
+// The launch error of --metal_biocide_contigs, --metal_biocide_reads and
+// --metal_biocide_mags, or null. The MAG flag carries the contig hits to the
+// refined bins, so it needs binning and the contig flag. The contig flag needs an assembly and cutoffs between 0 and 100; with
 // either flag a --custom_panres_db must hold the PanRes files the metal /
 // biocide subset is written from. The read flag needs nothing else
 def metalBiocideError() {
     def contigs = flagOn(params.metal_biocide_contigs)
+    if (flagOn(params.metal_biocide_mags) && !(contigs && flagOn(params.include_binning))) {
+        return "--metal_biocide_mags requires --include_binning and --metal_biocide_contigs: it reports the contig-level metal / biocide genes per refined bin"
+    }
     if (!contigs && !flagOn(params.metal_biocide_reads)) {
         return null
     }

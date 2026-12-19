@@ -183,6 +183,13 @@
                     "help_text": "(send - sstart + 1) / length of the PanRes protein, on the best hit. Also the coverage the identity-band counts use.",
                     "fa_icon": "fas fa-percent"
                 },
+                "metal_biocide_mags": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Metal and biocide resistance genes per refined bin (MAG), from the contig-level genes through bin membership (needs --include_binning and --metal_biocide_contigs).",
+                    "help_text": "No search of its own: the genes of --metal_biocide_contigs (AMRFinderPlus's stress rows and the PanRes search) whose contig is in a refined bin, Binette's bins with two or more binners and the binner's own with one. Results in 05_arg_prediction/bin_level/metal_biocide/: Mag_metal_biocide_genes.tsv (one row per bin and gene, with the contig table's columns) and Mag_metal_biocide_counts.tsv (genes per bin and class; a gene of both classes counts in each). 00_summary gains metal_biocide_mags (with each MAG's quality tier, GTDB-Tk classification and, with --dereplicate_mags, its cluster) and the mags columns n_metal_genes and n_biocide_genes. A gene on an unbinned contig stays in the contig table only. Rejected at launch without --include_binning or without --metal_biocide_contigs.",
+                    "fa_icon": "fas fa-atom"
+                },
                 "metal_biocide_reads": {
                     "type": "boolean",
                     "default": false,
