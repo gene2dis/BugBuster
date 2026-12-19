@@ -81,6 +81,7 @@ def printHelp() {
       --amrfinderplus_prediction    AMRFinderPlus (combined mode, --plus) on the contigs and their genes (default: ${params.amrfinderplus_prediction})
       --rgi_contig_prediction       RGI (rgi main, protein mode, CARD) on the genes of the contigs (default: ${params.rgi_contig_prediction})
       --metal_biocide_contigs       Metal and biocide resistance genes on the contigs: AMRFinderPlus's stress rows + DIAMOND on PanRes; turns AMRFinderPlus on (default: ${params.metal_biocide_contigs})
+      --metal_biocide_reads         Metal and biocide resistance genes in the reads: ARGs-OAP on PanRes's metal / biocide proteins, copies per cell (default: ${params.metal_biocide_reads})
       --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
       --isescan_prediction          IS elements on the ARG-bearing contigs with ISEScan; needs an ARG tool on the contigs (default: ${params.isescan_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
@@ -169,6 +170,7 @@ include { PYRODIGAL as NFCORE_PYRODIGAL } from './modules/nf-core/pyrodigal/main
 	// ARG PREDICTION IN READS
 include { ARGS_OAP         } from './modules/local/args_oap/main'
 include { ARGS_OAP_REPORT  } from './modules/local/args_oap_report/main'
+include { READ_METAL_BIOCIDE } from './subworkflows/local/read_metal_biocide'
 include { ARGNORM as ARGNORM_SARG    } from './modules/local/argnorm/main'
 include { ARGNORM as ARGNORM_DEEPARG } from './modules/local/argnorm/main'
 include { CONTIG_AMR_MOBILE } from './subworkflows/local/contig_amr_mobile'
@@ -241,6 +243,7 @@ def printRunConfiguration(binners_list, coassembly_groups, multisample_groups, r
     log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
     log.info "  AMRFinderPlus contigs: ${contigAmrfinderplusOn()}${contigAmrfinderplusOn() ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})${flagOn(params.amrfinderplus_prediction) ? '' : ', turned on by --metal_biocide_contigs'}" : ''}"
     log.info "  Metal/biocide contigs: ${params.metal_biocide_contigs}${flagOn(params.metal_biocide_contigs) ? " (PanRes ${params.custom_panres_db ? 'custom directory' : params.panres_db}, identity >= ${params.metal_biocide_min_identity} %, coverage >= ${params.metal_biocide_min_coverage} %)" : ''}"
+    log.info "  Metal/biocide reads  : ${params.metal_biocide_reads}${flagOn(params.metal_biocide_reads) ? " (PanRes ${params.custom_panres_db ? 'custom directory' : params.panres_db}; cell estimate ${run_args_oap ? "from the SARG run" : "its own"})" : ''}"
     log.info "  Contig functional    : ${params.contig_level_functional}"
     log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
     log.info "  Read functional      : ${params.read_level_functional}${params.read_level_functional == 'superfocus' ? " (${params.superfocus_aligner})" : params.read_level_functional == 'humann' ? " (${params.custom_humann_db ? 'custom database' : params.humann_db})" : ''}"
@@ -618,8 +621,10 @@ workflow {
     //
     // ARG PREDICTION IN READS
     //
+    ch_sarg = channel.empty()   // [meta, <id>_args_oap], for --metal_biocide_reads
     if ( run_args_oap ) {
         ARGS_OAP(ch_clean_reads)
+        ch_sarg = ARGS_OAP.out.args_oap
         // the SARG long table and the per-sample read, 16S and cell estimates
         ARGS_OAP_REPORT(
             ARGS_OAP.out.args_oap.map { _meta, dir -> dir }.collect(sort: true)
@@ -641,6 +646,11 @@ workflow {
         )
         ch_versions = ch_versions.mix(ARGNORM_SARG.out.versions.first())
         ch_summary_reports = ch_summary_reports.mix(ARGNORM_SARG.out.tsv.map { _meta, tsv -> tsv })
+    }
+    if ( flagOn(params.metal_biocide_reads) ) {
+        READ_METAL_BIOCIDE(ch_clean_reads, ch_sarg, PREPARE_DATABASES.out.panres_mb, run_args_oap)
+        ch_summary_reports = ch_summary_reports.mix(READ_METAL_BIOCIDE.out.summary_reports)
+        ch_versions = ch_versions.mix(READ_METAL_BIOCIDE.out.versions)
     }
 
     //

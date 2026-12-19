@@ -180,11 +180,23 @@ STAGES = [
         "key": "metal_biocide_contigs", "title": "Metal and biocide resistance genes on the contigs",
         "params": "--metal_biocide_contigs (needs an assembly; turns AMRFinderPlus on), --panres_db, "
                   "--metal_biocide_min_identity, --metal_biocide_min_coverage",
-        "processes": ["PANRES_METAL_BIOCIDE", "DIAMOND_PANRES", "METAL_BIOCIDE_GENES", "METAL_BIOCIDE_CONTIG_REPORT"],
+        # PANRES_METAL_BIOCIDE also runs for --metal_biocide_reads alone, so it is in neither list. A run with
+        # the contig flag in which no assembly has a contig therefore reads 'not run' here (its empty
+        # assemblies have their own Attention item)
+        "processes": ["DIAMOND_PANRES", "METAL_BIOCIDE_GENES", "METAL_BIOCIDE_CONTIG_REPORT"],
         "summary": "metal_biocide_contig (each gene with its class, compound, the source that found it and the "
                    "contig's bin, plasmid / virus call, integron and nearest IS element when those tools ran), "
                    "metal_biocide_cooccurrence (the genes on a contig with an ARG gene), "
                    "metal_biocide_contig_identity (genes per identity band of the best PanRes hit)",
+    },
+    {
+        "key": "metal_biocide_reads", "title": "Metal and biocide resistance genes in the reads",
+        "params": "--metal_biocide_reads (needs no assembly; with --args_oap_prediction it reuses the SARG run's "
+                  "cell estimate), --panres_db",
+        "processes": ["METAL_BIOCIDE_READ_DB", "METAL_BIOCIDE_READS", "METAL_BIOCIDE_READ_REPORT"],
+        "summary": "metal_biocide_read_long (each gene with reads per sample: class, compound, read hits, copies "
+                   "per cell and per 16S), and the class totals in samples_qc (metal_copies_per_cell, "
+                   "biocide_copies_per_cell, metal_copies_per_16S, biocide_copies_per_16S)",
     },
     {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",

@@ -546,6 +546,34 @@ TABLE_DOCS = {
             ("min_coverage", "the coverage cutoff of the run (% of the PanRes protein)"),
         ],
     },
+    "metal_biocide_read_long": {
+        "title": "Metal and biocide resistance genes in the reads",
+        "description": "One row per sample and PanRes metal / biocide protein with reads (--metal_biocide_reads): "
+                       "ARGs-OAP with those proteins as its database, at its defaults (a read counts at identity "
+                       ">= 80 %, >= 25 amino acids, e-value <= 1e-7), normalised as it normalises SARG. Totals per "
+                       "class or compound are sums of these rows: a gene of class metal+biocide counts in both "
+                       "classes, and a gene with several compounds in each of them, so compound totals do not add "
+                       "up to the class total. The class totals per sample are in samples_qc. A sample without a "
+                       "row had no read on these proteins, or the stage did not run on it, or it could not be "
+                       "normalised: in samples_qc the totals are 0 for the first and blank for the other two, which the "
+                       "stage's metal_biocide_read_cells.tsv (status) tells apart. The table carries no metadata "
+                       "column: join samples_qc on sample. Never merged with the SARG tables, the ARG tables or the "
+                       "contig-level metal / biocide tables.",
+        "columns": SAMPLE_KEY[:1] + [
+            ("batch", "the results directory the sample comes from"),
+            ("panres_id", "the PanRes protein the reads were assigned to"),
+            ("gene", "its gene name in PanRes (two proteins can share a name)"),
+            ("class", "metal, biocide or metal+biocide"),
+            ("also_drug", "1 when PanRes also lists the gene as an antimicrobial resistance gene (multidrug "
+                          "efflux pumps and their regulators, mostly)"),
+            ("compound", "the metals (element names) and biocide classes PanRes gives the gene, ';'-separated, in "
+                         "the spelling of metal_biocide_contig"),
+            ("hits", "reads assigned to the protein (pairs and singletons; each mate counts)"),
+            ("copies_per_cell", "sum over those reads of aligned length / protein length, divided by ARGs-OAP's "
+                                "cell estimate (blank without one)"),
+            ("copies_per_16S", "the same sum divided by ARGs-OAP's 16S copy estimate"),
+        ],
+    },
     "contig_integrons": {
         "title": "Integrons on the contigs (IntegronFinder)",
         "description": "IntegronFinder (--integronfinder_prediction, default mode) on each assembly's contigs: complete "
@@ -977,6 +1005,24 @@ MOTUS_COLUMNS = {
 }
 
 
+# samples_qc's class totals of --metal_biocide_reads (roadmap Phase 36c): documented only when the stage ran, so
+# the data dictionary of a run without the flag is as before
+METAL_BIOCIDE = {"reads": False}
+METAL_BIOCIDE_READ_COLUMNS = [
+    ("metal_copies_per_cell, biocide_copies_per_cell", "--metal_biocide_reads: summed copies per cell of the "
+                                                       "metal and of the biocide resistance genes found in "
+                                                       "the reads (metal_biocide_read_long; a gene of class "
+                                                       "metal+biocide counts in both); 0 when none was "
+                                                       "found, blank when the stage did not run on the "
+                                                       "sample or ARGs-OAP had no 16S or cell estimate"),
+    ("metal_copies_per_16S, biocide_copies_per_16S", "the same totals per 16S rRNA gene copy"),
+]
+
+
+def set_metal_biocide_reads(ran):
+    METAL_BIOCIDE["reads"] = bool(ran)
+
+
 def set_further_profilers(profilers):
     FURTHER_PROFILERS[:] = list(profilers)
 
@@ -1033,7 +1079,7 @@ def table_doc(name, group_by=None):
                     description=f"Profiler {profiler}, a further profiler of --taxonomic_profiler: the same table "
                                 f"as {primary}, which is the primary profiler's. Profilers are never combined. "
                                 + base["description"])
-    if name == "samples_qc" and (FURTHER_PROFILERS or MOTUS["ran"]):
+    if name == "samples_qc" and (FURTHER_PROFILERS or MOTUS["ran"] or METAL_BIOCIDE["reads"]):
         doc = TABLE_DOCS[name]
         cols = list(doc["columns"])
         at = next(i for i, (spec, _) in enumerate(cols) if spec == "n_species, shannon") + 1
@@ -1041,6 +1087,9 @@ def table_doc(name, group_by=None):
         if MOTUS["primary"]:
             cols = [(spec, "mOTUs (the primary profiler): " + MOTUS_CLASSIFIED) if spec == "classified_fraction"
                     else (spec, meaning) for spec, meaning in cols]
+        if METAL_BIOCIDE["reads"]:
+            at = next(i for i, (spec, _) in enumerate(cols) if spec.startswith("mc_avg_genome_size_bp"))
+            cols = cols[:at] + METAL_BIOCIDE_READ_COLUMNS + cols[at:]
         doc = dict(doc, columns=cols)
     elif name == "taxonomy_long" and MOTUS["primary"]:
         doc = _with_motus_count(TABLE_DOCS[name])
@@ -1321,6 +1370,14 @@ STAGE_PITFALLS = {
                              "the better supported ones. With --metal_biocide_contigs ISEScan also reads the "
                              "contigs of these genes; arg_contig_is_elements still counts the ARG-bearing "
                              "contigs only.",
+    "metal_biocide_reads": "Read-level metal and biocide genes (metal_biocide_read_long, the samples_qc totals) "
+                           "are reads at >= 80 % identity to a PanRes metal / biocide protein: genes of organisms "
+                           "far from the reference ones are missed, so a low value is no evidence of absence. "
+                           "Biocide totals are mostly multidrug efflux pumps (also_drug = 1) and housekeeping "
+                           "transporters of Enterobacteriaceae; the database holds only the metal / biocide "
+                           "proteins, so reads of a related pump outside the set can be counted for one. Compare "
+                           "samples per cell (copies_per_cell); do not add these copies to the SARG or CARD "
+                           "figures, and do not compare them with the contig-level gene counts.",
     "isescan": "ISEScan (arg_contig_is_elements, arg_contig_mobile arg_genes_near_is, the contig table's is_* columns) "
                "runs on the contigs that carry an ARG gene only, so arg_contig_is_elements is no census of the "
                "assembly's IS elements. Its E-value cutoffs depend on how much sequence it searches: elements near "

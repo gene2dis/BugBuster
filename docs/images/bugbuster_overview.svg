@@ -110,19 +110,24 @@
 
   <text class="rl" x="364" y="203">ARGs</text>
   <g class="box" transform="translate(452,180)">
-    <rect width="184" height="36" rx="6"/>
-    <text class="n" x="92" y="15">ARGs-OAP</text>
-    <text class="d" x="92" y="28">SARG, copies per cell</text>
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">ARGs-OAP</text>
+    <text class="d" x="68" y="28">SARG, copies per cell</text>
   </g>
-  <g class="box" transform="translate(645,180)">
-    <rect width="184" height="36" rx="6"/>
-    <text class="n" x="92" y="15">RGI</text>
-    <text class="d" x="92" y="28">CARD + pathogen of origin</text>
+  <g class="box" transform="translate(597,180)">
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">RGI</text>
+    <text class="d" x="68" y="28">CARD, pathogen of origin</text>
   </g>
-  <g class="box" transform="translate(838,180)">
-    <rect width="184" height="36" rx="6"/>
-    <text class="n" x="92" y="15">K-MARVEL</text>
-    <text class="d" x="92" y="28">CARD ARG assembly</text>
+  <g class="box" transform="translate(742,180)">
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">K-MARVEL</text>
+    <text class="d" x="68" y="28">CARD ARG assembly</text>
+  </g>
+  <g class="box" transform="translate(887,180)">
+    <rect width="136" height="36" rx="6"/>
+    <text class="n" x="68" y="15">Metal / biocide genes</text>
+    <text class="d" x="68" y="28">ARGs-OAP on PanRes</text>
   </g>
 
   <text class="rl" x="364" y="249">Function</text>

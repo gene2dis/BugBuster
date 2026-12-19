@@ -1,0 +1,37 @@
+name: metal_biocide_read_report
+description: Run-level report of --metal_biocide_reads that merges the per-sample folders of METAL_BIOCIDE_READS into a genes table (one row per sample and PanRes protein with reads - gene, class, compound, hits, copies, copies per cell and per 16S) and a per-sample table of read, 16S and cell estimates with the outcome (bin/metal_biocide_read_report.py); a sample's singletons are added to its pairs
+keywords:
+  - metal resistance
+  - biocide resistance
+  - panres
+  - args-oap
+  - report
+tools:
+  - pandas:
+      description: Python data analysis library used by the report script
+      homepage: https://pandas.pydata.org
+      documentation: https://pandas.pydata.org/docs/
+      licence: ["BSD-3-Clause"]
+
+input:
+  - args_oap_dirs:
+      type: directory
+      description: Collected per-sample folders (<sample>_metal_biocide_args_oap, with metadata.txt, stage_two_status.txt and, when stage two kept reads, blastout.filtered.txt); the sample name is the folder name without _metal_biocide_args_oap
+      pattern: "*_metal_biocide_args_oap"
+  - panres_labels:
+      type: file
+      description: PANRES_METAL_BIOCIDE's labels table (id, gene, class, also_drug, compound, ...)
+      pattern: "panres_metal_biocide_labels.tsv"
+
+output:
+  - reports:
+      type: file
+      description: metal_biocide_read_genes.tsv (sample, panres_id, gene, class, also_drug, compound, hits, copies, copies_per_cell, copies_per_16S; blank when the denominator is 0) and metal_biocide_read_cells.tsv (nRead, n16S, nCell, hits and a status - ok, no_hit or not_normalised - per sample)
+      pattern: "metal_biocide_read_*.tsv"
+  - versions:
+      type: file
+      description: Software versions (python, pandas)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

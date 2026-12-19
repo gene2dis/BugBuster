@@ -1159,6 +1159,152 @@ check "metal / biocide: ISEScan with a list of ARG contigs only: summary" \
 check "metal / biocide: the IS table is then the one of a run without the list" \
     cmp -s is_out/tables/arg_contig_is_elements.tsv is_mb_same_out/tables/arg_contig_is_elements.tsv
 
+# Metal / biocide resistance genes in the reads (--metal_biocide_reads, roadmap Phase 36c, MR2): the read report's
+# two tables give metal_biocide_read_long and four samples_qc columns; nothing else changes. Synthetic tables:
+# sampleA with a metal, a biocide and a metal+biocide gene, sampleB with no read left after the search
+add_metal_biocide_reads() {
+    # add_metal_biocide_reads <results dir> <sampleB status> [sample...]: the read report's tables for the samples
+    # (default sampleA and sampleB)
+    local res="$1" status_b="$2"
+    shift 2
+    local d="${res}/05_arg_prediction/read_level/metal_biocide_summary"
+    mkdir -p "${d}"
+    printf 'sample\tpanres_id\tgene\tclass\talso_drug\tcompound\thits\tcopies\tcopies_per_cell\tcopies_per_16S\n' > "${d}/metal_biocide_read_genes.tsv"
+    printf 'sample\tnRead\tn16S\tnCell\thits\tstatus\n' > "${d}/metal_biocide_read_cells.tsv"
+    local samples=("$@"); [ "${#samples[@]}" -gt 0 ] || samples=(sampleA sampleB)
+    for s in "${samples[@]}"; do
+        if [ "${s}" = sampleA ]; then
+            {
+                printf 'sampleA\tPAN20\tqacE\tbiocide\t0\tQuaternary_Ammonium\t4\t1.0\t0.25\t0.1\n'
+                printf 'sampleA\tPAN10\tmerA\tmetal\t0\tMercury\t12\t3.0\t0.75\t0.3\n'
+                printf 'sampleA\tPAN40\tmerA\tmetal\t0\tMercury\t2\t0.4\t0.1\t0.04\n'
+                printf 'sampleA\tPAN30\tczcA\tmetal+biocide\t1\tCadmium;Zinc;Quaternary_Ammonium\t8\t2.0\t0.5\t0.2\n'
+            } >> "${d}/metal_biocide_read_genes.tsv"
+            printf 'sampleA\t200000\t10.0\t4.0\t26\tok\n' >> "${d}/metal_biocide_read_cells.tsv"
+        else
+            local n16=3.0 ncell=1.5
+            [ "${status_b}" = not_normalised ] && n16=0.0 && ncell=0.0
+            printf '%s\t150000\t%s\t%s\t0\t%s\n' "${s}" "${n16}" "${ncell}" "${status_b}" >> "${d}/metal_biocide_read_cells.tsv"
+        fi
+    done
+}
+cp -r run1 run1_mbr
+add_metal_biocide_reads run1_mbr/results no_hit
+check "metal / biocide reads: every column documented" \
+    documented mbr_out --results run1_mbr/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide reads: the long table and the class totals; every other table identical but samples_qc" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+def t(name, out="mbr_out"):
+    return pd.read_csv(f"{out}/tables/{name}.tsv", sep="\t", dtype=str, keep_default_na=False)
+r = t("metal_biocide_read_long")
+assert list(r.columns) == ["sample", "batch", "panres_id", "gene", "class", "also_drug", "compound", "hits",
+                           "copies_per_cell", "copies_per_16S"], list(r.columns)
+# sample order, then metal, metal+biocide, biocide; two proteins of one gene name stay two rows
+assert [(x["sample"], x.panres_id, x.gene, x["class"]) for _, x in r.iterrows()] == [
+    ("sampleA", "PAN10", "merA", "metal"), ("sampleA", "PAN40", "merA", "metal"),
+    ("sampleA", "PAN30", "czcA", "metal+biocide"), ("sampleA", "PAN20", "qacE", "biocide")], r
+assert set(r["batch"]) == {"run1"} and list(r["hits"]) == ["12", "2", "8", "4"]
+q = t("samples_qc").set_index("sample")
+plain = t("samples_qc", "docs_plain_out").set_index("sample")
+new = [c for c in q.columns if c not in plain.columns]
+assert new == ["metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S", "biocide_copies_per_16S"], new
+# the metal+biocide gene counts in both classes: metal 0.75 + 0.1 + 0.5, biocide 0.25 + 0.5
+a = q.loc["sampleA"]
+assert [round(float(a[c]), 6) for c in new] == [1.35, 0.75, 0.54, 0.3], a[new]
+# no read left after the search: 0, not blank
+assert [float(q.loc["sampleB", c]) for c in new] == [0.0, 0.0, 0.0, 0.0], q.loc["sampleB", new]
+assert q.drop(columns=new).equals(plain), "samples_qc: an existing column changed"
+differ = [x for x in sorted(os.listdir("docs_plain_out/tables")) if x != "samples_qc.tsv"
+          and not filecmp.cmp(f"docs_plain_out/tables/{x}", f"mbr_out/tables/{x}", shallow=False)]
+assert differ == [], differ
+extra = sorted(set(os.listdir("mbr_out/tables")) - set(os.listdir("docs_plain_out/tables")))
+assert extra == ["metal_biocide_read_long.tsv"], extra
+md = open("mbr_out/README.md").read()
+row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes in the reads"))
+assert "| ran |" in row, row
+# the read flag alone runs PANRES_METAL_BIOCIDE too: the contig stage still reads "not run"
+contig = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes on the contigs"))
+assert "| not run |" in contig, contig
+assert "Metal and biocide resistance genes in the reads: ARGs-OAP" in open("mbr_out/report/methods.html").read()
+# the class totals are in the data dictionary only when the stage ran
+assert "metal_copies_per_cell" in open("mbr_out/report/dictionary.html").read()
+assert "metal_copies_per_cell" not in open("docs_plain_out/report/dictionary.html").read()
+for page in ("mbr_out/README.md", "mbr_out/LLM_GUIDE.md"):
+    text = open(page).read()
+    assert "metal_biocide_read_long" in text and "Read-level metal and biocide genes" in text, page
+PYEOF
+# the versions file of a read-flag run names the shared PanRes process: the contig stage must not read as run
+cp -r run1_mbr run1_mbr_v
+cat >> run1_mbr_v/results/pipeline_info/software_versions.yml <<'YML'
+"PREPARE_DATABASES:PANRES_METAL_BIOCIDE":
+    python: 3.13.18
+"READ_METAL_BIOCIDE:METAL_BIOCIDE_READS":
+    args_oap: 4.0.0
+YML
+check "metal / biocide reads: with PANRES_METAL_BIOCIDE in the versions file: summary" \
+    py "${SUMMARY}" --results run1_mbr_v/results --batch-labels run1 --outdir mbr_v_out --min-clean-pairs 10000 --no-excel
+check "metal / biocide reads: the contig stage is 'not run', not 'ran, no table found'" py - <<'PYEOF'
+md = open("mbr_v_out/README.md").read()
+contig = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes on the contigs"))
+assert "| not run |" in contig, contig
+PYEOF
+# no sample with a gene row (header-only genes table): 0 for the no-hit sample, a header-only long table
+cp -r run1 run1_mbr_none
+add_metal_biocide_reads run1_mbr_none/results no_hit sampleB
+check "metal / biocide reads: no gene row in the run: summary" \
+    documented mbr_none_out --results run1_mbr_none/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide reads: 0 for the no-hit sample, blank for the other, header-only table" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("mbr_none_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert float(q.loc["sampleB", "metal_copies_per_cell"]) == 0 and float(q.loc["sampleB", "biocide_copies_per_16S"]) == 0
+assert q.loc["sampleA", "metal_copies_per_cell"] == "", q.loc["sampleA"]
+assert len(pd.read_csv("mbr_none_out/tables/metal_biocide_read_long.tsv", sep="\t")) == 0
+PYEOF
+# not normalised (no 16S or no cells): blank totals, not 0
+cp -r run1 run1_mbr_nn
+add_metal_biocide_reads run1_mbr_nn/results not_normalised
+check "metal / biocide reads: a sample that could not be normalised: summary" \
+    documented mbr_nn_out --results run1_mbr_nn/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide reads: its totals are blank" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("mbr_nn_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert [q.loc["sampleB", c] for c in ("metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S",
+                                       "biocide_copies_per_16S")] == ["", "", "", ""], q.loc["sampleB"]
+assert float(q.loc["sampleA", "metal_copies_per_cell"]) == 1.35
+PYEOF
+# the read flag alone, nothing else in the results directory
+mkdir -p mbr_only/results
+add_metal_biocide_reads mbr_only/results no_hit
+check "metal / biocide reads: a results directory with this stage only: summary" \
+    documented mbr_only_out --results mbr_only/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide reads: its samples and table" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("mbr_only_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(q["sample"]) == ["sampleA", "sampleB"], list(q["sample"])
+assert len(pd.read_csv("mbr_only_out/tables/metal_biocide_read_long.tsv", sep="\t")) == 4
+PYEOF
+# merge: a batch with the stage and a batch without; the other batch's samples are blank, and the note says so
+make_results mbrA/results sampleA
+make_results mbrB/results sampleB
+add_metal_biocide_reads mbrA/results no_hit sampleA
+check "metal / biocide reads: merged with a batch without the stage: summary" \
+    documented mbr_merge_out --results mbrA/results mbrB/results --batch-labels a b --min-clean-pairs 10000
+check "metal / biocide reads: merge: the batch without the stage is blank, the rebuilt values equal the single run's" py - <<'PYEOF'
+import pandas as pd
+def t(out, name):
+    return pd.read_csv(f"{out}/tables/{name}.tsv", sep="\t", dtype=str, keep_default_na=False)
+q = t("mbr_merge_out", "samples_qc").set_index("sample")
+cols = ["metal_copies_per_cell", "biocide_copies_per_cell", "metal_copies_per_16S", "biocide_copies_per_16S"]
+assert [q.loc["sampleB", c] for c in cols] == ["", "", "", ""], q.loc["sampleB", cols]
+single = t("mbr_out", "samples_qc").set_index("sample")
+assert list(q.loc["sampleA", cols]) == list(single.loc["sampleA", cols])
+m, s = t("mbr_merge_out", "metal_biocide_read_long"), t("mbr_out", "metal_biocide_read_long")
+assert set(m["batch"]) == {"a"} and m.drop(columns="batch").equals(s.drop(columns="batch"))
+assert "Metal and biocide resistance genes in the reads (in the results directories where it ran)" \
+    in open("mbr_merge_out/report/methods.html").read()
+PYEOF
+
 # Nonpareil (--nonpareil, roadmap Phase 17 N1), from tests/data/nonpareil (tests/bin/make_nonpareil_fixtures.sh):
 # sampleA a real 2 M-pair curve with a model (coverage 0.18), sampleB 500 reads without one (coverage 0.04, Nd and
 # the 95 % depth blank). Its three samples_qc columns, figure, note and caveat are additions; nothing else changes

@@ -41,6 +41,7 @@ Stages in the order they run; the default column says which run without any opti
 | Contig ARGs, second tool | [AMRFinderPlus](https://github.com/ncbi/amr) (combined mode, allele calls) | `--amrfinderplus_prediction` | off |
 | Contig ARGs with CARD | [RGI](https://github.com/arpcard/rgi) (`rgi main`) on the genes of the contigs | `--rgi_contig_prediction` | off |
 | Metal and biocide resistance genes on the contigs | [AMRFinderPlus](https://github.com/ncbi/amr) stress genes and [DIAMOND](https://github.com/bbuchfink/diamond) against [PanRes](https://doi.org/10.5281/zenodo.8055115) | `--metal_biocide_contigs` | off |
+| Metal and biocide resistance genes in the reads | [ARGs-OAP](https://github.com/xinehc/args_oap) with the metal / biocide proteins of [PanRes](https://doi.org/10.5281/zenodo.8055115) as its database | `--metal_biocide_reads` | off |
 | Integrons | [IntegronFinder](https://github.com/gem-pasteur/Integron_Finder) | `--integronfinder_prediction` | off |
 | IS elements near the ARGs | [ISEScan](https://github.com/xiezhq/ISEScan) on the ARG-bearing contigs | `--isescan_prediction` | off |
 | Plasmids and viruses | [geNomad](https://github.com/apcamargo/genomad), [CheckV](https://bitbucket.org/berkeleylab/checkv) | `--genomad_prediction`, `--checkv_prediction` | off |

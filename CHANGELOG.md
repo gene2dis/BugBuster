@@ -112,6 +112,21 @@ bold label names the full entry below (search for it).
   select contigs for ISEScan, and the report says so. It reads the CARD database of `--rgi_prediction`
   (`--rgi_card_version`, `--custom_rgi_card_db`); about 0.016 CPU-hours per Mbp, under 2 GB. Runs without the
   option keep every output as before.
+- **Metal and biocide resistance genes in the reads** (`--metal_biocide_reads`, off by default; needs no assembly
+  and no other option; roadmap Phase 36c). ARGs-OAP 4.0.0 at its defaults with the 748 metal / biocide proteins of
+  PanRes 3.0.0 as a custom database (`--panres_db`, `--custom_panres_db`), in copies per cell and per 16S copy per
+  gene. With `--args_oap_prediction` each sample takes the SARG run's read, 16S and cell estimates and stage one
+  runs with `--skip`; without it stage one makes them. Results in
+  `05_arg_prediction/read_level/metal_biocide/<sample>_metal_biocide_args_oap/` and
+  `05_arg_prediction/read_level/metal_biocide_summary/` (`metal_biocide_read_genes.tsv`,
+  `metal_biocide_read_cells.tsv`). The summary gains `metal_biocide_read_long` and the `samples_qc` columns
+  `metal_copies_per_cell`, `biocide_copies_per_cell`, `metal_copies_per_16S` and `biocide_copies_per_16S` (a gene
+  of class metal+biocide counts in both). The subset was kept after a comparison with the whole of PanRes as the
+  database on three samples: the whole database lowered the totals by 1-7 % (metal) and 5-26 % (biocide), nearly
+  all of it to 296 MegaRes-derived PanRes entries with no resistance type (half or less under the name of the gene
+  that lost the reads, the rest, up to 3 % and 10 % of a sample's copies, under another name); proteins typed as
+  antimicrobial only took at most 0.6 % and 2.8 % of the copies. None of these genes enters an ARG table, tier or
+  count; the SARG run's tasks and outputs are unchanged. Runs without the option keep every output as before.
 - **Metal and biocide resistance genes on the contigs** (`--metal_biocide_contigs`, off by default; needs an
   assembly; roadmap Phases 36a/36b). Two sources, joined by Pyrodigal gene: AMRFinderPlus's stress genes of subtype
   METAL or BIOCIDE (the flag turns AMRFinderPlus on) and DIAMOND 2.1.13 `blastp --very-sensitive` against the 748

@@ -1,0 +1,135 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    READ_METAL_BIOCIDE Subworkflow Test (roadmap Phase 36c, MR2)
+
+    --metal_biocide_reads on real ARGs-OAP 4.0.0: METAL_BIOCIDE_READ_DB
+    (args_oap make_db and the structure file), METAL_BIOCIDE_READS and
+    METAL_BIOCIDE_READ_REPORT, with the metal / biocide proteins of
+    tests/data/metal_biocide/panres_mini as the database and the 187 read pairs
+    cut from the public class 1 integron of tests/data/integronfinder
+    (tests/data/metal_biocide/integron_reads_R{1,2}.fastq.gz), which carries
+    qacEdelta1 (PAN3617 of panres_mini).
+
+    - With the SARG run's metadata.txt (tests/data/metal_biocide/s1_args_oap:
+      374 reads, 2 16S copies, 1 cell) stage one runs with --skip and the
+      genes are normalised by that estimate.
+    - Without it stage one makes the estimate itself; these reads hold no 16S
+      or marker gene, so the sample is not_normalised and the genes table is
+      header-only: not a failed task.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_workflow {
+
+    name "Test READ_METAL_BIOCIDE Subworkflow"
+    script "../../subworkflows/local/read_metal_biocide.nf"
+    workflow "READ_METAL_BIOCIDE"
+
+    setup {
+        run("PANRES_METAL_BIOCIDE") {
+            script "../../modules/local/panres_metal_biocide/main.nf"
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/panres_mini", checkIfExists: true)
+                """
+            }
+        }
+    }
+
+    test("with the SARG run's metadata.txt: stage one --skip, qacEdelta1 in copies per cell and per 16S") {
+        when {
+            workflow {
+                """
+                input[0] = channel.of([ [ id: 's1' ], [
+                    file("${projectDir}/tests/data/metal_biocide/integron_reads_R1.fastq.gz", checkIfExists: true),
+                    file("${projectDir}/tests/data/metal_biocide/integron_reads_R2.fastq.gz", checkIfExists: true) ] ])
+                input[1] = channel.of([ [ id: 's1' ], file("${projectDir}/tests/data/metal_biocide/s1_args_oap", checkIfExists: true) ])
+                input[2] = PANRES_METAL_BIOCIDE.out.subset
+                input[3] = true
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            def reports = workflow.out.summary_reports.collectEntries { f -> [file(f).name, path(f)] }
+            assert reports.keySet() == ['metal_biocide_read_cells.tsv', 'metal_biocide_read_genes.tsv'] as Set
+            def cells = reports['metal_biocide_read_cells.tsv'].readLines().collect { l -> l.split('\t', -1) as List }
+            assert cells[0] == ['sample', 'nRead', 'n16S', 'nCell', 'hits', 'status']
+            // the SARG run's estimate, not stage one's own
+            assert cells[1][0..3] == ['s1', '374', '2.0', '1.0'] && cells[1][5] == 'ok'
+            def genes = reports['metal_biocide_read_genes.tsv'].readLines().collect { l -> l.split('\t', -1) as List }
+            assert genes[0] == ['sample', 'panres_id', 'gene', 'class', 'also_drug', 'compound', 'hits', 'copies', 'copies_per_cell', 'copies_per_16S']
+            def qac = genes.drop(1).find { r -> r[1] == 'PAN3617' }
+            assert qac != null : "no qacEdelta1 row: ${genes}"
+            assert qac[0] == 's1' && qac[2] == 'qacEdelta1' && qac[3] == 'biocide' && qac[4] == '0'
+            assert (qac[6] as Integer) >= 10
+            assert (cells[1][4] as Integer) == genes.drop(1).sum { r -> r[6] as Integer }
+            // copies per cell = copies / 1 cell, per 16S = copies / 2 copies
+            assert Math.abs((qac[8] as Double) - (qac[7] as Double)) < 1e-9
+            assert Math.abs((qac[9] as Double) - (qac[7] as Double) / 2) < 1e-9
+            // the task ran stage one with --skip, on the run's own database
+            def work = new File("${outputDir}/../work").listFiles().collectMany { a -> (a.listFiles() ?: []) as List }
+            def task = work.find { d -> new File(d, '.command.sh').exists() && new File(d, '.command.sh').text.contains('args_oap stage_one') }
+            def script = new File(task, '.command.sh').text
+            assert script.contains('    --skip ') && script.contains('--database metal_biocide_read_db/metal_biocide.faa')
+            assert script.contains('--structure1 metal_biocide_read_db/structure.txt')
+            assert new File(task, 's1_metal_biocide_args_oap/metadata.txt').text == path("${projectDir}/tests/data/metal_biocide/s1_args_oap/metadata.txt").text
+            assert new File(task, 's1_metal_biocide_args_oap/blastout.filtered.txt').exists()
+            assert !new File(task, 'pylib').exists() && !new File(task, 'tmp_reads').exists()
+            def versions = workflow.out.versions.collect { f -> path(f).text }.join('\n')
+            assert versions.contains('METAL_BIOCIDE_READ_DB') && versions.contains('METAL_BIOCIDE_READS') && versions.contains('METAL_BIOCIDE_READ_REPORT')
+            assert versions.contains('args_oap: 4.0.0')
+        }
+    }
+
+    test("without the SARG run: stage one's own estimate; no 16S in these reads, so not_normalised and a header-only genes table") {
+        when {
+            workflow {
+                """
+                input[0] = channel.of([ [ id: 's1' ], [
+                    file("${projectDir}/tests/data/metal_biocide/integron_reads_R1.fastq.gz", checkIfExists: true),
+                    file("${projectDir}/tests/data/metal_biocide/integron_reads_R2.fastq.gz", checkIfExists: true) ] ])
+                input[1] = channel.empty()
+                input[2] = PANRES_METAL_BIOCIDE.out.subset
+                input[3] = false
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            def reports = workflow.out.summary_reports.collectEntries { f -> [file(f).name, path(f)] }
+            def cells = reports['metal_biocide_read_cells.tsv'].readLines().collect { l -> l.split('\t', -1) as List }
+            assert cells[1][0] == 's1' && cells[1][1] == '374' && cells[1][4] == '0' && cells[1][5] == 'not_normalised'
+            assert reports['metal_biocide_read_genes.tsv'].readLines().size() == 1
+            def work = new File("${outputDir}/../work").listFiles().collectMany { a -> (a.listFiles() ?: []) as List }
+            def task = work.find { d -> new File(d, '.command.sh').exists() && new File(d, '.command.sh').text.contains('args_oap stage_one') }
+            assert !new File(task, '.command.sh').text.contains('    --skip ')
+        }
+    }
+
+    test("stub: one database, one task per sample, the two tables") {
+        options "-stub"
+
+        when {
+            workflow {
+                """
+                input[0] = channel.of(
+                    [ [ id: 's1' ], [ file("${projectDir}/tests/data/reads/test_sample1_R1.fastq.gz"), file("${projectDir}/tests/data/reads/test_sample1_R2.fastq.gz") ] ],
+                    [ [ id: 's2' ], [ file("${projectDir}/tests/data/reads/test_sample2_R1.fastq.gz"), file("${projectDir}/tests/data/reads/test_sample2_R2.fastq.gz") ] ])
+                input[1] = channel.empty()
+                input[2] = PANRES_METAL_BIOCIDE.out.subset
+                input[3] = false
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.contains(name) } }
+            assert count("METAL_BIOCIDE_READ_DB") == 1 && count("METAL_BIOCIDE_READS (") == 2 && count("METAL_BIOCIDE_READ_REPORT") == 1
+            assert workflow.out.summary_reports.collect { f -> file(f).name }.sort() == ['metal_biocide_read_cells.tsv', 'metal_biocide_read_genes.tsv']
+        }
+    }
+}

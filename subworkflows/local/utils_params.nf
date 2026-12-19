@@ -216,17 +216,19 @@ def contigAmrfinderplusOn() {
     return flagOn(params.amrfinderplus_prediction) || flagOn(params.metal_biocide_contigs)
 }
 
-// The launch error of --metal_biocide_contigs, or null: it needs an assembly,
-// cutoffs between 0 and 100, and a --custom_panres_db that holds the PanRes
-// files the metal / biocide subset is written from
+// The launch error of --metal_biocide_contigs and --metal_biocide_reads, or
+// null. The contig flag needs an assembly and cutoffs between 0 and 100; with
+// either flag a --custom_panres_db must hold the PanRes files the metal /
+// biocide subset is written from. The read flag needs nothing else
 def metalBiocideError() {
-    if (!flagOn(params.metal_biocide_contigs)) {
+    def contigs = flagOn(params.metal_biocide_contigs)
+    if (!contigs && !flagOn(params.metal_biocide_reads)) {
         return null
     }
-    if (params.assembly_mode == 'none') {
+    if (contigs && params.assembly_mode == 'none') {
         return "--metal_biocide_contigs requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'"
     }
-    def bad = ['metal_biocide_min_identity', 'metal_biocide_min_coverage'].find { name ->
+    def bad = !contigs ? null : ['metal_biocide_min_identity', 'metal_biocide_min_coverage'].find { name ->
         def text = params[name].toString()
         !text.isNumber() || (text as BigDecimal) < 0 || (text as BigDecimal) > 100
     }

@@ -32,6 +32,8 @@ flowchart TD
     %% Read-level branches
     Clean -->|"taxonomic_profiler != 'none'<br/>(default sylph; one or a list)"| TAXONOMY["TAXONOMY<br/>sylph | kraken2 + Bracken | sourmash | mOTUs"]
     Clean -->|"args_oap_prediction<br/>(or deprecated read_arg_prediction)"| ARGS_OAP["ARGS_OAP → ARGS_OAP_REPORT<br/>SARG, stage one + two"]
+    Clean -->|metal_biocide_reads| MetalBiocideReads["READ_METAL_BIOCIDE<br/>ARGs-OAP on PanRes metal / biocide proteins"]
+    ARGS_OAP -.->|"cell and 16S estimate<br/>(when it ran)"| MetalBiocideReads
     Clean -->|rgi_prediction| RgiSteps["RGI_BWT → RGI_KMER → RGI_REPORT<br/>CARD + pathogen of origin"]
     Clean -->|kmarvel_prediction| KMARVEL["KMARVEL → KMARVEL_REPORT<br/>CARD ARG assembly from reads"]
     QC -->|"nonpareil (default)"| NONPAREIL["NONPAREIL<br/>sequencing coverage (R1)"]
@@ -80,6 +82,7 @@ flowchart TD
     NONPAREIL -.-> RESULTS_SUMMARY
     TAXONOMY -.-> RESULTS_SUMMARY
     ARGS_OAP -.-> RESULTS_SUMMARY
+    MetalBiocideReads -.-> RESULTS_SUMMARY
     RgiSteps -.-> RESULTS_SUMMARY
     KMARVEL -.-> RESULTS_SUMMARY
     MICROBECENSUS -.-> RESULTS_SUMMARY
@@ -98,7 +101,7 @@ flowchart TD
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
     classDef data fill:#FFF8E6,stroke:#E69F00,stroke-width:1.5px,color:#111
     class INPUT_CHECK,PREPARE_DATABASES,QC,NONPAREIL,TAXONOMY,ASSEMBLY,SOFTWARE_VERSIONS,RESULTS_SUMMARY on
-    class ARGS_OAP,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,MetalBiocide,RGI_MAIN,NFCORE_INTEGRONFINDER,ISEScanSteps,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
+    class ARGS_OAP,MetalBiocideReads,RgiSteps,KMARVEL,MICROBECENSUS,READ_FUNCTIONAL,BINNING,MULTISAMPLE_COVERAGE,GUNC_RUN,Derep,NFCORE_PYRODIGAL,DEEPARG_CONTIGS,NFCORE_AMRFINDERPLUS_RUN,MetalBiocide,RGI_MAIN,NFCORE_INTEGRONFINDER,ISEScanSteps,NFCORE_GENOMAD_ENDTOEND,CHECKV_ENDTOEND,ContigTax,BIN_CONTIG_LABELS,BinARG,FUNCTIONAL_ANNOTATION opt
     class Input,Clean,Versions data
 ```
 
@@ -121,6 +124,7 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `NONPAREIL` (in `QC`, on the clean reads) | `nonpareil` (default `true`) | — |
 | `TAXONOMY` | `taxonomic_profiler != 'none'` (default `sylph`; one profiler or a comma-separated list, each listed one runs) | `custom_sylph_db` and `custom_sylph_taxonomy` given together; `custom_motus_db` holds `db_mOTU/` with its `db_mOTU.downloaded` file; no name listed twice |
 | `ARGS_OAP`, `ARGS_OAP_REPORT` | `args_oap_prediction` or `read_arg_prediction` (deprecated alias, with a warning) | — |
+| `READ_METAL_BIOCIDE` (`METAL_BIOCIDE_READ_DB`, `METAL_BIOCIDE_READS`, `METAL_BIOCIDE_READ_REPORT`) | `metal_biocide_reads`; needs no assembly. With `args_oap_prediction` each sample takes the SARG run's `metadata.txt` and stage one runs with `--skip` | — |
 | `ARGNORM_SARG` | ARGs-OAP runs (samples whose stage two wrote `blastout.filtered.txt`) | — |
 | `RGI_BWT`, `RGI_REPORT` | `rgi_prediction` | — |
 | `RGI_KMER` | `rgi_prediction` and: with `custom_rgi_card_db`, its k-mer files for `rgi_kmer_size` present or `custom_rgi_wildcard` given; without, `rgi_include_wildcard` (default `true`) | — |
@@ -142,7 +146,8 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `NFCORE_INTEGRONFINDER` | `integronfinder_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
 | `NFCORE_AMRFINDERPLUS_RUN`, `ARGNORM_AMRFINDERPLUS` | (`amrfinderplus_prediction` or `metal_biocide_contigs`) and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg` | needs an assembly |
 | `RGI_MAIN` | `rgi_contig_prediction` and an assembly (assemblies without contigs skipped); its columns in the contig table with `contig_tax_and_arg`; its hits do not select contigs for ISEScan | needs an assembly |
-| `PANRES_METAL_BIOCIDE`, `DIAMOND_PANRES`, `METAL_BIOCIDE_GENES`, `METAL_BIOCIDE_CONTIG_REPORT` | `metal_biocide_contigs` and an assembly; the flag also turns `NFCORE_AMRFINDERPLUS_RUN` on (its stress genes), and with `isescan_prediction` its contigs join ISEScan's set | needs an assembly; `metal_biocide_min_identity` / `metal_biocide_min_coverage` in 0-100; `custom_panres_db` holds PanRes's files |
+| `PANRES_METAL_BIOCIDE` | `metal_biocide_contigs` or `metal_biocide_reads` (the PanRes subset both use) | — |
+| `DIAMOND_PANRES`, `METAL_BIOCIDE_GENES`, `METAL_BIOCIDE_CONTIG_REPORT` | `metal_biocide_contigs` and an assembly; the flag also turns `NFCORE_AMRFINDERPLUS_RUN` on (its stress genes), and with `isescan_prediction` its contigs join ISEScan's set | needs an assembly; `metal_biocide_min_identity` / `metal_biocide_min_coverage` in 0-100; `custom_panres_db` holds PanRes's files |
 | K-MARVEL CARD database for the summary (`FORMAT_KMARVEL_DB` or `custom_kmarvel_db`) | `kmarvel_prediction`, or `results_summary` with `ARGNORM_SARG` or `ARGNORM_DEEPARG` (the CARD families and tiers of their hits) | — |
 | `BIN_CONTIG_LABELS` | `include_binning` and (`contig_tax_and_arg` or `arg_bin_clustering`) | — |
 | `NFCORE_GENOMAD_ENDTOEND` | `genomad_prediction` and an assembly (assemblies without contigs skipped) | needs an assembly |
@@ -199,7 +204,7 @@ flowchart LR
         FORMAT_GENOMAD_DB["FORMAT_GENOMAD_DB<br/>genomad_prediction"]
         FORMAT_CHECKV_DB["FORMAT_CHECKV_DB<br/>checkv_prediction"]
         FORMAT_AMRFINDERPLUS_DB["FORMAT_AMRFINDERPLUS_DB<br/>amrfinderplus_prediction or metal_biocide_contigs"]
-        FORMAT_PANRES_DB["FORMAT_PANRES_DB → PANRES_METAL_BIOCIDE<br/>metal_biocide_contigs"]
+        FORMAT_PANRES_DB["FORMAT_PANRES_DB → PANRES_METAL_BIOCIDE<br/>metal_biocide_contigs or metal_biocide_reads"]
     end
     subgraph Func["Functional stages"]
         direction TB
@@ -274,7 +279,9 @@ flowchart TD
 
 Three independent switches (no subworkflow; wired in `main.nf`). ARGs-OAP is reported against
 SARG; `ARGNORM_SARG` (argNorm) maps each of its hits to a CARD ARO, so the summary compares it with
-the two CARD methods by gene.
+the two CARD methods by gene. `metal_biocide_reads` (subworkflow `READ_METAL_BIOCIDE`) is a fourth,
+independent switch: ARGs-OAP again, with PanRes's metal / biocide proteins as its database; its
+tables are never merged with the ARG tables.
 
 ```mermaid
 flowchart TD
@@ -282,6 +289,12 @@ flowchart TD
     Clean -->|args_oap_prediction| ARGS_OAP["ARGS_OAP<br/>stage one (16S, cells)<br/>+ stage two (SARG)"]
     ARGS_OAP --> ARGS_OAP_REPORT["ARGS_OAP_REPORT<br/>args_oap_long.tsv, args_oap_cells.tsv"]
     ARGS_OAP -->|blastout.filtered.txt| ARGNORM_SARG["ARGNORM_SARG<br/>argNorm: SARG hit → CARD ARO"]
+    PanresSubset(["PanRes metal / biocide<br/>proteins + labels"]) --> METAL_BIOCIDE_READ_DB["METAL_BIOCIDE_READ_DB<br/>args_oap make_db + structure file"]
+    Clean -->|metal_biocide_reads| METAL_BIOCIDE_READS["METAL_BIOCIDE_READS<br/>ARGs-OAP stage one + two,<br/>custom database"]
+    METAL_BIOCIDE_READ_DB --> METAL_BIOCIDE_READS
+    ARGS_OAP -.->|"metadata.txt (16S, cells):<br/>stage one --skip"| METAL_BIOCIDE_READS
+    METAL_BIOCIDE_READS --> METAL_BIOCIDE_READ_REPORT["METAL_BIOCIDE_READ_REPORT<br/>metal_biocide_read_genes.tsv,<br/>metal_biocide_read_cells.tsv"]
+    METAL_BIOCIDE_READ_REPORT --> RESULTS_SUMMARY
 
     Clean -->|rgi_prediction| RGI_BWT["RGI_BWT<br/>KMA vs CARD (+ WildCARD)"]
     RGI_BWT -->|"rgi_include_wildcard (default);<br/>custom_rgi_card_db: its k-mer files<br/>or custom_rgi_wildcard"| RGI_KMER["RGI_KMER<br/>pathogen of origin"]
@@ -294,7 +307,7 @@ flowchart TD
     ARGS_OAP_REPORT & ARGNORM_SARG & RGI_BWT & RGI_KMER & KMARVEL --> RESULTS_SUMMARY
 
     classDef opt fill:#F7F7F7,stroke:#777,stroke-width:1.5px,stroke-dasharray:5 4,color:#111
-    class ARGS_OAP,ARGS_OAP_REPORT,ARGNORM_SARG,RGI_BWT,RGI_KMER,RGI_REPORT,KMARVEL,KMARVEL_REPORT opt
+    class ARGS_OAP,ARGS_OAP_REPORT,ARGNORM_SARG,METAL_BIOCIDE_READ_DB,METAL_BIOCIDE_READS,METAL_BIOCIDE_READ_REPORT,RGI_BWT,RGI_KMER,RGI_REPORT,KMARVEL,KMARVEL_REPORT opt
 ```
 
 ### 6. ASSEMBLY
@@ -628,6 +641,9 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | Module | Description |
 |--------|-------------|
 | `ARGS_OAP` / `ARGS_OAP_REPORT` | ARGs-OAP stage one + two against SARG (copies per cell, per 16S, ppm) and run-level tables |
+| `METAL_BIOCIDE_READ_DB` | PanRes's metal / biocide proteins as an ARGs-OAP custom database (`args_oap make_db`) with its structure file, once per run |
+| `METAL_BIOCIDE_READS` | ARGs-OAP 4.0.0 stage one + two on a sample's clean reads against that database, defaults; with the SARG run's `metadata.txt` stage one runs with `--skip` |
+| `METAL_BIOCIDE_READ_REPORT` | Run-level tables: reads, copies per cell and per 16S per sample and PanRes protein, and the per-sample read, 16S and cell estimates with the outcome |
 | `ARGNORM_SARG` | argNorm: each ARGs-OAP hit's SARG sequence mapped to a CARD ARO (with the RGI cut-off and drug classes) |
 | `RGI_BWT` / `RGI_KMER` / `RGI_REPORT` | RGI bwt (KMA) against CARD, pathogen-of-origin k-mers, summary report |
 | `KMARVEL` / `KMARVEL_REPORT` | K-MARVEL read-level CARD ARG assembly and its matrices |
