@@ -1,0 +1,6 @@
+PanProtein	has_length	translates_from_PanGene	member_of_PanProteinCluster	is_ecoli_homolog
+PAN1	274	pan_1	PANCL1	0
+PAN2624	514	pan_2624	PANCL2624	0
+PAN3617	115	pan_3617	PANCL3617	0
+PAN4223	110	pan_4223	PANCL3617	0
+PAN4956	208	pan_4956	PANCL4956	1

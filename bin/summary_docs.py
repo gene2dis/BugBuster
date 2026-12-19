@@ -463,6 +463,89 @@ TABLE_DOCS = {
             ("contigs", "ARG-bearing contigs with an element of the family"),
         ],
     },
+    "metal_biocide_contig": {
+        "title": "Metal and biocide resistance genes on the contigs",
+        "description": "--metal_biocide_contigs: one row per gene of each assembly that AMRFinderPlus reports as a "
+                       "stress gene of subtype METAL or BIOCIDE (its own cutoffs) or whose best hit among the "
+                       "metal / biocide proteins of PanRes (DIAMOND blastp, best bit score) passes the run's "
+                       "identity and coverage cutoffs. The two sources are joined by Pyrodigal gene id. Metals and "
+                       "biocides are two classes: filter on class to read one alone. These genes are in no ARG "
+                       "table, tier or count. The columns bin, mobile_class to provirus, integron_* and is_* are "
+                       "present only when binning, geNomad, IntegronFinder or ISEScan ran in some results "
+                       "directory, and blank for one where the tool did not run; an empty integron_id with the "
+                       "column present means the gene is in no integron.",
+        "columns": ASSEMBLY_KEY + [
+            ("contig, gene_id, start, stop", "the contig, the Pyrodigal gene (<contig>_<n>; blank for an AMRFinderPlus "
+                                             "call on no predicted gene) and its coordinates"),
+            ("gene", "gene name: AMRFinderPlus's symbol when it reports the gene, else PanRes's display name"),
+            ("class", "metal, biocide or metal+biocide (a gene with both counts in each class)"),
+            ("also_drug", "1 when PanRes also lists the gene as an antimicrobial resistance gene; blank for a gene "
+                          "only AMRFinderPlus reports"),
+            ("compound", "';'-separated: PanRes's metals (element names) and biocide classes as it writes them, then "
+                         "AMRFinderPlus's class when PanRes does not name it (in PanRes's spelling: its metals are "
+                         "the same element names, QUATERNARY AMMONIUM is Quaternary_Ammonium_Compounds_(Qacs)). For "
+                         "an also_drug gene PanRes lists its drug classes here too"),
+            ("found_by", "amrfinderplus, panres or both"),
+            ("identity", "% identity: of the PanRes alignment when PanRes found the gene, else AMRFinderPlus's"),
+            ("panres_id, panres_gene, panres_identity, panres_coverage",
+             "the best PanRes protein, its gene name, the alignment's % identity and the % of the PanRes protein "
+             "it covers"),
+            ("panres_ecoli_homolog", "1 when PanRes flags the protein as a homolog of an Escherichia coli K-12 "
+                                     "gene: usually a chromosomal housekeeping gene of Enterobacteriaceae. A hint, "
+                                     "not a filter"),
+            ("panres_source", "the databases PanRes took the gene from"),
+            ("amrfinderplus_symbol, amrfinderplus_name, amrfinderplus_subtype, amrfinderplus_class, "
+             "amrfinderplus_subclass", "AMRFinderPlus's gene symbol and name, METAL or BIOCIDE, and its class and "
+                                       "subclass (for example ARSENIC / ARSENITE)"),
+            ("amrfinderplus_method, amrfinderplus_identity, amrfinderplus_coverage",
+             "how AMRFinderPlus found it (EXACTP, BLASTP, HMM, ...), % identity to and % coverage of its reference"),
+            ("bin", "the refined bin of the contig (binning); blank for an unbinned contig"),
+            ("mobile_class, plasmid_score, virus_score, provirus",
+             "geNomad (--genomad_prediction): plasmid, virus or chromosome call of the contig, its scores, and the "
+             "provirus regions the gene overlaps"),
+            ("integron_id, integron_type", "IntegronFinder (--integronfinder_prediction): the integrons that hold at "
+                                           "least half the gene, and their type (complete, In0, CALIN)"),
+            ("is_nearest_family, is_nearest_type, is_distance_bp",
+             "ISEScan (--isescan_prediction): the nearest IS element on the contig, complete or partial, and its "
+             "distance in bp (0 = overlapping); blank when the contig has none"),
+            ("is_arg, arg_called_by", "1 when an ARG tool calls this same gene an ARG, and the tools that do"),
+            ("contig_other_arg_genes, contig_other_args", "the other genes of the contig an ARG tool calls: their "
+                                                          "number and names"),
+            ("arg_tools", "the contig ARG tools whose calls were read (deeparg, amrfinderplus, rgi), so that 'no "
+                          "ARG' can be told from a tool that did not run"),
+        ],
+    },
+    "metal_biocide_cooccurrence": {
+        "title": "Metal and biocide resistance genes on contigs with an ARG",
+        "description": "The rows of metal_biocide_contig whose contig also carries a gene an ARG tool calls. Many "
+                       "biocide genes are multidrug efflux pumps that the ARG tools call themselves: such a gene "
+                       "is kept and marked (is_arg = 1) but is not co-occurrence. Count cooccurs_with_arg = 1 for "
+                       "the genes that share a contig with a different ARG gene. A contig is a lower bound of "
+                       "linkage: genes on one replicon can lie on different contigs.",
+        "columns": ASSEMBLY_KEY + [
+            ("contig, gene_id, gene, class, compound, found_by", "as in metal_biocide_contig"),
+            ("is_arg, arg_called_by", "1 when an ARG tool calls this same gene an ARG, and the tools that do"),
+            ("cooccurs_with_arg", "1 when the gene is not itself called an ARG and another gene of its contig is"),
+            ("contig_other_arg_genes, contig_other_args", "the other ARG genes of the contig: number and names"),
+            ("arg_tools", "the contig ARG tools whose calls were read"),
+            ("bin, mobile_class, integron_id, integron_type, is_nearest_family, is_distance_bp",
+             "as in metal_biocide_contig, when the tools ran"),
+        ],
+    },
+    "metal_biocide_contig_identity": {
+        "title": "Genes by identity to the nearest PanRes metal / biocide protein",
+        "description": "Per assembly and class, the genes whose best PanRes hit covers at least min_coverage % of "
+                       "the PanRes protein, by the hit's identity. Only the top band at the run's identity cutoff "
+                       "is reported in metal_biocide_contig (with the default 90 %, the band >=90); the lower "
+                       "bands show how many more distant homologs exist. Those were not verified: in the "
+                       "evaluation most were housekeeping transporters and regulators.",
+        "columns": ASSEMBLY_KEY + [
+            ("class", "metal or biocide (a metal+biocide protein counts in both)"),
+            ("identity_band", "50-70, 70-90 or >=90 (% identity of the best hit)"),
+            ("genes", "genes in the band"),
+            ("min_coverage", "the coverage cutoff of the run (% of the PanRes protein)"),
+        ],
+    },
     "contig_integrons": {
         "title": "Integrons on the contigs (IntegronFinder)",
         "description": "IntegronFinder (--integronfinder_prediction, default mode) on each assembly's contigs: complete "
@@ -1229,6 +1312,15 @@ STAGE_PITFALLS = {
                   "for genes another tool also calls): distant homologs of efflux, van and regulator families. "
                   "Read identity_pct and cut_off before naming such a gene, and prefer the genes two tools agree "
                   "on for counts.",
+    "metal_biocide_contigs": "Metal and biocide resistance genes (metal_biocide_contig) are found by similarity to "
+                             "reference genes at high identity, so a community far from the reference organisms "
+                             "has few or none: that is no evidence of absence (metal_biocide_contig_identity "
+                             "counts the more distant hits). A PanRes hit with panres_ecoli_homolog = 1 is "
+                             "usually a chromosomal housekeeping gene (transport, regulation, stress response) "
+                             "and not an acquired resistance gene; genes found_by both or by amrfinderplus are "
+                             "the better supported ones. With --metal_biocide_contigs ISEScan also reads the "
+                             "contigs of these genes; arg_contig_is_elements still counts the ARG-bearing "
+                             "contigs only.",
     "isescan": "ISEScan (arg_contig_is_elements, arg_contig_mobile arg_genes_near_is, the contig table's is_* columns) "
                "runs on the contigs that carry an ARG gene only, so arg_contig_is_elements is no census of the "
                "assembly's IS elements. Its E-value cutoffs depend on how much sequence it searches: elements near "

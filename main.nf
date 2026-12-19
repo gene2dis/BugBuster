@@ -80,6 +80,7 @@ def printHelp() {
       --checkv_prediction           CheckV quality of geNomad's viruses and proviruses; needs --genomad_prediction (default: ${params.checkv_prediction})
       --amrfinderplus_prediction    AMRFinderPlus (combined mode, --plus) on the contigs and their genes (default: ${params.amrfinderplus_prediction})
       --rgi_contig_prediction       RGI (rgi main, protein mode, CARD) on the genes of the contigs (default: ${params.rgi_contig_prediction})
+      --metal_biocide_contigs       Metal and biocide resistance genes on the contigs: AMRFinderPlus's stress rows + DIAMOND on PanRes; turns AMRFinderPlus on (default: ${params.metal_biocide_contigs})
       --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
       --isescan_prediction          IS elements on the ARG-bearing contigs with ISEScan; needs an ARG tool on the contigs (default: ${params.isescan_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
@@ -195,7 +196,7 @@ include { COVERM_GENOME            } from './modules/local/coverm_genome/main'
 include { CHECKV_ENDTOEND          } from './modules/local/checkv_endtoend/main'
 include { BIN_ARG_SPLIT            } from './modules/local/bin_arg_split/main'
 include { CLUSTERING               } from './modules/local/clustering/main'
-include { flagOn; taxonomicProfilers; taxonomicProfilersError; removeStaleProfilersFile; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
+include { contigAmrfinderplusOn; metalBiocideError; flagOn; taxonomicProfilers; taxonomicProfilersError; removeStaleProfilersFile; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
 include { coassemblyGroups; multisampleGroups } from './subworkflows/local/utils_coassembly'
 include { ARG_BLOBPLOT             } from './modules/local/arg_blobplot/main'
 
@@ -238,7 +239,8 @@ def printRunConfiguration(binners_list, coassembly_groups, multisample_groups, r
     log.info "  RGI on the contigs   : ${params.rgi_contig_prediction}"
     log.info "  IntegronFinder       : ${params.integronfinder_prediction}"
     log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
-    log.info "  AMRFinderPlus contigs: ${params.amrfinderplus_prediction}${flagOn(params.amrfinderplus_prediction) ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})" : ''}"
+    log.info "  AMRFinderPlus contigs: ${contigAmrfinderplusOn()}${contigAmrfinderplusOn() ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})${flagOn(params.amrfinderplus_prediction) ? '' : ', turned on by --metal_biocide_contigs'}" : ''}"
+    log.info "  Metal/biocide contigs: ${params.metal_biocide_contigs}${flagOn(params.metal_biocide_contigs) ? " (PanRes ${params.custom_panres_db ? 'custom directory' : params.panres_db}, identity >= ${params.metal_biocide_min_identity} %, coverage >= ${params.metal_biocide_min_coverage} %)" : ''}"
     log.info "  Contig functional    : ${params.contig_level_functional}"
     log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
     log.info "  Read functional      : ${params.read_level_functional}${params.read_level_functional == 'superfocus' ? " (${params.superfocus_aligner})" : params.read_level_functional == 'humann' ? " (${params.custom_humann_db ? 'custom database' : params.humann_db})" : ''}"
@@ -359,8 +361,12 @@ workflow {
             error("--${tool}_prediction requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
         }
     }
+    def metal_biocide_error = metalBiocideError()
+    if (metal_biocide_error) {
+        error(metal_biocide_error)
+    }
     if (flagOn(params.isescan_prediction)
-            && !(flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering) || flagOn(params.amrfinderplus_prediction))) {
+            && !(flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering) || contigAmrfinderplusOn())) {
         error("--isescan_prediction runs ISEScan on the contigs that carry an ARG gene, so it needs an ARG tool on the contigs: --contig_tax_and_arg or --arg_bin_clustering (DeepARG), or --amrfinderplus_prediction")
     }
     if (flagOn(params.contig_level_functional) && params.assembly_mode == 'none') {
@@ -883,7 +889,7 @@ workflow {
 
     def run_contig_deeparg    = (flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering)) && params.assembly_mode != "none"
     def run_contig_functional = flagOn(params.contig_level_functional) && params.assembly_mode != "none"
-    def run_contig_amrfinderplus = flagOn(params.amrfinderplus_prediction) && params.assembly_mode != "none"
+    def run_contig_amrfinderplus = contigAmrfinderplusOn() && params.assembly_mode != "none"
     def run_contig_rgi = flagOn(params.rgi_contig_prediction) && params.assembly_mode != "none"
     if ( run_contig_deeparg || run_contig_functional || run_contig_amrfinderplus || run_contig_rgi ) {
         //
@@ -1036,27 +1042,6 @@ workflow {
     }
 
     //
-    // SUBWORKFLOW: AMRFinderPlus, IntegronFinder and ISEScan on the contigs
-    // (roadmap Phase 32b, CT1-CT3), each with its flag
-    //
-    ch_contig_amrfinderplus = channel.empty()   // [meta, AMRFinderPlus table]
-    ch_contig_rgi           = channel.empty()   // rgi main tables, for the contig report
-    ch_contig_integrons     = channel.empty()   // .integrons tables, for the contig report
-    ch_contig_is            = channel.empty()   // ISEScan .tsv tables, for the contig report
-    def run_contig_integronfinder = flagOn(params.integronfinder_prediction) && params.assembly_mode != "none"
-    def run_contig_isescan        = flagOn(params.isescan_prediction) && params.assembly_mode != "none"
-    if ( run_contig_amrfinderplus || run_contig_rgi || run_contig_integronfinder || run_contig_isescan ) {
-        CONTIG_AMR_MOBILE(ch_contigs_meta, ch_contig_proteins, ch_contig_genes_gff, ch_contig_deeparg,
-            PREPARE_DATABASES.out.amrfinderplus_db, PREPARE_DATABASES.out.rgi_card_db, run_contig_deeparg)
-        ch_contig_amrfinderplus = CONTIG_AMR_MOBILE.out.amrfinderplus
-        ch_contig_rgi           = CONTIG_AMR_MOBILE.out.rgi
-        ch_contig_integrons     = CONTIG_AMR_MOBILE.out.integrons
-        ch_contig_is            = CONTIG_AMR_MOBILE.out.is_tables
-        ch_summary_reports = ch_summary_reports.mix(CONTIG_AMR_MOBILE.out.summary_reports)
-        ch_versions = ch_versions.mix(CONTIG_AMR_MOBILE.out.versions)
-    }
-
-    //
     // MODULE: geNomad plasmid / virus / provirus classification of the
     // contigs (Phase 9b, L6 d; nf-core genomad/endtoend, 1.13.0 image set in
     // config/modules.config). Its summaries are published; with
@@ -1100,6 +1085,29 @@ workflow {
             ch_genomad_tables = ch_genomad_tables.mix(CHECKV_ENDTOEND.out.quality_summary.map { _meta, table -> table })
             ch_versions = ch_versions.mix(CHECKV_ENDTOEND.out.versions.first())
         }
+    }
+
+    //
+    // SUBWORKFLOW: AMRFinderPlus, IntegronFinder and ISEScan on the contigs
+    // (roadmap Phase 32b, CT1-CT3), each with its flag; after geNomad, whose
+    // tables the metal / biocide report reads (--metal_biocide_contigs, 36b)
+    //
+    ch_contig_amrfinderplus = channel.empty()   // [meta, AMRFinderPlus table]
+    ch_contig_rgi           = channel.empty()   // rgi main tables, for the contig report
+    ch_contig_integrons     = channel.empty()   // .integrons tables, for the contig report
+    ch_contig_is            = channel.empty()   // ISEScan .tsv tables, for the contig report
+    def run_contig_integronfinder = flagOn(params.integronfinder_prediction) && params.assembly_mode != "none"
+    def run_contig_isescan        = flagOn(params.isescan_prediction) && params.assembly_mode != "none"
+    if ( run_contig_amrfinderplus || run_contig_rgi || run_contig_integronfinder || run_contig_isescan ) {
+        CONTIG_AMR_MOBILE(ch_contigs_meta, ch_contig_proteins, ch_contig_genes_gff, ch_contig_deeparg,
+            PREPARE_DATABASES.out.amrfinderplus_db, PREPARE_DATABASES.out.rgi_card_db, run_contig_deeparg,
+            PREPARE_DATABASES.out.panres_mb, ch_genomad_tables, ch_contig_bins)
+        ch_contig_amrfinderplus = CONTIG_AMR_MOBILE.out.amrfinderplus
+        ch_contig_rgi           = CONTIG_AMR_MOBILE.out.rgi
+        ch_contig_integrons     = CONTIG_AMR_MOBILE.out.integrons
+        ch_contig_is            = CONTIG_AMR_MOBILE.out.is_tables
+        ch_summary_reports = ch_summary_reports.mix(CONTIG_AMR_MOBILE.out.summary_reports)
+        ch_versions = ch_versions.mix(CONTIG_AMR_MOBILE.out.versions)
     }
 
     //

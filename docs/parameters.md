@@ -194,6 +194,24 @@ Complete reference for all BugBuster pipeline parameters.
 - **Description**: Predict ARGs on each assembly's contigs with AMRFinderPlus 4.2.7 against `--amrfinderplus_db`, in combined mode: the contigs together with their Pyrodigal proteins and GFF (`-n -p -g`, the shared gene calling of `07_functional_annotation/gene_calling/`), so allele names and exact matches found in the nucleotide sequence are kept (protein mode alone reports the gene family wherever Pyrodigal's start codon differs from the reference's). `--plus` adds the stress-response and virulence genes to its own table; no `--organism` (a metagenome). Needs an assembly (rejected at launch otherwise). Results in `05_arg_prediction/contig_level/amrfinderplus/<sample>/`: `<sample>.amrfinderplus.tsv` and its argNorm CARD mapping `<sample>.amrfinderplus.argnorm.tsv`. With `--contig_tax_and_arg` too, its AMR rows join `Contig_tax_and_arg_prediction.tsv` (the `amrfinderplus_*` columns, one row per ARG gene of either tool, [manual, section 7.6](manual.md#76-contig-taxonomy-and-arg-table)) and `00_summary/` gains `arg_contig_amrfinderplus` and `arg_contig_method_overlap`. AMRFinderPlus also runs inside Bakta on the MAGs (`--mag_level_functional`); this flag is the contig run. Cost: [manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv) (8 CPUs, about 5 GB and 9 minutes on a 166 Mbp co-assembly)
 - **Example**: `--amrfinderplus_prediction true --custom_amrfinderplus_db /shared/databases/amrfinder/data/2026-10-29.1`
 
+### `--metal_biocide_contigs`
+- **Type**: Boolean
+- **Default**: `false`
+- **Description**: Report the metal and biocide resistance genes on each assembly's contigs, as two classes, from two sources joined by Pyrodigal gene: AMRFinderPlus's stress genes of subtype METAL or BIOCIDE (the flag turns AMRFinderPlus on, as `--amrfinderplus_prediction` does, and the launch log says so) and the best DIAMOND 2.1.13 `blastp --very-sensitive` hit of each gene among the metal / biocide proteins of PanRes (`--panres_db`), kept at `--metal_biocide_min_identity` and `--metal_biocide_min_coverage`. Needs an assembly (rejected at launch otherwise); needs no `--contig_tax_and_arg`. Results in `05_arg_prediction/contig_level/metal_biocide/<sample>/` (`<sample>.panres.blastp.tsv`, `<sample>.metal_biocide_genes.tsv`, `<sample>.metal_biocide_identity_bands.tsv`) and `05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv`, which adds the bin, geNomad's call, the integron, the nearest IS element and the ARG genes of the contig, each from the tool that ran. With `--isescan_prediction`, ISEScan also reads the contigs of these genes (`06_contig_taxonomy/isescan/<sample>/<sample>.isescan_contigs.tsv` says why each contig was chosen). ISEScan's E-values depend on the size of its input, so an IS element close to the cutoff can then change on an ARG-bearing contig as well. These genes are in no ARG table, tier or count. The summary gains `metal_biocide_contig`, `metal_biocide_cooccurrence` and `metal_biocide_contig_identity`.
+- **Example**: `--metal_biocide_contigs true --integronfinder_prediction true --custom_panres_db /shared/databases/panres/3.0.0`
+
+### `--metal_biocide_min_identity`
+- **Type**: Number
+- **Default**: `90`
+- **Description**: Lowest % identity of a gene's best PanRes hit for `--metal_biocide_contigs` (0-100). AMRFinderPlus's stress genes keep AMRFinderPlus's own cutoffs. Hits below it are counted in the identity-band table (50-70, 70-90 %) and stay in `<sample>.panres.blastp.tsv`.
+- **Example**: `--metal_biocide_min_identity 80`
+
+### `--metal_biocide_min_coverage`
+- **Type**: Number
+- **Default**: `80`
+- **Description**: Lowest % of the PanRes protein that the best hit's alignment must cover for `--metal_biocide_contigs` (0-100); it also applies to the identity-band counts.
+- **Example**: `--metal_biocide_min_coverage 90`
+
 ### `--integronfinder_prediction`
 - **Type**: Boolean
 - **Default**: `false`
@@ -329,6 +347,20 @@ Complete reference for all BugBuster pipeline parameters.
 - **Description**: AMRFinderPlus database version for `--amrfinderplus_prediction`: NCBI's folder of that version (`database/4.2/<version>/`), downloaded file by file and indexed with the image's `amrfinder_index`; `amrfinder_update` would fetch whatever version is current. NCBI publishes no checksum: the version in `version.txt` is checked and the database must load in `amrfinder` as that version. AMRFinderPlus 4.2.7 reads database format 4.2
 - **Size**: about 127 MB download, 245 MB indexed
 - **Example**: `--amrfinderplus_db 2026-10-29.1`
+
+### `--panres_db`
+- **Type**: String
+- **Default**: `v3.0.0`
+- **Options**: `v3.0.0`
+- **Description**: PanRes release for `--metal_biocide_contigs`: the sequence and annotation files of its Zenodo record (10.5281/zenodo.24012302: `panres_proteins.faa`, `panres_genes.fa`, `PanGenes.tsv`, `PanProteins.tsv`, `version.txt`), each checked against its md5, stored under `<databases_dir>/panres/v3.0.0/`. Each run takes from them the retained genes PanRes labels as metal or biocide resistance genes (748 proteins in 3.0.0; a release with another number stops the run). Licence: CC BY-NC 4.0.
+- **Size**: 19 MB download
+- **Example**: `--panres_db v3.0.0`
+
+### `--custom_panres_db`
+- **Type**: String (path)
+- **Default**: `null`
+- **Description**: A directory of the PanRes files as Zenodo provides them, in place of the download: it must hold `panres_proteins.faa`, `PanGenes.tsv` and `PanProteins.tsv` (checked at launch), and `version.txt` when present names the release. The metal / biocide subset is built from it in each run.
+- **Example**: `--custom_panres_db /shared/databases/panres/3.0.0`
 
 ### `--checkm2_db`
 - **Type**: String

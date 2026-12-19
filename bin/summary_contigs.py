@@ -27,6 +27,8 @@ RGI_CONTIG = {"rgi_aro_name", "rgi_aro_id", "rgi_cut_off"}
 IS_COUNTS = ["arg_genes_near_is"]
 ISESCAN_DIR = ("06_contig_taxonomy", "isescan")
 ISESCAN_SUFFIX = ".isescan.tsv"
+# with --metal_biocide_contigs: the contigs ISEScan read and why (ISESCAN_CONTIG_SUBSET; contig, arg, metal_biocide)
+ISESCAN_CONTIGS_SUFFIX = ".isescan_contigs.tsv"
 INTEGRONFINDER_DIR = ("06_contig_taxonomy", "integronfinder")
 INTEGRON_SUMMARY_SUFFIX = "_filtered_contigs.summary"
 # CheckV's quality tiers -> arg_contig_mobile's count columns, best first; a blank tier (no CheckV row) is
@@ -198,7 +200,9 @@ def load_integrons(root):
 def load_is_elements(root):
     """arg_contig_is_elements rows of one results directory: per assembly and IS family, ISEScan's elements on the
     assembly's ARG-bearing contigs, complete and partial (06_contig_taxonomy/isescan/, <assembly>.isescan.tsv; an
-    empty table is ISEScan having found none). None when ISEScan did not run."""
+    empty table is ISEScan having found none). None when ISEScan did not run. With --metal_biocide_contigs ISEScan
+    also reads the contigs with a metal / biocide gene; <assembly>.isescan_contigs.tsv then says which contigs
+    carry an ARG, and only their elements are counted, so the table is the one a run without the flag gives."""
     base = root.joinpath(*ISESCAN_DIR)
     paths = sorted(base.rglob(f"*{ISESCAN_SUFFIX}")) if base.is_dir() else []
     if not paths:
@@ -215,6 +219,14 @@ def load_is_elements(root):
         missing = {"seqID", "family", "type"} - set(df.columns)
         if missing:
             die(f"{p}: not an ISEScan table (lacks {', '.join(sorted(missing))})")
+        chosen = p.with_name(assembly + ISESCAN_CONTIGS_SUFFIX)
+        if chosen.exists():
+            why = pd.read_csv(chosen, sep="\t", dtype=str, keep_default_na=False)
+            if not {"contig", "arg"} <= set(why.columns):
+                die(f"{chosen}: not ISESCAN_CONTIG_SUBSET's contig list (lacks contig or arg)")
+            df = df[df["seqID"].isin(set(why.loc[why["arg"] == "1", "contig"]))]
+            if df.empty:
+                continue
         for fam, g in df.groupby("family", sort=False):
             rows.append({"assembly": assembly, "family": fam, "is_elements": len(g),
                          "complete": int((g["type"] == "c").sum()), "partial": int((g["type"] == "p").sum()),

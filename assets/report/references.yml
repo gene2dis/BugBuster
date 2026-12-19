@@ -657,3 +657,13 @@ xie2017:
   number: "21"
   pages: "3340--3347"
   doi: "10.1093/bioinformatics/btx433"
+martiny2024:
+  type: "article"
+  author: "Martiny, Hannah-Marie and Pyrounakis, Nikiforos and Petersen, Thomas N and Lukjančenko, Oksana and Aarestrup, Frank M and Clausen, Philip T L C and Munk, Patrick"
+  title: "ARGprofiler: a pipeline for large-scale analysis of antimicrobial resistance genes and their flanking regions in metagenomic datasets"
+  journal: "Bioinformatics"
+  year: 2024
+  volume: "40"
+  number: "3"
+  pages: "btae086"
+  doi: "10.1093/bioinformatics/btae086"

@@ -151,8 +151,10 @@ process RESULTS_SUMMARY {
                 dest=${run_dir}/01_quality_control/nonpareil/\${name%_nonpareil.tsv} ;;
             *.featureCounts.txt.summary)
                 dest=${run_dir}/07_functional_annotation/gene_abundance/\${name%.featureCounts.txt.summary} ;;
-            Contig_tax_and_arg_prediction.tsv)
+            Contig_tax_and_arg_prediction.tsv|Contig_metal_biocide_genes.tsv|Contig_metal_biocide_identity_bands.tsv)
                 dest=${run_dir}/05_arg_prediction/contig_level/summary ;;
+            *.isescan_contigs.tsv)
+                dest=${run_dir}/06_contig_taxonomy/isescan/\$(id_dir "\${name%.isescan_contigs.tsv}") ;;
             *_contigs_deep_arg.out.mapping.ARG)
                 dest=${run_dir}/05_arg_prediction/contig_level/deeparg/\$(id_dir "\${name%_contigs_deep_arg.out.mapping.ARG}") ;;
             Arg_cluster_*_cluster.tsv)

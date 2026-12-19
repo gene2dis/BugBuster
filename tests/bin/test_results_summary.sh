@@ -986,6 +986,179 @@ assert set(it["arg_genes_near_is"]) == {"0", "1"}, it
 assert "ISEScan, in the results directories where it ran, searched" in open("is_merge_out/report/contig_args.html").read()
 PYEOF
 
+# Metal and biocide resistance genes on the contigs (--metal_biocide_contigs, roadmap Phase 36b, MR3): the summary
+# reads the stage's own report (Contig_metal_biocide_genes.tsv and the identity bands), never AMRFinderPlus's raw table
+add_metal_biocide() {
+    # add_metal_biocide <results dir> <assembly> [core]: the report's two tables for one assembly; with "core" the
+    # table has no bin / geNomad / integron / IS column (no other tool ran)
+    py - "$@" <<'PYEOF'
+import os, sys
+root, assembly, core = sys.argv[1], sys.argv[2], len(sys.argv) > 3
+cols = ["Sample", "contig_name", "gene_id", "start", "stop", "gene", "class", "also_drug", "compound", "found_by",
+        "identity", "panres_id", "panres_gene", "panres_identity", "panres_coverage", "panres_ecoli_homolog",
+        "panres_source", "amrfinderplus_symbol", "amrfinderplus_name", "amrfinderplus_subtype", "amrfinderplus_class",
+        "amrfinderplus_subclass", "amrfinderplus_method", "amrfinderplus_identity", "amrfinderplus_coverage"]
+opt = ["bin", "mobile_class", "plasmid_score", "virus_score", "provirus", "integron_id", "integron_type",
+       "is_nearest_family", "is_nearest_type", "is_distance_bp"]
+arg = ["is_arg", "arg_called_by", "contig_other_arg_genes", "contig_other_args", "arg_tools"]
+tools = "deeparg;amrfinderplus"
+rows = [
+    # a mercury gene of both sources, in an integron, next to an IS element, on a plasmid contig with one ARG gene
+    dict(contig_name="k141_0", gene_id="k141_0_3", start="2100", stop="3800", gene="merA", **{"class": "metal"},
+         also_drug="0", compound="Mercury", found_by="both", identity="99.1", panres_id="PAN1", panres_gene="merA",
+         panres_identity="99.1", panres_coverage="100.0", panres_ecoli_homolog="0", panres_source="MegaRes|MetalRes",
+         amrfinderplus_symbol="merA", amrfinderplus_name="mercury(II) reductase", amrfinderplus_subtype="METAL",
+         amrfinderplus_class="MERCURY", amrfinderplus_subclass="MERCURY", amrfinderplus_method="BLASTP",
+         amrfinderplus_identity="99.10", amrfinderplus_coverage="100.00", bin="sampleA_binette_bin1",
+         mobile_class="plasmid", plasmid_score="0.91", virus_score="0.02", integron_id="integron_01",
+         integron_type="complete", is_nearest_family="IS3", is_nearest_type="complete", is_distance_bp="900",
+         is_arg="0", arg_called_by="", contig_other_arg_genes="1", contig_other_args="ACRA", arg_tools=tools),
+    # a biocide efflux pump DeepARG itself calls an ARG: marked, and not co-occurrence
+    dict(contig_name="k141_0", gene_id="k141_0_1", start="1", stop="950", gene="acrA", **{"class": "biocide"},
+         also_drug="1", compound="Disinfecting_Agents_And_Antiseptics;Tetracycline", found_by="panres",
+         identity="93.0", panres_id="PAN2", panres_gene="acrA", panres_identity="93.0", panres_coverage="98.0",
+         panres_ecoli_homolog="1", panres_source="CARD|MegaRes", mobile_class="plasmid", plasmid_score="0.91",
+         virus_score="0.02", bin="sampleA_binette_bin1", is_nearest_family="IS3", is_nearest_type="complete",
+         is_distance_bp="0", is_arg="1", arg_called_by="deeparg", contig_other_arg_genes="0", contig_other_args="",
+         arg_tools=tools),
+    # a metal+biocide gene only PanRes finds, on a contig without any ARG
+    dict(contig_name="k141_77", gene_id="k141_77_2", start="300", stop="900", gene="sodB", **{"class": "metal+biocide"},
+         also_drug="0", compound="Selenium;Peroxide", found_by="panres", identity="90.2", panres_id="PAN3",
+         panres_gene="sodB", panres_identity="90.2", panres_coverage="100.0", panres_ecoli_homolog="1",
+         panres_source="MegaRes", mobile_class="chromosome", plasmid_score="0.03", virus_score="0.01", is_arg="0",
+         arg_called_by="", contig_other_arg_genes="0", contig_other_args="", arg_tools=tools),
+]
+use = cols + ([] if core else opt) + arg
+d = f"{root}/05_arg_prediction/contig_level/summary"
+os.makedirs(d, exist_ok=True)
+with open(f"{d}/Contig_metal_biocide_genes.tsv", "w") as fh:
+    fh.write("\t".join(use) + "\n")
+    for r in rows:
+        r["Sample"] = assembly
+        fh.write("\t".join(r.get(c, "") for c in use) + "\n")
+with open(f"{d}/Contig_metal_biocide_identity_bands.tsv", "w") as fh:
+    fh.write("Sample\tclass\tidentity_band\tgenes\tmin_coverage\n")
+    for cls, counts in (("metal", (12, 4, 2)), ("biocide", (3, 1, 2))):
+        for band, n in zip(("50-70", "70-90", ">=90"), counts):
+            fh.write(f"{assembly}\t{cls}\t{band}\t{n}\t80\n")
+PYEOF
+}
+# without the flag: AMRFinderPlus's raw table with stress rows (every --amrfinderplus_prediction run has them) gives
+# no metal / biocide table and changes nothing
+cp -r run1 run1_stress
+mkdir -p run1_stress/results/05_arg_prediction/contig_level/amrfinderplus/sampleA
+printf 'Protein id\tContig id\tStart\tStop\tStrand\tElement symbol\tElement name\tScope\tType\tSubtype\tClass\tSubclass\tMethod\tTarget length\tReference sequence length\t%% Coverage of reference\t%% Identity to reference\tAlignment length\tClosest reference accession\tClosest reference name\tHMM accession\tHMM description\nk141_0_3\tk141_0\t2100\t3800\t+\tmerA\tmercury(II) reductase\tplus\tSTRESS\tMETAL\tMERCURY\tMERCURY\tBLASTP\t560\t561\t100.00\t99.10\t560\tWP_1\tx\tNA\tNA\n' \
+    > run1_stress/results/05_arg_prediction/contig_level/amrfinderplus/sampleA/sampleA.amrfinderplus.tsv
+check "metal / biocide: summary of a run without the flag whose AMRFinderPlus table has stress rows" \
+    documented mb_off_out --results run1_stress/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide: without the flag no metal / biocide table, every table identical" py - <<'PYEOF'
+import filecmp, os
+a, b = sorted(os.listdir("docs_plain_out/tables")), sorted(os.listdir("mb_off_out/tables"))
+assert a == b, sorted(set(a) ^ set(b))
+assert not [t for t in b if t.startswith("metal_biocide")]
+differ = [t for t in a if not filecmp.cmp(f"docs_plain_out/tables/{t}", f"mb_off_out/tables/{t}", shallow=False)]
+assert differ == [], differ
+PYEOF
+cp -r run1 run1_mb
+add_metal_biocide run1_mb/results sampleA
+check "metal / biocide: every column documented" \
+    documented mb_out --results run1_mb/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide: its three tables, every other table identical" py - <<'PYEOF'
+import filecmp, os
+import pandas as pd
+def t(name):
+    return pd.read_csv(f"mb_out/tables/{name}.tsv", sep="\t", dtype=str, keep_default_na=False)
+c = t("metal_biocide_contig")
+assert list(c.columns[:6]) == ["assembly", "batch", "contig", "gene_id", "start", "stop"], list(c.columns)
+# sorted by contig, then position (a number, not text: 1 before 2100)
+assert list(c["gene_id"]) == ["k141_0_1", "k141_0_3", "k141_77_2"], list(c["gene_id"])
+assert set(c["assembly"]) == {"sampleA"} and set(c["batch"]) == {"run1"}
+mer = c[c["gene"] == "merA"].iloc[0]
+assert (mer["class"], mer["compound"], mer["found_by"], mer["identity"], mer["panres_ecoli_homolog"]) == \
+    ("metal", "Mercury", "both", "99.1", "0"), mer
+assert (mer["bin"], mer["mobile_class"], mer["integron_id"], mer["integron_type"], mer["is_distance_bp"]) == \
+    ("sampleA_binette_bin1", "plasmid", "integron_01", "complete", "900"), mer
+# two classes that can be read apart: a metal+biocide gene is found by either filter
+assert list(c[c["class"].str.contains("metal")]["gene"]) == ["merA", "sodB"]
+assert list(c[c["class"].str.contains("biocide")]["gene"]) == ["acrA", "sodB"]
+o = t("metal_biocide_cooccurrence")
+got = {r.gene: (r.is_arg, r.arg_called_by, r.cooccurs_with_arg, r.contig_other_arg_genes) for r in o.itertuples()}
+# a gene that is itself called an ARG is listed and marked, and does not count; a gene on a contig without an ARG
+# is not listed
+assert got == {"acrA": ("1", "deeparg", "0", "0"), "merA": ("0", "", "1", "1")}, got
+assert {"mobile_class", "integron_id", "is_distance_bp", "bin"} <= set(o.columns), list(o.columns)
+i = t("metal_biocide_contig_identity")
+assert [(r["class"], r.identity_band, r.genes) for _, r in i.iterrows()] == [
+    ("metal", "50-70", "12"), ("metal", "70-90", "4"), ("metal", ">=90", "2"),
+    ("biocide", "50-70", "3"), ("biocide", "70-90", "1"), ("biocide", ">=90", "2")], i
+differ = [x for x in sorted(os.listdir("docs_plain_out/tables"))
+          if not filecmp.cmp(f"docs_plain_out/tables/{x}", f"mb_out/tables/{x}", shallow=False)]
+assert differ == [], differ
+extra = sorted(set(os.listdir("mb_out/tables")) - set(os.listdir("docs_plain_out/tables")))
+assert extra == ["metal_biocide_contig.tsv", "metal_biocide_contig_identity.tsv", "metal_biocide_cooccurrence.tsv"], extra
+md = open("mb_out/README.md").read()
+row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes on the contigs"))
+assert "| ran |" in row, row
+assert "Metal and biocide resistance genes on the contigs: two sources" in open("mb_out/report/methods.html").read()
+for page in ("mb_out/README.md", "mb_out/LLM_GUIDE.md"):
+    assert "metal_biocide_contig" in open(page).read(), page
+PYEOF
+check "metal / biocide: no ARG table, tier or count changes (samples_qc, arg_long, the contig ARG tables)" bash -c \
+    'for t in samples_qc arg_long arg_contig_long arg_contig_mobile; do [ ! -e docs_plain_out/tables/$t.tsv ] || cmp -s docs_plain_out/tables/$t.tsv mb_out/tables/$t.tsv || exit 1; done'
+# the flag alone (no binning, geNomad, IntegronFinder or ISEScan): the tool columns are absent
+cp -r run1 run1_mb_core
+add_metal_biocide run1_mb_core/results sampleA core
+check "metal / biocide: without the other tools their columns are absent" \
+    documented mb_core_out --results run1_mb_core/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide: no bin, mobile, integron or IS column" py - <<'PYEOF'
+import pandas as pd
+for name in ("metal_biocide_contig", "metal_biocide_cooccurrence"):
+    cols = set(pd.read_csv(f"mb_core_out/tables/{name}.tsv", sep="\t").columns)
+    assert not cols & {"bin", "mobile_class", "provirus", "integron_id", "is_distance_bp"}, (name, cols)
+    assert {"is_arg", "arg_tools"} <= cols, (name, cols)
+PYEOF
+# a stub's empty report: the stage ran, the tables have no row
+cp -r run1 run1_mb_empty
+: > run1_mb_empty/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv
+: > run1_mb_empty/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_identity_bands.tsv
+check "metal / biocide: summary of an empty report" \
+    py "${SUMMARY}" --results run1_mb_empty/results --outdir mb_empty_out --min-clean-pairs 10000 --no-excel
+check "metal / biocide: header-only tables" bash -c \
+    '[ "$(wc -l < mb_empty_out/tables/metal_biocide_contig.tsv)" -eq 1 ] && [ "$(wc -l < mb_empty_out/tables/metal_biocide_cooccurrence.tsv)" -eq 1 ]'
+# a batch with the stage merged with one without: its rows only, the tool columns of the batch that has them, and
+# the methods text says where it ran
+cp -r co1 co1_mb
+add_metal_biocide co1_mb/results coassembly
+check "metal / biocide: a batch without it merged with one with it" \
+    documented mb_merge_out --results co1_mb/results co2/results --batch-labels mb plain --min-clean-pairs 10000
+check "metal / biocide: only the batch where it ran, and the report says so" py - <<'PYEOF'
+import pandas as pd
+for t in ("metal_biocide_contig", "metal_biocide_cooccurrence", "metal_biocide_contig_identity"):
+    d = pd.read_csv(f"mb_merge_out/tables/{t}.tsv", sep="\t", dtype=str, keep_default_na=False)
+    assert set(d["batch"]) == {"mb"} and set(d["assembly"]) == {"coassembly"}, (t, d)
+assert "Metal and biocide resistance genes on the contigs (in the results directories where it ran): two sources" \
+    in open("mb_merge_out/report/methods.html").read()
+PYEOF
+# with --metal_biocide_contigs ISEScan also reads the contigs of metal / biocide genes; ISESCAN_CONTIG_SUBSET's list
+# keeps arg_contig_is_elements to the ARG-bearing contigs (here k141_820 was chosen for a metal gene only)
+cp -r run1_is run1_is_mb
+printf 'contig\targ\tmetal_biocide\nk141_0\t1\t1\nk141_820\t0\t1\n' \
+    > run1_is_mb/results/06_contig_taxonomy/isescan/sampleA/sampleA.isescan_contigs.tsv
+check "metal / biocide: ISEScan with the contig list: summary" \
+    documented is_mb_out --results run1_is_mb/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide: arg_contig_is_elements counts the ARG-bearing contigs only" py - <<'PYEOF'
+import pandas as pd
+ise = pd.read_csv("is_mb_out/tables/arg_contig_is_elements.tsv", sep="\t", dtype=str, keep_default_na=False)
+got = {(r.assembly, r.family): (r.is_elements, r.contigs) for r in ise.itertuples()}
+assert got == {("sampleA", "IS3"): ("1", "1")}, got
+PYEOF
+printf 'contig\targ\tmetal_biocide\nk141_0\t1\t1\nk141_820\t1\t0\n' \
+    > run1_is_mb/results/06_contig_taxonomy/isescan/sampleA/sampleA.isescan_contigs.tsv
+check "metal / biocide: ISEScan with a list of ARG contigs only: summary" \
+    py "${SUMMARY}" --results run1_is_mb/results --batch-labels run1 --outdir is_mb_same_out --min-clean-pairs 10000 --no-excel
+check "metal / biocide: the IS table is then the one of a run without the list" \
+    cmp -s is_out/tables/arg_contig_is_elements.tsv is_mb_same_out/tables/arg_contig_is_elements.tsv
+
 # Nonpareil (--nonpareil, roadmap Phase 17 N1), from tests/data/nonpareil (tests/bin/make_nonpareil_fixtures.sh):
 # sampleA a real 2 M-pair curve with a model (coverage 0.18), sampleB 500 reads without one (coverage 0.04, Nd and
 # the 95 % depth blank). Its three samples_qc columns, figure, note and caveat are additions; nothing else changes

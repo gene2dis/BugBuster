@@ -181,6 +181,22 @@ processes:
           description: Tool versions of the download and formatting, stored with the database and re-emitted when the store is reused; absent for a store built before BugBuster recorded them (software_versions.yml then says not recorded)
           pattern: "versions.yml"
 
+  - name: FORMAT_PANRES_DB
+    description: Runs bin/panres_db_reformat.sh - downloads the sequences and tables of the pinned PanRes release from its Zenodo record (five files, about 20 MB), checks each file's md5 and the release in version.txt. The metal / biocide subset is written from this folder in the run (PANRES_METAL_BIOCIDE)
+    input:
+      - key:
+          type: value
+          description: PanRes registry key (params.panres_db), e.g. v3.0.0
+    output:
+      - panres_db:
+          type: directory
+          description: PanRes files as Zenodo gives them (panres_proteins.faa, panres_genes.fa, PanGenes.tsv, PanProteins.tsv, version.txt)
+          pattern: "panres_db"
+      - versions:
+          type: file
+          description: Tool versions of the download, stored with the database and re-emitted when the store is reused
+          pattern: "versions.yml"
+
   - name: DOWNLOAD_DEEPARG_DB
     description: Downloads the DeepARG data with deeparg download_data into deeparg_db/; the download is unversioned, so versions.yml records the tool version and the download date
     input: []

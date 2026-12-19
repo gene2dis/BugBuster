@@ -374,6 +374,50 @@ process FORMAT_AMRFINDERPLUS_DB {
         """
 }
 
+process FORMAT_PANRES_DB {
+    tag "format_panres_db"
+    container 'community.wave.seqera.io/library/wget:1.21.4--c8b4f4320c34b13d'
+
+    label 'process_download'
+
+    input:
+        val(key)
+
+    output:
+        path("panres_db"), emit: panres_db
+        // Tool versions, stored with the database and re-emitted when the store
+        // is reused (roadmap Phase 29, CL1)
+        path("versions.yml"), emit: versions, optional: true
+
+    script:
+        def entry = params.panres_ref_db[key]
+        """
+        # The versions first, so a version line can never fail a finished
+        # download (bin/db_tool_version.sh prints 'unknown' instead)
+        cat <<-END_VERSIONS > versions.yml
+        "${task.process}":
+            wget: \$(db_tool_version.sh wget)
+        END_VERSIONS
+
+        ${entry["fmtscript"]} \\
+            '${entry["url"]}' \\
+            '${entry["files"]}' \\
+            '${entry["version"]}'
+        """
+
+    stub:
+        """
+        cat <<-END_VERSIONS > versions.yml
+        "${task.process}":
+            wget: 1.21.4
+        END_VERSIONS
+
+        mkdir panres_db
+        touch panres_db/panres_proteins.faa panres_db/panres_genes.fa panres_db/PanGenes.tsv panres_db/PanProteins.tsv
+        echo '# PanRes – version ${params.panres_ref_db[key]["version"]}' > panres_db/version.txt
+        """
+}
+
 process DOWNLOAD_DEEPARG_DB {
 
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?

@@ -1,0 +1,57 @@
+name: metal_biocide_genes
+description: The metal / biocide resistance genes of one assembly (bin/metal_biocide_genes.py; roadmap Phase 36b, MR3) - per Pyrodigal gene the best PanRes hit by bit score at the identity and coverage cutoffs, and AMRFinderPlus's STRESS rows of subtype METAL or BIOCIDE, joined by gene id (found_by amrfinderplus, panres or both). Also counts the best PanRes hits by identity band
+keywords:
+  - metal resistance
+  - biocide resistance
+  - contigs
+  - amrfinderplus
+  - panres
+tools:
+  - pandas:
+      description: Python data analysis library
+      homepage: https://pandas.pydata.org
+      documentation: https://pandas.pydata.org/docs/
+      doi: "10.5281/zenodo.3509134"
+      licence: ["BSD-3-Clause"]
+
+input:
+  - meta:
+      type: map
+      description: Assembly metadata; id is the sample name, coassembly or the co-assembly group's label
+  - diamond:
+      type: file
+      description: DIAMOND_PANRES's table of the assembly
+      pattern: "*.panres.blastp.tsv"
+  - amrfinderplus:
+      type: file
+      description: The assembly's AMRFinderPlus table, named <id>.amrfinderplus.tsv (its STRESS rows are read)
+      pattern: "*.amrfinderplus.tsv"
+  - gff:
+      type: file
+      description: The assembly's Pyrodigal genes, named <id>.gff.gz (gene coordinates)
+      pattern: "*.gff.gz"
+  - panres_faa:
+      type: file
+      description: PanRes's metal / biocide proteins; staged with the labels and not read here
+      pattern: "panres_metal_biocide.faa"
+  - panres_labels:
+      type: file
+      description: Labels of the PanRes metal / biocide proteins (gene, class, compound, E. coli homolog flag, source)
+      pattern: "panres_metal_biocide_labels.tsv"
+
+output:
+  - genes:
+      type: file
+      description: One row per metal / biocide gene (header-only when the assembly has none)
+      pattern: "*.metal_biocide_genes.tsv"
+  - bands:
+      type: file
+      description: Genes per class and identity band of the best PanRes hit, at the coverage cutoff
+      pattern: "*.metal_biocide_identity_bands.tsv"
+  - versions:
+      type: file
+      description: Software versions (python, pandas)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

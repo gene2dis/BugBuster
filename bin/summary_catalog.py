@@ -171,10 +171,20 @@ STAGES = [
         "key": "isescan", "title": "IS elements on the ARG-bearing contigs (ISEScan)",
         "params": "--isescan_prediction (needs an assembly and an ARG tool on the contigs; ARG columns with "
                   "--contig_tax_and_arg)",
-        "processes": ["ARG_CONTIG_SUBSET", "NFCORE_ISESCAN"],
+        "processes": ["ARG_CONTIG_SUBSET", "ISESCAN_CONTIG_SUBSET", "NFCORE_ISESCAN"],
         "summary": "arg_contig_is_elements (IS elements on the ARG-bearing contigs per family); arg_contig_mobile "
                    f"column arg_genes_near_is (ARG genes within {IS_NEAR_KB} of an IS element; needs "
                    "--contig_tax_and_arg)",
+    },
+    {
+        "key": "metal_biocide_contigs", "title": "Metal and biocide resistance genes on the contigs",
+        "params": "--metal_biocide_contigs (needs an assembly; turns AMRFinderPlus on), --panres_db, "
+                  "--metal_biocide_min_identity, --metal_biocide_min_coverage",
+        "processes": ["PANRES_METAL_BIOCIDE", "DIAMOND_PANRES", "METAL_BIOCIDE_GENES", "METAL_BIOCIDE_CONTIG_REPORT"],
+        "summary": "metal_biocide_contig (each gene with its class, compound, the source that found it and the "
+                   "contig's bin, plasmid / virus call, integron and nearest IS element when those tools ran), "
+                   "metal_biocide_cooccurrence (the genes on a contig with an ARG gene), "
+                   "metal_biocide_contig_identity (genes per identity band of the best PanRes hit)",
     },
     {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",

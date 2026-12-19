@@ -112,6 +112,24 @@ bold label names the full entry below (search for it).
   select contigs for ISEScan, and the report says so. It reads the CARD database of `--rgi_prediction`
   (`--rgi_card_version`, `--custom_rgi_card_db`); about 0.016 CPU-hours per Mbp, under 2 GB. Runs without the
   option keep every output as before.
+- **Metal and biocide resistance genes on the contigs** (`--metal_biocide_contigs`, off by default; needs an
+  assembly; roadmap Phases 36a/36b). Two sources, joined by Pyrodigal gene: AMRFinderPlus's stress genes of subtype
+  METAL or BIOCIDE (the flag turns AMRFinderPlus on) and DIAMOND 2.1.13 `blastp --very-sensitive` against the 748
+  metal / biocide proteins of PanRes 3.0.0 (new registry entry `--panres_db v3.0.0`, 19 MB from Zenodo, each file
+  checked by md5; `--custom_panres_db` takes a directory of the PanRes files), the best hit kept at
+  `--metal_biocide_min_identity` (90) and `--metal_biocide_min_coverage` (80). Results in
+  `05_arg_prediction/contig_level/metal_biocide/<sample>/` and
+  `05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv`, which adds the bin, geNomad's call, the
+  integron, the nearest IS element and the ARG genes on the same contig, each from the tool that ran; with
+  `--isescan_prediction` ISEScan also reads the contigs of these genes (`<sample>.isescan_contigs.tsv`, written by
+  the new `ISESCAN_CONTIG_SUBSET`, which takes `ARG_CONTIG_SUBSET`'s place in such a run), and
+  `arg_contig_is_elements` keeps counting the ARG-bearing contigs. ISEScan's E-values depend on its input's size, so
+  with both flags an IS element close to its cutoff can change on an ARG-bearing contig (127 of 129 elements
+  unchanged on six assemblies); a run without the flag keeps its ISEScan input, tables and cached tasks. The summary gains `metal_biocide_contig`,
+  `metal_biocide_cooccurrence` (a gene an ARG tool itself calls is marked and does not count) and
+  `metal_biocide_contig_identity` (genes at 50-70, 70-90 and >= 90 % identity). Metals and biocides are two
+  classes; none of these genes enters an ARG table, tier or count. Runs without the option keep every output as
+  before.
 - **IS elements near the contig ARGs** (`--isescan_prediction`, off by default; needs an assembly and an ARG tool on
   the contigs, `--contig_tax_and_arg`, `--arg_bin_clustering` or `--amrfinderplus_prediction`; roadmap Phases 32a/32b,
   issue #84). ISEScan 1.7.3 (nf-core `isescan`) runs on the contigs of each assembly that carry a DeepARG hit or an

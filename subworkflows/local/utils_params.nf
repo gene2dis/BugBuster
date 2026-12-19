@@ -208,6 +208,41 @@ def parseBinners() {
     return names.collect { b -> b.toString().trim().toLowerCase() }.findAll { b -> b }.unique()
 }
 
+// true when AMRFinderPlus runs on the contigs: its own flag, or
+// --metal_biocide_contigs, whose metal / biocide genes come in part from
+// AMRFinderPlus's stress rows (roadmap Phase 36b, MR3). Every gate of the
+// contig AMRFinderPlus run and of its database reads this, not the flag
+def contigAmrfinderplusOn() {
+    return flagOn(params.amrfinderplus_prediction) || flagOn(params.metal_biocide_contigs)
+}
+
+// The launch error of --metal_biocide_contigs, or null: it needs an assembly,
+// cutoffs between 0 and 100, and a --custom_panres_db that holds the PanRes
+// files the metal / biocide subset is written from
+def metalBiocideError() {
+    if (!flagOn(params.metal_biocide_contigs)) {
+        return null
+    }
+    if (params.assembly_mode == 'none') {
+        return "--metal_biocide_contigs requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'"
+    }
+    def bad = ['metal_biocide_min_identity', 'metal_biocide_min_coverage'].find { name ->
+        def text = params[name].toString()
+        !text.isNumber() || (text as BigDecimal) < 0 || (text as BigDecimal) > 100
+    }
+    if (bad) {
+        return "--${bad} must be a number between 0 and 100 (a percentage), got '${params[bad]}'".toString()
+    }
+    if (params.custom_panres_db) {
+        def panres_dir = file(params.custom_panres_db)
+        def missing = ['panres_proteins.faa', 'PanGenes.tsv', 'PanProteins.tsv'].findAll { name -> !panres_dir.resolve(name).exists() }
+        if (missing) {
+            return "--custom_panres_db ${params.custom_panres_db} lacks ${missing.join(', ')}: give the directory of the PanRes files as Zenodo provides them (panres_proteins.faa, PanGenes.tsv, PanProteins.tsv, version.txt)".toString()
+        }
+    }
+    return null
+}
+
 // true when the summary reads argNorm's CARD mapping of ARGs-OAP or DeepARG
 // hits: ARGNORM_SARG runs with ARGs-OAP, ARGNORM_DEEPARG with the contig
 // DeepARG step (--contig_tax_and_arg or --arg_bin_clustering with an

@@ -1,6 +1,6 @@
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    CONTIG AMR AND MOBILE ELEMENTS SUBWORKFLOW (roadmap Phase 32b, CT1-CT3; 34b, CT4)
+    CONTIG AMR AND MOBILE ELEMENTS SUBWORKFLOW (roadmap Phase 32b, CT1-CT3; 34b, CT4; 36b, MR3)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     AMRFinderPlus (--amrfinderplus_prediction), RGI (--rgi_contig_prediction),
     IntegronFinder (--integronfinder_prediction) and ISEScan
@@ -29,6 +29,17 @@
           reports use only the distance from an ARG gene to an IS element on
           the same contig). ARG_CONTIG_SUBSET takes the contigs with a DeepARG
           hit or an AMRFinderPlus AMR row; an assembly without any is skipped.
+        - Metal / biocide resistance genes (--metal_biocide_contigs, which
+          also turns AMRFinderPlus on): DIAMOND blastp of the Pyrodigal
+          proteins on PanRes's metal / biocide proteins, joined by gene id
+          with AMRFinderPlus's STRESS rows of subtype METAL or BIOCIDE
+          (METAL_BIOCIDE_GENES, one table per assembly). Their contigs join
+          ISEScan's set: ISESCAN_CONTIG_SUBSET then takes ARG_CONTIG_SUBSET's
+          place, which a run without the flag keeps untouched (its tasks and
+          ISEScan's stay cached on -resume). METAL_BIOCIDE_CONTIG_REPORT then writes one table
+          with each gene's bin, plasmid / virus call, integron, nearest IS
+          element and the ARG genes of its contig, from the tools that ran;
+          it needs no contig taxonomy. None of this changes an ARG table.
         Assemblies without contigs are skipped. The nf-core modules report
         their versions on the topic channel.
 
@@ -41,6 +52,10 @@
         rgi_card_db:      the loaded CARD database (PREPARE_DATABASES)
         run_deeparg:      whether DeepARG runs on the contigs (ISEScan waits
                           for its table)
+        panres_mb:        [PanRes metal / biocide proteins, labels]
+                          (PREPARE_DATABASES; empty without the flag)
+        genomad_tables:   geNomad's summaries, for the metal / biocide report
+        contig_bins:      [meta, <id>_contig_bins.tsv], for the same report
 
     OUTPUTS:
         amrfinderplus:   [meta, AMRFinderPlus table]
@@ -49,7 +64,8 @@
         is_tables:       ISEScan .tsv tables
         summary_reports: the tables RESULTS_SUMMARY reads (argNorm's, with
                          --contig_tax_and_arg; IntegronFinder's .summary,
-                         ISEScan's .tsv)
+                         ISEScan's .tsv; the metal / biocide report's two
+                         tables and ISEScan's contig list)
         versions:        Tool version information
 ----------------------------------------------------------------------------------------
 */
@@ -59,8 +75,12 @@ include { ARGNORM as ARGNORM_AMRFINDERPLUS             } from '../../modules/loc
 include { RGI_MAIN                                      } from '../../modules/local/rgi_main/main'
 include { INTEGRONFINDER as NFCORE_INTEGRONFINDER       } from '../../modules/nf-core/integronfinder/main'
 include { ARG_CONTIG_SUBSET                             } from '../../modules/local/arg_contig_subset/main'
+include { ISESCAN_CONTIG_SUBSET                         } from '../../modules/local/isescan_contig_subset/main'
 include { ISESCAN as NFCORE_ISESCAN                     } from '../../modules/nf-core/isescan/main'
-include { flagOn; hasFastaRecord                        } from './utils_params'
+include { DIAMOND_PANRES                                } from '../../modules/local/diamond_panres/main'
+include { METAL_BIOCIDE_GENES                           } from '../../modules/local/metal_biocide_genes/main'
+include { METAL_BIOCIDE_CONTIG_REPORT                   } from '../../modules/local/metal_biocide_contig_report/main'
+include { contigAmrfinderplusOn; flagOn; hasFastaRecord } from './utils_params'
 
 // [meta, contigs] with at least one record; logs the assemblies left out (a
 // warning, or an info line for a subset that is empty by design)
@@ -88,6 +108,9 @@ workflow CONTIG_AMR_MOBILE {
     amrfinderplus_db // channel: path(database)
     rgi_card_db      // channel: path(database)
     run_deeparg      // boolean
+    panres_mb        // channel: [ path(faa), path(labels) ]
+    genomad_tables   // channel: path(table)
+    contig_bins      // channel: [ val(meta), path(labels) ]
 
     main:
     ch_versions      = channel.empty()
@@ -96,7 +119,10 @@ workflow CONTIG_AMR_MOBILE {
     ch_rgi           = channel.empty()   // rgi main tables, for the contig report
     ch_integrons     = channel.empty()   // .integrons tables, for the contig report
     ch_is            = channel.empty()   // ISEScan .tsv tables, for the contig report
-    def run_amrfinderplus = flagOn(params.amrfinderplus_prediction)
+    ch_metal_biocide = channel.empty()   // [meta, metal / biocide genes table]
+    // --metal_biocide_contigs turns AMRFinderPlus on: its stress rows are one of the two sources
+    def run_amrfinderplus = contigAmrfinderplusOn()
+    def run_metal_biocide = flagOn(params.metal_biocide_contigs)
 
     if ( run_amrfinderplus ) {
         NFCORE_AMRFINDERPLUS_RUN(
@@ -117,6 +143,21 @@ workflow CONTIG_AMR_MOBILE {
         if ( flagOn(params.contig_tax_and_arg) ) {
             ch_reports = ch_reports.mix(ARGNORM_AMRFINDERPLUS.out.tsv.map { _meta, tsv -> tsv })
         }
+    }
+
+    if ( run_metal_biocide ) {
+        ch_panres = panres_mb
+            .ifEmpty { error "ERROR: no PanRes database. --custom_panres_db must be a directory of the PanRes files (panres_proteins.faa, PanGenes.tsv, PanProteins.tsv, version.txt); without it the --panres_db release is downloaded." }
+            .first()
+        DIAMOND_PANRES(
+            withContigs(contigs, "No contigs for <id>: skipping the metal / biocide gene search", true)
+                .join(proteins)
+                .map { meta, _fasta, faa -> [meta, faa] },
+            ch_panres
+        )
+        METAL_BIOCIDE_GENES(DIAMOND_PANRES.out.tsv.join(ch_amrfinderplus).join(gff), ch_panres)
+        ch_metal_biocide = METAL_BIOCIDE_GENES.out.genes
+        ch_versions = ch_versions.mix(DIAMOND_PANRES.out.versions.first(), METAL_BIOCIDE_GENES.out.versions.first())
     }
 
     if ( flagOn(params.rgi_contig_prediction) ) {
@@ -141,16 +182,50 @@ workflow CONTIG_AMR_MOBILE {
     if ( flagOn(params.isescan_prediction) ) {
         // one table per contig ARG tool that selects contigs (DeepARG, AMRFinderPlus; not RGI, owner 2026-12-09): an assembly is emitted once it has them all (not when every
         // ARG task of the run is done), in file-name order, so -resume finds ARG_CONTIG_SUBSET and ISEScan cached
-        def n_arg_tables = (run_deeparg ? 1 : 0) + (run_amrfinderplus ? 1 : 0)
+        // with --metal_biocide_contigs the contigs with a metal / biocide gene join the set (one more table per
+        // assembly) through ISESCAN_CONTIG_SUBSET; without it the channel, the process and its script are as
+        // before (a task's hash covers the script block's source and the bin/ script it calls)
+        def n_arg_tables = (run_deeparg ? 1 : 0) + (run_amrfinderplus ? 1 : 0) + (run_metal_biocide ? 1 : 0)
         ch_arg_tables = deeparg
             .map { meta, files -> [meta, [files].flatten().find { f -> f.name.endsWith('.out.mapping.ARG') }] }
-            .mix(ch_amrfinderplus)
+            .mix(ch_amrfinderplus, ch_metal_biocide)
             .groupTuple(size: n_arg_tables, remainder: true, sort: { a, b -> a.name <=> b.name })
-        ARG_CONTIG_SUBSET(contigs.join(ch_arg_tables))
-        ch_versions = ch_versions.mix(ARG_CONTIG_SUBSET.out.versions.first())
-        NFCORE_ISESCAN(withContigs(ARG_CONTIG_SUBSET.out.contigs, "No ARG-bearing contig in <id>: ISEScan skipped", false))
+        def ch_is_contigs = channel.empty()
+        if ( run_metal_biocide ) {
+            ISESCAN_CONTIG_SUBSET(contigs.join(ch_arg_tables))
+            ch_is_contigs = ISESCAN_CONTIG_SUBSET.out.contigs
+            ch_reports = ch_reports.mix(ISESCAN_CONTIG_SUBSET.out.reasons.map { _meta, table -> table })
+            ch_versions = ch_versions.mix(ISESCAN_CONTIG_SUBSET.out.versions.first())
+        } else {
+            ARG_CONTIG_SUBSET(contigs.join(ch_arg_tables))
+            ch_is_contigs = ARG_CONTIG_SUBSET.out.contigs
+            ch_versions = ch_versions.mix(ARG_CONTIG_SUBSET.out.versions.first())
+        }
+        NFCORE_ISESCAN(withContigs(ch_is_contigs, "No ARG-bearing contig in <id>: ISEScan skipped", false))
         ch_is = NFCORE_ISESCAN.out.tsv.map { _meta, table -> table }
         ch_reports = ch_reports.mix(ch_is)
+    }
+
+    if ( run_metal_biocide ) {
+        // one table for the run, as the ARG contig report: every assembly's genes with the tables of the tools
+        // that ran (all found by file name)
+        METAL_BIOCIDE_CONTIG_REPORT(
+            ch_metal_biocide.map { _meta, table -> table }
+                .mix(
+                    METAL_BIOCIDE_GENES.out.bands,
+                    ch_amrfinderplus.map { _meta, table -> table },
+                    deeparg.map { _meta, files -> [files].flatten().find { f -> f.name.endsWith('.out.mapping.ARG') } },
+                    ch_rgi,
+                    ch_integrons,
+                    ch_is,
+                    genomad_tables,
+                    contig_bins.map { _meta, labels -> labels },
+                    gff.map { _meta, genes -> genes }
+                )
+                .collect(sort: true)
+        )
+        ch_reports = ch_reports.mix(METAL_BIOCIDE_CONTIG_REPORT.out.genes, METAL_BIOCIDE_CONTIG_REPORT.out.bands)
+        ch_versions = ch_versions.mix(METAL_BIOCIDE_CONTIG_REPORT.out.versions)
     }
 
     emit:

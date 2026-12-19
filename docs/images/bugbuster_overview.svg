@@ -268,6 +268,11 @@
     <text class="n" x="65" y="15">BlobTools</text>
     <text class="d" x="65" y="28">tables, blob plots</text>
   </g>
+  <g class="box" transform="translate(804,616)">
+    <rect width="184" height="36" rx="6"/>
+    <text class="n" x="92" y="15">Metal / biocide genes</text>
+    <text class="d" x="92" y="28">AMRFinderPlus, PanRes</text>
+  </g>
 
   <text class="rl" x="364" y="683">Mobile</text>
   <g class="box" transform="translate(452,662)">

@@ -296,9 +296,10 @@ def to_float(value):
         return 0.0
 
 
-def amrfinderplus_tables():
+def amrfinderplus_tables(select=None, extra=None):
     """{sample: frame of its AMRFinderPlus AMR rows, one per gene: Sample, contig_name, gene_id and
-    AMRFINDERPLUS_COLS}. A row is placed on the Pyrodigal gene by its Protein id; a row called from the contig
+    AMRFINDERPLUS_COLS}. select(frame) -> row mask takes other rows than the AMR ones, and extra
+    ({source column: output column}) adds columns (bin/metal_biocide_genes.py: the STRESS rows and their Subtype). A row is placed on the Pyrodigal gene by its Protein id; a row called from the contig
     sequence (Protein id NA: an allele or exact match found by the nucleotide search) on the gene of the same
     contig that overlaps at least half the shorter of the two; with no such gene its gene_id stays empty. Several
     rows on one gene keep the best: exact or allele matches first, then the higher coverage and identity."""
@@ -306,12 +307,13 @@ def amrfinderplus_tables():
     for path in sorted(glob.glob(f'*{AMRFINDERPLUS_SUFFIX}')):
         sample = path[:-len(AMRFINDERPLUS_SUFFIX)]
         df = read_tsv(path)
-        frame = pd.DataFrame(columns=['Sample', 'contig_name', 'gene_id'] + AMRFINDERPLUS_COLS)
+        source = dict(AMRFINDERPLUS_SOURCE, **(extra or {}))
+        frame = pd.DataFrame(columns=['Sample', 'contig_name', 'gene_id'] + list(source.values()))
         if not df.empty:
-            missing = ({'Protein id', 'Contig id', 'Type'} | set(AMRFINDERPLUS_SOURCE)) - set(df.columns)
+            missing = ({'Protein id', 'Contig id', 'Type'} | set(source)) - set(df.columns)
             if missing:
                 sys.exit(f"ERROR: {path} is not an AMRFinderPlus table (no {', '.join(sorted(missing))})")
-            df = df[df['Type'] == 'AMR']
+            df = df[df['Type'] == 'AMR'] if select is None else df[select(df)]
         if not df.empty:
             coords = gene_coordinates(sample, 'AMRFinderPlus table')
             by_contig = {}
@@ -333,7 +335,7 @@ def amrfinderplus_tables():
                         if overlap >= 0.5 * min(b - a + 1, stop - start + 1) and overlap > best:
                             gene, best = g, overlap
                 row = {'Sample': sample, 'contig_name': contig, 'gene_id': gene}
-                row.update({col: r[src] for src, col in AMRFINDERPLUS_SOURCE.items()})
+                row.update({col: r[src] for src, col in source.items()})
                 rows.append(row)
             frame = pd.DataFrame(rows, columns=frame.columns)
             frame['_rank'] = frame['amrfinderplus_method'].map(method_rank)
