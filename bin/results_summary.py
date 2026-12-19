@@ -109,6 +109,8 @@ from summary_argnorm import (NA_NO_CARD, align_tiers, annotate_card, arg_contig_
                              load_argnorm_amrfinderplus, rgi_contig_hits, sarg_calls, unmapped_warning)
 from summary_nonpareil import load_nonpareil, low_coverage, merge_nonpareil, sample_columns  # noqa: E402
 import summary_depth  # noqa: E402
+from summary_metal_biocide import (load_metal_biocide, metal_biocide_contig_table, metal_biocide_cooccurrence_table,
+                                   metal_biocide_identity_table)
 from summary_contigs import (arg_contig_hosts_table, arg_contig_is_elements_table,  # noqa: E402
                              arg_contig_long_table, arg_rows, contig_integrons_table, contig_mobile_table,
                              has_amrfinderplus, has_checkv, has_genomad, has_integron, has_isescan, has_rgi_contig,
@@ -604,6 +606,19 @@ def method_notes(ctx):
                      f"the ARG genes within {IS_NEAR_KB} of one (arg_genes_near_is). ISEScan's E-value "
                      "cutoffs depend on how much sequence it searches, so elements near the cutoff, and its "
                      "complete / partial call, can change with the set of contigs.")
+    if "metal_biocide_contig" in t:
+        notes.append(f"Metal and biocide resistance genes on the contigs{where('metal_biocide_contigs')}: two "
+                     "sources on the Pyrodigal genes, joined by gene id (metal_biocide_contig, found_by). "
+                     "AMRFinderPlus's stress genes of subtype METAL or BIOCIDE at its own curated cutoffs, and "
+                     "DIAMOND blastp on the metal / biocide proteins of PanRes, best hit by bit score at the "
+                     "identity and coverage cutoffs of the run (90 % and 80 % of the PanRes protein by default). "
+                     "At these cutoffs both find genes close to their reference organisms; "
+                     "metal_biocide_contig_identity gives the genes whose best PanRes hit lies below. Many PanRes "
+                     "entries are chromosomal genes of Enterobacteriaceae (panres_ecoli_homolog = 1): a hint, not "
+                     "a filter. metal_biocide_cooccurrence lists the genes on a contig with an ARG gene; a gene "
+                     "an ARG tool itself calls an ARG is marked and not counted as co-occurring. The bin, "
+                     "plasmid / virus, integron and IS columns are present when those tools ran. These genes are "
+                     "in no ARG table, tier or count.")
     if "arg_contig_amrfinderplus" in t:
         notes.append(f"Contig ARGs, second tool: AMRFinderPlus{where('amrfinderplus')} in combined mode (the contigs "
                      "with their Pyrodigal proteins and GFF, so allele and exact matches of the nucleotide sequence "
@@ -738,6 +753,7 @@ def main(argv=None):
         contig_table = load_contig_table(root)
         integrons = load_integrons(root)
         is_elements = load_is_elements(root)
+        metal_biocide = load_metal_biocide(root)
         contig_args = arg_rows(contig_table)
         assembly = load_assembly(root)
         mags = load_mags(root)
@@ -774,6 +790,7 @@ def main(argv=None):
                                 ("rgi_contig", has_rgi_contig(contig_table)),
                                 ("integronfinder", integrons is not None or has_integron(contig_table)),
                                 ("isescan", is_elements is not None or has_isescan(contig_table)),
+                                ("metal_biocide_contigs", metal_biocide is not None),
                                 ("dereplication", derep is not None),
                                 # no table of its own: MetaBAT2's depth columns (the binning tables)
                                 ("multisample", "MULTISAMPLE_SPLIT_DEPTH" in processes
@@ -790,7 +807,7 @@ def main(argv=None):
                         # AMRFinderPlus' argNorm rows serve only arg_contig_amrfinderplus, built from the contig
                         # table's amrfinderplus columns (--contig_tax_and_arg): without them they are not read
                         "an_dran": an_dran, "an_amr": an_amr if has_amrfinderplus(contig_table) else None,
-                        "integrons": integrons, "is_elements": is_elements,
+                        "integrons": integrons, "is_elements": is_elements, "metal_biocide": metal_biocide,
                         "func": func, "mc": mc, "contig_args": contig_args,
                         "contig_table": contig_table, "assembly": assembly, "mags": mags, "derep": derep,
                         "clusters": clusters,
@@ -1216,6 +1233,15 @@ def main(argv=None):
     if mobile is not None:
         tables["arg_contig_mobile"] = (mobile, False)
 
+    # ---- metal / biocide resistance genes on the contigs (roadmap Phase 36b, MR3): tables of their own, from the
+    # stage's own report; nothing here feeds an ARG table, tier or count
+    mb_parts = [(b["label"], b["metal_biocide"]) for b in batches]
+    mb_contig = metal_biocide_contig_table(mb_parts)
+    if mb_contig is not None:
+        tables["metal_biocide_contig"] = (mb_contig, False)
+        tables["metal_biocide_cooccurrence"] = (metal_biocide_cooccurrence_table(mb_contig), False)
+        tables["metal_biocide_contig_identity"] = (metal_biocide_identity_table(mb_parts), False)
+
     # ---- read-level functional profile and MicrobeCensus
     func = merge_read_functional([b["func"] for b in batches])
     mc_parts = [b["mc"] for b in batches if not b["mc"].empty]
@@ -1478,6 +1504,8 @@ def main(argv=None):
                                   and "integronfinder" not in b["found"] for b in batches),
             "isescan": any((b["assembly"] is not None or "contig_arg" in b["found"])
                            and "isescan" not in b["found"] for b in batches),
+            "metal_biocide_contigs": any((b["assembly"] is not None or "contig_arg" in b["found"])
+                                         and "metal_biocide_contigs" not in b["found"] for b in batches),
         },
     }
     ctx["method_notes"], arg_notes = method_notes(ctx)

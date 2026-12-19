@@ -177,6 +177,16 @@ STAGES = [
                    "--contig_tax_and_arg)",
     },
     {
+        "key": "metal_biocide_contigs", "title": "Metal and biocide resistance genes on the contigs",
+        "params": "--metal_biocide_contigs (needs an assembly; turns AMRFinderPlus on), --panres_db, "
+                  "--metal_biocide_min_identity, --metal_biocide_min_coverage",
+        "processes": ["PANRES_METAL_BIOCIDE", "DIAMOND_PANRES", "METAL_BIOCIDE_GENES", "METAL_BIOCIDE_CONTIG_REPORT"],
+        "summary": "metal_biocide_contig (each gene with its class, compound, the source that found it and the "
+                   "contig's bin, plasmid / virus call, integron and nearest IS element when those tools ran), "
+                   "metal_biocide_cooccurrence (the genes on a contig with an ARG gene), "
+                   "metal_biocide_contig_identity (genes per identity band of the best PanRes hit)",
+    },
+    {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",
         "params": "--arg_bin_clustering (needs binning)",
         "processes": ["BIN_ARG_SPLIT", "ARG_FASTA_FORMATTER", "CLUSTERING"],
