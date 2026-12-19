@@ -20,6 +20,8 @@ include { DOWNLOAD_DEEPARG_DB     } from '../../modules/local/format_db/main'
 include { FORMAT_CHECKM2_DB       } from '../../modules/local/format_db/main'
 include { FORMAT_GUNC_DB          } from '../../modules/local/format_db/main'
 include { FORMAT_CHECKV_DB        } from '../../modules/local/format_db/main'
+include { FORMAT_PANRES_DB             } from '../../modules/local/format_db/main'
+include { PANRES_METAL_BIOCIDE         } from '../../modules/local/panres_metal_biocide/main'
 include { FORMAT_AMRFINDERPLUS_DB } from '../../modules/local/format_db/main'
 include { FORMAT_EGGNOG_DB        } from '../../modules/local/format_db/main'
 include { FORMAT_DBCAN_DB         } from '../../modules/local/format_db/main'
@@ -35,7 +37,7 @@ include { RGI_LOAD                } from '../../modules/local/rgi_load/main'
 include { RGI_LOAD_WILDCARD       } from '../../modules/local/rgi_load_wildcard/main'
 include { BOWTIE2_BUILD_COMBINED  } from '../../modules/local/bowtie2_build_combined/main'
 include { BWAMEM3_BUILD_COMBINED  } from '../../modules/local/bwamem3_build_combined/main'
-include { flagOn; taxonomicProfilers; sourmashCustomFiles; argNormCardNeeded; hostRefDb; phixRefDb } from './utils_params'
+include { contigAmrfinderplusOn; flagOn; taxonomicProfilers; sourmashCustomFiles; argNormCardNeeded; hostRefDb; phixRefDb } from './utils_params'
 
 // The versions file a database process stores with its database (re-emitted
 // when the store is reused), or, for a store built before the processes wrote
@@ -60,6 +62,7 @@ workflow PREPARE_DATABASES {
     ch_genomad_db       = channel.empty()
     ch_checkv_db        = channel.empty()
     ch_amrfinderplus_db = channel.empty()
+    ch_panres_mb = channel.empty()   // [metal / biocide proteins, labels]
     ch_gtdbtk_db        = channel.empty()
     ch_checkm2_db       = channel.empty()
     ch_gunc_db          = channel.empty()
@@ -291,7 +294,7 @@ workflow PREPARE_DATABASES {
     }
     // AMRFinderPlus on the contigs: the pinned database version, indexed in
     // the tool's image (its version is reported by NFCORE_AMRFINDERPLUS_RUN)
-    if ( flagOn(params.amrfinderplus_prediction) ) {
+    if ( contigAmrfinderplusOn() ) {
         if ( params.custom_amrfinderplus_db ) {
             ch_amrfinderplus_db = channel.fromPath(params.custom_amrfinderplus_db, type: 'dir', checkIfExists: true)
         } else {
@@ -299,6 +302,23 @@ workflow PREPARE_DATABASES {
             ch_versions = ch_versions.mix(storedVersions(
                 FORMAT_AMRFINDERPLUS_DB.out.versions, 'FORMAT_AMRFINDERPLUS_DB'))
         }
+    }
+    // Metal / biocide genes on the contigs: PanRes's files (the pinned Zenodo
+    // record, or a directory of them), then their metal / biocide proteins and
+    // labels, written in the run from either
+    if ( flagOn(params.metal_biocide_contigs) ) {
+        if ( params.custom_panres_db ) {
+            ch_panres_db = channel.fromPath(params.custom_panres_db, type: 'dir', checkIfExists: true)
+        } else {
+            ch_panres_db = FORMAT_PANRES_DB(channel.of(params.panres_db)).panres_db
+            ch_versions = ch_versions.mix(storedVersions(
+                FORMAT_PANRES_DB.out.versions, 'FORMAT_PANRES_DB'))
+        }
+        PANRES_METAL_BIOCIDE(ch_panres_db)
+        ch_panres_mb = PANRES_METAL_BIOCIDE.out.subset
+        ch_versions = ch_versions.mix(PANRES_METAL_BIOCIDE.out.versions)
+        ch_versions = ch_versions.mix(channel.of([ 'PREPARE_DATABASES', 'panres_db',
+            params.custom_panres_db ? "custom (${file(params.custom_panres_db).name})" : params.panres_ref_db[params.panres_db]["dbversion"] ]))
     }
 
     //
@@ -511,6 +531,7 @@ workflow PREPARE_DATABASES {
     genomad_db             = ch_genomad_db
     checkv_db              = ch_checkv_db
     amrfinderplus_db       = ch_amrfinderplus_db
+    panres_mb              = ch_panres_mb            // [panres_metal_biocide.faa, labels.tsv]
     gtdbtk_db              = ch_gtdbtk_db
     checkm2_db             = ch_checkm2_db
     gunc_db                = ch_gunc_db

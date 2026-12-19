@@ -1,0 +1,122 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    METAL_BIOCIDE_CONTIG_REPORT Module Test (roadmap Phase 36b, MR3)
+
+    The run-level table of the metal / biocide genes with their context, on
+    the public class 1 integron of tests/data/integronfinder (assembly
+    sampleI): METAL_BIOCIDE_GENES's table of it (made in setup), AMRFinderPlus's
+    real table (the four ARG cassettes), the Pyrodigal GFF and IntegronFinder's
+    real .integrons table. qacEdelta1, in the integron's 3' conserved segment,
+    must be placed in the complete integron: the integron positive control.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test METAL_BIOCIDE_CONTIG_REPORT Process"
+    script "../../modules/local/metal_biocide_contig_report/main.nf"
+    process "METAL_BIOCIDE_CONTIG_REPORT"
+
+    setup {
+        run("PANRES_METAL_BIOCIDE") {
+            script "../../modules/local/panres_metal_biocide/main.nf"
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/panres_mini", checkIfExists: true)
+                """
+            }
+        }
+        run("DIAMOND_PANRES") {
+            script "../../modules/local/diamond_panres/main.nf"
+            process {
+                """
+                input[0] = [ [ id: 'sampleI' ], file("${projectDir}/tests/data/metal_biocide/sampleI.faa.gz", checkIfExists: true) ]
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+        run("METAL_BIOCIDE_GENES") {
+            script "../../modules/local/metal_biocide_genes/main.nf"
+            process {
+                """
+                input[0] = DIAMOND_PANRES.out.tsv.map { meta, tsv ->
+                    [ meta, tsv, file("${projectDir}/tests/data/metal_biocide/sampleI.amrfinderplus.tsv", checkIfExists: true),
+                      file("${projectDir}/tests/data/integronfinder/sampleI.gff.gz", checkIfExists: true) ] }
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+    }
+
+    test("the gene in the complete integron, with the contig's four ARG genes") {
+        when {
+            process {
+                """
+                input[0] = METAL_BIOCIDE_GENES.out.genes.map { meta, tsv -> tsv }
+                    .mix(METAL_BIOCIDE_GENES.out.bands)
+                    .mix(channel.of(
+                        file("${projectDir}/tests/data/metal_biocide/sampleI.amrfinderplus.tsv", checkIfExists: true),
+                        file("${projectDir}/tests/data/integronfinder/sampleI.gff.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/integronfinder/sampleI_filtered_contigs.integrons", checkIfExists: true)))
+                    .collect()
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.genes[0]).name == 'Contig_metal_biocide_genes.tsv'
+            def lines = path(process.out.genes[0]).readLines().collect { l -> l.split('\t', -1) as List }
+            def rows = lines.drop(1).collect { r -> [lines[0], r].transpose().collectEntries() }
+            assert rows.size() == 1
+            def g = rows[0]
+            assert [g.Sample, g.gene_id, g.gene, g.found_by] == ['sampleI', 'OQ116833.1_5', 'qacEdelta1', 'both']
+            assert [g.integron_id, g.integron_type] == ['integron_01', 'complete']
+            assert [g.is_arg, g.contig_other_arg_genes, g.arg_tools] == ['0', '4', 'amrfinderplus']
+            assert g.contig_other_args.split(';').toList().sort() == ['aadA1', 'blaVIM-4', 'dfrA1', 'sul1']
+            // only IntegronFinder's columns: no bin, geNomad or IS table was given
+            assert !lines[0].any { c -> c in ['bin', 'mobile_class', 'is_distance_bp'] }
+            def bands = path(process.out.bands[0]).readLines()
+            assert bands.size() == 7 && bands[0].startsWith('Sample\tclass\tidentity_band')
+            assert path(process.out.versions[0]).text.contains('pandas:')
+        }
+    }
+
+    test("the genes alone: no context column but the ARG ones, with no ARG tool read") {
+        when {
+            process {
+                """
+                input[0] = METAL_BIOCIDE_GENES.out.genes.map { meta, tsv -> tsv }
+                    .mix(METAL_BIOCIDE_GENES.out.bands)
+                    .collect()
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out.genes[0]).readLines().collect { l -> l.split('\t', -1) as List }
+            assert !lines[0].any { c -> c in ['bin', 'mobile_class', 'integron_id', 'is_distance_bp'] }
+            assert lines[0].takeRight(5) == ['is_arg', 'arg_called_by', 'contig_other_arg_genes', 'contig_other_args', 'arg_tools']
+            assert lines[1][lines[0].indexOf('gene')] == 'qacEdelta1'
+        }
+    }
+
+    test("stub writes the two tables") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = METAL_BIOCIDE_GENES.out.genes.map { meta, tsv -> tsv }.collect()
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.genes[0]).name == 'Contig_metal_biocide_genes.tsv'
+            assert file(process.out.bands[0]).name == 'Contig_metal_biocide_identity_bands.tsv'
+        }
+    }
+}

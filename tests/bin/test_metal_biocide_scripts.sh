@@ -1,0 +1,280 @@
+#!/bin/bash
+#
+# Tests for the scripts of --metal_biocide_contigs (roadmap Phase 36b, MR1 and
+# MR3), run in the report image their modules pin:
+#   bin/panres_metal_biocide.py       the metal / biocide subset of PanRes
+#   bin/metal_biocide_genes.py        best PanRes hit + AMRFinderPlus stress rows per gene
+#   bin/metal_biocide_contig_report.py  the genes with bin, plasmid / virus, integron, IS and ARG context
+#   bin/arg_contig_subset.py          the metal / biocide contigs in ISEScan's set
+# Fixtures are written here (synthetic), except the integron positive control
+# of tests/data/integronfinder (a public class 1 integron and IntegronFinder's
+# real output on it).
+#
+set -euo pipefail
+
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+REPO_DIR="$( cd "${SCRIPT_DIR}/../.." && pwd )"
+IMG=$(grep -o "'community.wave.seqera.io/library/python_pandas[^']*'" "${REPO_DIR}/modules/local/metal_biocide_genes/main.nf" | tr -d "'" | head -1)
+if [ -z "${IMG}" ]; then
+    echo "ERROR: no report image found in modules/local/metal_biocide_genes/main.nf" >&2
+    exit 1
+fi
+
+WORK=$(mktemp -d)
+cleanup() { rm -rf "${WORK}"; }
+trap cleanup EXIT
+
+PASS=0
+FAIL=0
+ok() { echo "✓ $1"; PASS=$((PASS + 1)); }
+ko() { echo "✗ $1"; FAIL=$((FAIL + 1)); }
+
+run() {
+    # run <workdir> <script> [args...]: the script in the report image, from <workdir>
+    local dir="$1" script="$2"; shift 2
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "${REPO_DIR}/bin:/pipeline_bin:ro" \
+        -v "${dir}:/work" -w /work "${IMG}" python3 "/pipeline_bin/${script}" "$@"
+}
+passes() {  # passes <desc> <workdir> <script> [args...]
+    local desc="$1" dir="$2"; shift 2
+    if run "${dir}" "$@" > "${dir}/run.log" 2>&1; then ok "${desc}"; else ko "${desc}: $(tail -3 "${dir}/run.log")"; fi
+}
+fails() {  # fails <desc> <message> <workdir> <script> [args...]: nonzero exit with <message>, no traceback
+    local desc="$1" msg="$2" dir="$3"; shift 3
+    if run "${dir}" "$@" > "${dir}/run.log" 2>&1; then
+        ko "${desc}: expected a failure"
+    elif ! grep -qF -- "${msg}" "${dir}/run.log"; then
+        ko "${desc}: failed without '${msg}': $(tail -2 "${dir}/run.log")"
+    elif grep -q 'Traceback (most recent call last)' "${dir}/run.log"; then
+        ko "${desc}: a traceback, not its own error"
+    else
+        ok "${desc}"
+    fi
+}
+check() {  # check <desc> <python expression over t(path) -> list of dict rows>
+    local desc="$1" expr="$2"
+    if python3 - "$expr" <<'PY'
+import csv, sys
+def t(path):
+    with open(path, newline="") as fh:
+        return list(csv.DictReader(fh, delimiter="\t"))
+def header(path):
+    with open(path) as fh:
+        return fh.readline().rstrip("\n").split("\t")
+sys.exit(0 if eval(sys.argv[1]) else 1)
+PY
+    then ok "${desc}"; else ko "${desc}"; fi
+}
+
+echo "=== metal / biocide script test suite ==="
+
+#
+# panres_metal_biocide.py
+#
+echo "--- panres_metal_biocide.py ---"
+P="${WORK}/panres"; mkdir -p "${P}/db" "${P}/nometal" "${P}/v3"
+GH=$'PanGene\tdisplay_name\thas_length\tmember_of_PanGeneCluster\tis_from_database\tsame_as_OriginalGene\tis_discarded\tdiscard_reason\tAntibioticResistanceMechanism\tAntibioticResistanceClass\tAntibioticResistancePhenotype\tResistanceType'
+PH=$'PanProtein\ttranslates_from_PanGene\tis_ecoli_homolog\thas_length\tmember_of_PanProteinCluster'
+{
+    printf '%s\n' "${GH}"
+    printf 'pan_1\tmerA\t9\tcl1\tMegaRes|MetalRes\tx\t0\t\t\t\tMercury\tMetalResistanceGene\n'
+    printf 'pan_2\tqacB\t9\tcl2\tCARD|MegaRes\tx\t0\t\t\tQuaternary_Ammonium_Compounds_(Qacs)|Quinolone\tNorfloxacin\tBiocideResistanceGene|AntimicrobialResistanceGene\n'
+    printf 'pan_3\tsodB\t9\tcl3\tMegaRes\tx\t0\t\t\tPeroxide\tSelenium\tMetalResistanceGene|BiocideResistanceGene\n'
+    printf 'pan_4\tcopA\t9\tcl4\tMetalRes\tx\t1\tnot complete\t\t\tCopper\tMetalResistanceGene\n'
+    printf 'pan_5\tblaTEM\t9\tcl5\tResFinder\tx\t0\t\t\tBeta_Lactam\tAmpicillin\tAntimicrobialResistanceGene\n'
+    printf 'pan_6\tgolS\t9\tcl6\tCARD\tx\t0\t\t\tAminoglycoside\tGold|Gentamicin\tMetalResistanceGene|AntimicrobialResistanceGene\n'
+} > "${P}/db/PanGenes.tsv"
+{
+    printf '%s\n' "${PH}"
+    for i in 1 2 3 4 5 6; do printf 'PAN%s\tpan_%s\t%s\t3\tPANCL%s\n' "$i" "$i" "$([ "$i" = 3 ] && echo 1 || echo 0)" "$i"; done
+} > "${P}/db/PanProteins.tsv"
+for i in 1 2 3 4 5 6; do printf '>PAN%s some description\nMKV\nLL*\n' "$i"; done > "${P}/db/panres_proteins.faa"
+passes "panres subset: a directory without version.txt is accepted" "${P}" panres_metal_biocide.py db out
+check "panres subset: retained metal / biocide proteins only (no discarded, no drug-only gene)" \
+    "[r['id'] for r in t('${P}/out_labels.tsv')] == ['PAN1', 'PAN2', 'PAN3', 'PAN6']"
+check "panres subset: class, with +drug as its own column" \
+    "[(r['class'], r['also_drug']) for r in t('${P}/out_labels.tsv')] == [('metal', '0'), ('biocide', '1'), ('metal+biocide', '0'), ('metal', '1')]"
+check "panres subset: compound = metals' element names, biocides' classes as PanRes writes them" \
+    "[r['compound'] for r in t('${P}/out_labels.tsv')] == ['Mercury', 'Quaternary_Ammonium_Compounds_(Qacs);Quinolone', 'Selenium;Peroxide', 'Gold']"
+check "panres subset: gene, source, E. coli homolog flag and length" \
+    "[(r['gene'], r['source'], r['ecoli_homolog'], r['length_aa']) for r in t('${P}/out_labels.tsv')][2] == ('sodB', 'MegaRes', '1', '5')"
+[ "$(tr '\n' ' ' < "${P}/out.faa")" = ">PAN1 MKVLL >PAN2 MKVLL >PAN3 MKVLL >PAN6 MKVLL " ] \
+    && ok "panres subset: FASTA of the same proteins, one line each, no stop symbol" || ko "panres subset FASTA: $(tr '\n' ' ' < "${P}/out.faa")"
+cp "${P}"/db/* "${P}/v3/" && printf '# PanRes – version 3.0.0\n' > "${P}/v3/version.txt"
+fails "panres subset: release 3.0.0 with another number of proteins fails" "PanRes 3.0.0: 4 metal / biocide proteins, expected 748" "${P}" panres_metal_biocide.py v3 out
+cp "${P}/db/PanProteins.tsv" "${P}/nometal/" && cp "${P}/db/panres_proteins.faa" "${P}/nometal/"
+{ printf '%s\n' "${GH}"; sed -n 6p "${P}/db/PanGenes.tsv"; } > "${P}/nometal/PanGenes.tsv"
+fails "panres subset: no metal or biocide gene fails" "ERROR: no metal or biocide resistance protein" "${P}" panres_metal_biocide.py nometal out
+rm "${P}/nometal/PanProteins.tsv"
+fails "panres subset: a missing table fails and names it" "ERROR: PanProteins.tsv not found" "${P}" panres_metal_biocide.py nometal out
+cut -f1-6 "${P}/db/PanGenes.tsv" > "${P}/nometal/PanGenes.tsv" && cp "${P}/db/PanProteins.tsv" "${P}/nometal/"
+fails "panres subset: a table without PanRes's columns fails" "ERROR: PanGenes.tsv: not a PanRes table (lacks is_discarded" "${P}" panres_metal_biocide.py nometal out
+
+#
+# metal_biocide_genes.py
+#
+echo "--- metal_biocide_genes.py ---"
+G="${WORK}/genes"; mkdir -p "${G}"
+LABELS=$'id\tgene\tclass\talso_drug\tcompound\tpangene\tsource\tecoli_homolog\tlength_aa'
+{
+    printf '%s\n' "${LABELS}"
+    printf 'PAN1\tmerA\tmetal\t0\tMercury\tpan_1\tMegaRes|MetalRes\t0\t100\n'
+    printf 'PAN2\tqacB\tbiocide\t1\tQuaternary_Ammonium_Compounds_(Qacs);Quinolone\tpan_2\tCARD\t0\t100\n'
+    printf 'PAN3\tsodB\tmetal+biocide\t0\tSelenium;Peroxide\tpan_3\tMegaRes\t1\t100\n'
+} > "${G}/labels.tsv"
+DH=$'qseqid\tsseqid\tpident\tlength\tqlen\tslen\tqstart\tqend\tsstart\tsend\tevalue\tbitscore'
+{
+    printf '%s\n' "${DH}"
+    # c1_1: two hits; the one with the higher bit score (PAN1, 92 %) is the gene's, not the more identical PAN3
+    printf 'c1_1\tPAN3\t99.0\t50\t100\t100\t1\t50\t1\t50\t1e-20\t80\n'
+    printf 'c1_1\tPAN1\t92.0\t95\t100\t100\t1\t95\t3\t97\t1e-50\t180\n'
+    # c1_2: passes; also an AMRFinderPlus stress gene (found_by both)
+    printf 'c1_2\tPAN2\t95.5\t85\t100\t100\t1\t85\t1\t85\t1e-40\t150\n'
+    # c2_1: 60 % identity at 90 % coverage: below the cutoff, in the 50-70 band (metal and biocide)
+    printf 'c2_1\tPAN3\t60.0\t90\t100\t100\t1\t90\t1\t90\t1e-20\t90\n'
+    # c2_2: 95 % identity over half the PanRes protein: no gene and in no band
+    printf 'c2_2\tPAN1\t95.0\t50\t60\t100\t1\t50\t1\t50\t1e-20\t95\n'
+    # c2_3: 75 % identity at 80 % coverage: the 70-90 band
+    printf 'c2_3\tPAN1\t75.0\t80\t100\t100\t1\t80\t11\t90\t1e-20\t99\n'
+} > "${G}/sampleM.panres.blastp.tsv"
+AH=$'Protein id\tContig id\tStart\tStop\tStrand\tElement symbol\tElement name\tScope\tType\tSubtype\tClass\tSubclass\tMethod\tTarget length\tReference sequence length\t% Coverage of reference\t% Identity to reference\tAlignment length\tClosest reference accession\tClosest reference name\tHMM accession\tHMM description'
+{
+    printf '%s\n' "${AH}"
+    printf 'c1_2\tc1\t400\t700\t+\tqacEdelta1\tquaternary ammonium compound efflux SMR transporter QacE delta 1\tplus\tSTRESS\tBIOCIDE\tQUATERNARY AMMONIUM\tQUATERNARY AMMONIUM\tEXACTP\t115\t115\t100.00\t100.00\t115\tWP_1\tx\tNA\tNA\n'
+    # called from the nucleotide sequence (Protein id NA): placed on the gene it overlaps, c3_1
+    printf 'NA\tc3\t110\t390\t+\tsilE\tsilver-binding protein SilE\tplus\tSTRESS\tMETAL\tCOPPER/SILVER\tCOPPER/SILVER\tBLASTX\t93\t143\t65.00\t97.00\t93\tWP_2\tx\tNA\tNA\n'
+    # on no predicted gene: kept with an empty gene id and its own coordinates
+    printf 'NA\tc3\t2000\t2300\t-\tarsD\tarsenite efflux transporter metallochaperone ArsD\tplus\tSTRESS\tMETAL\tARSENIC\tARSENITE\tINTERNAL_STOP\t78\t120\t65.00\t92.31\t78\tWP_3\tx\tNA\tNA\n'
+    # not metal / biocide rows: heat, acid, virulence, an ARG
+    printf 'c3_2\tc3\t500\t800\t+\thsp20\tsmall heat shock protein\tplus\tSTRESS\tHEAT\tNA\tNA\tBLASTP\t100\t100\t100.00\t99.00\t100\tWP_4\tx\tNA\tNA\n'
+    printf 'c3_3\tc3\t900\t1200\t+\tasr\tacid resistance protein\tplus\tSTRESS\tACID\tNA\tNA\tHMM\t100\t100\t100.00\t67.00\t100\tWP_5\tx\tNA\tNA\n'
+    printf 'c1_3\tc1\t800\t1100\t+\tblaTEM-1\tclass A beta-lactamase TEM-1\tcore\tAMR\tAMR\tBETA-LACTAM\tBETA-LACTAM\tALLELEP\t286\t286\t100.00\t100.00\t286\tWP_6\tx\tNA\tNA\n'
+} > "${G}/sampleM.amrfinderplus.tsv"
+gff() {  # gff <file> <contig:n:start:stop>...
+    local out="$1"; shift
+    { echo "##gff-version 3"; local g c n a b
+      for g in "$@"; do IFS=: read -r c n a b <<< "$g"; printf '%s\tpyrodigal\tCDS\t%s\t%s\t.\t+\t0\tID=%s_%s;partial=00\n' "$c" "$a" "$b" "$c" "$n"; done
+    } | gzip -c > "${out}"
+}
+gff "${G}/sampleM.gff.gz" c1:1:10:310 c1:2:400:700 c1:3:800:1100 c2:1:1:300 c2:2:400:580 c2:3:600:900 c3:1:100:400 c3:2:500:800 c3:3:900:1200
+passes "genes: PanRes hits and AMRFinderPlus stress rows joined" "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv
+GT="${G}/sampleM.metal_biocide_genes.tsv"
+check "genes: one row per gene, in contig order; heat, acid and AMR rows left out" \
+    "[(r['gene_id'], r['gene'], r['found_by']) for r in t('${GT}')] == [('c1_1', 'merA', 'panres'), ('c1_2', 'qacEdelta1', 'both'), ('c3_1', 'silE', 'amrfinderplus'), ('', 'arsD', 'amrfinderplus')]"
+check "genes: the best hit is the one with the highest bit score" \
+    "t('${GT}')[0]['panres_id'] == 'PAN1' and t('${GT}')[0]['panres_identity'] == '92.0' and t('${GT}')[0]['panres_coverage'] == '95.0'"
+check "genes: class and compound of each source; AMRFinderPlus's class in PanRes's spelling is not repeated" \
+    "[(r['class'], r['compound'], r['also_drug']) for r in t('${GT}')] == [('metal', 'Mercury', '0'), ('biocide', 'Quaternary_Ammonium_Compounds_(Qacs);Quinolone', '1'), ('metal', 'Copper;Silver', ''), ('metal', 'Arsenic', '')]"
+check "genes: identity is PanRes's when it found the gene, else AMRFinderPlus's; both kept in their columns" \
+    "[(r['identity'], r['amrfinderplus_identity']) for r in t('${GT}')] == [('92.0', ''), ('95.5', '100.00'), ('97.00', '97.00'), ('92.31', '92.31')]"
+check "genes: coordinates from the Pyrodigal gene, or the call's own without a gene; subtype and subclass kept" \
+    "[(r['contig_name'], r['start'], r['stop'], r['amrfinderplus_subtype'], r['amrfinderplus_subclass']) for r in t('${GT}')][2:] == [('c3', '100', '400', 'METAL', 'COPPER/SILVER'), ('c3', '2000', '2300', 'METAL', 'ARSENITE')]"
+check "genes: identity bands of the best hits at the coverage cutoff, per class" \
+    "[(r['class'], r['identity_band'], r['genes']) for r in t('${G}/sampleM.metal_biocide_identity_bands.tsv')] == [('metal', '50-70', '1'), ('metal', '70-90', '1'), ('metal', '>=90', '1'), ('biocide', '50-70', '1'), ('biocide', '70-90', '0'), ('biocide', '>=90', '1')]"
+passes "genes: lower cutoffs" "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity 60 --min-coverage 50
+check "genes: lower cutoffs keep the genes below the defaults" \
+    "[r['gene_id'] for r in t('${GT}')] == ['c1_1', 'c1_2', 'c2_1', 'c2_2', 'c2_3', 'c3_1', '']"
+check "genes: a metal+biocide PanRes protein gives one row in both classes" \
+    "[r['class'] for r in t('${GT}') if r['gene_id'] == 'c2_1'] == ['metal+biocide']"
+fails "genes: a cutoff outside 0-100 fails" "ERROR: --min-identity must be between 0 and 100" "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity 120
+E="${WORK}/empty"; mkdir -p "${E}"
+cp "${G}/labels.tsv" "${E}/" && printf '%s\n' "${DH}" > "${E}/sampleE.panres.blastp.tsv" && : > "${E}/sampleE.amrfinderplus.tsv"
+passes "genes: no hit and an empty AMRFinderPlus table (no GFF needed)" "${E}" metal_biocide_genes.py sampleE sampleE.panres.blastp.tsv labels.tsv
+check "genes: header-only table, and six band rows of zero" \
+    "t('${E}/sampleE.metal_biocide_genes.tsv') == [] and header('${E}/sampleE.metal_biocide_genes.tsv')[:3] == ['Sample', 'contig_name', 'gene_id'] and [r['genes'] for r in t('${E}/sampleE.metal_biocide_identity_bands.tsv')] == ['0'] * 6"
+rm "${E}/sampleE.amrfinderplus.tsv"
+fails "genes: no AMRFinderPlus table fails" "ERROR: no AMRFinderPlus table for sampleE" "${E}" metal_biocide_genes.py sampleE sampleE.panres.blastp.tsv labels.tsv
+cp "${G}/sampleM.panres.blastp.tsv" "${E}/sampleE.panres.blastp.tsv" && : > "${E}/sampleE.amrfinderplus.tsv"
+fails "genes: PanRes hits without a Pyrodigal GFF fail" "but no Pyrodigal GFF (sampleE.gff.gz)" "${E}" metal_biocide_genes.py sampleE sampleE.panres.blastp.tsv labels.tsv
+printf 'a\tb\n1\t2\n' > "${E}/bad.tsv"
+fails "genes: a table that is not DIAMOND's fails" "is not the PanRes DIAMOND table (lacks qseqid" "${E}" metal_biocide_genes.py sampleE bad.tsv labels.tsv
+fails "genes: a table that is not the label table fails" "is not a PanRes metal / biocide label table" "${E}" metal_biocide_genes.py sampleE sampleE.panres.blastp.tsv bad.tsv
+
+#
+# metal_biocide_contig_report.py
+#
+echo "--- metal_biocide_contig_report.py ---"
+run "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv > /dev/null 2>&1
+R="${WORK}/report"; mkdir -p "${R}/alone" "${R}/all"
+cp "${G}"/sampleM.metal_biocide_*.tsv "${G}/sampleM.amrfinderplus.tsv" "${G}/sampleM.gff.gz" "${R}/alone/"
+passes "report: the genes with AMRFinderPlus alone (no other tool ran)" "${R}/alone" metal_biocide_contig_report.py
+RT="${R}/alone/Contig_metal_biocide_genes.tsv"
+check "report: no bin, geNomad, integron or IS column without those tools" \
+    "not [c for c in header('${RT}') if c in ('bin', 'mobile_class', 'integron_id', 'is_distance_bp')] and header('${RT}')[-5:] == ['is_arg', 'arg_called_by', 'contig_other_arg_genes', 'contig_other_args', 'arg_tools']"
+check "report: the ARG gene of the contig (AMRFinderPlus's AMR row) is another gene of c1's two genes" \
+    "[(r['gene_id'], r['is_arg'], r['contig_other_arg_genes'], r['contig_other_args'], r['arg_tools']) for r in t('${RT}')][:2] == [('c1_1', '0', '1', 'blaTEM-1', 'amrfinderplus'), ('c1_2', '0', '1', 'blaTEM-1', 'amrfinderplus')]"
+check "report: identity bands of every assembly in one table" \
+    "len(t('${R}/alone/Contig_metal_biocide_identity_bands.tsv')) == 6"
+
+# every tool: a second assembly, sampleI, is the public class 1 integron of tests/data/integronfinder, with the
+# gene of its 3' conserved segment (OQ116833.1_5, 3779-4126, inside integron_01) as a biocide gene
+A="${R}/all"
+cp "${R}/alone"/sampleM.* "${A}/"
+cp "${REPO_DIR}/tests/data/integronfinder/sampleI_filtered_contigs.integrons" "${REPO_DIR}/tests/data/integronfinder/sampleI.gff.gz" "${A}/"
+{
+    head -1 "${GT}"
+    awk -F'\t' -v OFS='\t' 'NR == 3 { $1 = "sampleI"; $2 = "OQ116833.1"; $3 = "OQ116833.1_5"; $4 = 3779; $5 = 4126; print }' "${GT}"
+    awk -F'\t' -v OFS='\t' 'NR == 2 { $1 = "sampleI"; $2 = "OQ116833.1"; $3 = "OQ116833.1_6"; $4 = 4120; $5 = 4959; print }' "${GT}"
+} > "${A}/sampleI.metal_biocide_genes.tsv"
+: > "${A}/sampleI.amrfinderplus.tsv"
+: > "${A}/sampleM_filtered_contigs.integrons"
+printf 'contig\tbin\nc1\tsampleM_binette_bin1\nc9\tsampleM_binette_bin2\n' > "${A}/sampleM_contig_bins.tsv"
+printf 'seq_name\tchromosome_score\tplasmid_score\tvirus_score\nc1\t0.1\t0.8\t0.1\nc3\t0.9\t0.05\t0.05\n' > "${A}/sampleM_filtered_contigs_aggregated_classification.tsv"
+printf 'seq_name\tlength\ttopology\tn_genes\tgenetic_code\tplasmid_score\tfdr\tn_hallmarks\tmarker_enrichment\tconjugation_genes\tamr_genes\nc1\t5000\tNo terminal repeats\t3\t11\t0.8\tNA\t1\t1.0\ttraG\tNA\n' > "${A}/sampleM_filtered_contigs_plasmid_summary.tsv"
+printf 'seq_name\tlength\ttopology\tcoordinates\tn_genes\tgenetic_code\tvirus_score\tfdr\tn_hallmarks\tmarker_enrichment\ttaxonomy\nc3|provirus_50_450\t401\tProvirus\t50-450\t1\t11\t0.9\tNA\t1\t1.0\tViruses;Caudoviricetes\n' > "${A}/sampleM_filtered_contigs_virus_summary.tsv"
+printf 'seqID\tfamily\tcluster\tisBegin\tisEnd\tisLen\tncopy4is\tstart1\tend1\tstart2\tend2\tscore\tirId\tirLen\tnGaps\torfBegin\torfEnd\tstrand\torfLen\tE-value\tE-value4copy\ttype\tov\ttir\nc1\tIS26\tIS6_1\t1500\t2320\t821\t1\t1\t14\t800\t821\t40\t14\t14\t0\t1560\t2260\t+\t700\t1e-50\t1e-50\tc\t1\tx\nc3\tIS3\tIS3_1\t3000\t4200\t1201\t1\t1\t14\t800\t821\t40\t14\t14\t0\t1560\t2260\t+\t700\t1e-50\t1e-50\tp\t1\tx\n' > "${A}/sampleM.isescan.tsv"
+printf '#ARG\tquery-start\tquery-end\tread_id\tpredicted_ARG-class\tbest-hit\tprobability\tidentity\talignment-length\talignment-bitscore\talignment-evalue\tcounts\nQACE\t1\t100\tc1_2\tmultidrug\tx|FEATURES|qacE|multidrug|QACE\t0.99\t95.0\t100\t200\t1e-50\t1\nTETA\t1\t100\tc3_9\ttetracycline\tx\t0.9\t90\t100\t200\t1e-50\t1\n' > "${A}/sampleM_contigs_deep_arg.out.mapping.ARG"
+printf 'ORF_ID\tContig\tStart\tStop\tOrientation\tCut_Off\tPass_Bitscore\tBest_Hit_Bitscore\tBest_Hit_ARO\tBest_Identities\tARO\tModel_type\tSNPs_in_Best_Hit_ARO\tOther_SNPs\tDrug Class\tResistance Mechanism\tAMR Gene Family\tPredicted_DNA\tPredicted_Protein\tCARD_Protein_Sequence\tPercentage Length of Reference Sequence\tID\tModel_ID\tNudged\tNote\tHit_Start\tHit_End\tAntibiotic\nc1_2 # 400 # 700 # 1 # ID=1_2\t\t\t\t\tStrict\t100\t210\tqacEdelta1\t100.0\t3005010\tprotein homolog model\tn/a\tn/a\tdisinfecting agents and antiseptics\tantibiotic efflux\tSMR\t\tM\tM\t100.0\tx\t1\t\t\t\t\t\n' > "${A}/sampleM.rgi_main.txt"
+passes "report: every tool's table" "${A}" metal_biocide_contig_report.py
+RT="${A}/Contig_metal_biocide_genes.tsv"
+row() { echo "[r for r in t('${RT}') if r['Sample'] == '$1' and r['gene'] == '$2'][0]"; }
+check "report: the columns of each tool that ran, between the gene columns and the ARG columns" \
+    "header('${RT}')[-15:] == ['bin', 'mobile_class', 'plasmid_score', 'virus_score', 'provirus', 'integron_id', 'integron_type', 'is_nearest_family', 'is_nearest_type', 'is_distance_bp', 'is_arg', 'arg_called_by', 'contig_other_arg_genes', 'contig_other_args', 'arg_tools']"
+check "report: the gene in the integron's 3' conserved segment is in the complete integron; the next gene, outside its span, is not" \
+    "$(row sampleI qacEdelta1)['integron_id'] == 'integron_01' and $(row sampleI qacEdelta1)['integron_type'] == 'complete' and $(row sampleI merA)['integron_id'] == ''"
+check "report: an assembly IntegronFinder ran on without an integron has empty integron columns" \
+    "all(r['integron_id'] == '' for r in t('${RT}') if r['Sample'] == 'sampleM')"
+check "report: bin and geNomad's plasmid call and scores of the contig" \
+    "[$(row sampleM merA)[c] for c in ('bin', 'mobile_class', 'plasmid_score', 'virus_score')] == ['sampleM_binette_bin1', 'plasmid', '0.8', '0.1']"
+check "report: an unbinned chromosome contig, and the provirus region the gene overlaps" \
+    "[$(row sampleM silE)[c] for c in ('bin', 'mobile_class', 'provirus')] == ['', 'chromosome', '50-450'] and $(row sampleM arsD)['provirus'] == ''"
+check "report: the nearest IS element and its distance (0 when the gene overlaps it)" \
+    "[$(row sampleM merA)[c] for c in ('is_nearest_family', 'is_nearest_type', 'is_distance_bp')] == ['IS26', 'complete', '1190'] and $(row sampleM arsD)['is_distance_bp'] == '700' and $(row sampleM arsD)['is_nearest_type'] == 'partial'"
+check "report: a gene an ARG tool itself calls is marked with the tools, and is not among the contig's other ARG genes" \
+    "[$(row sampleM qacEdelta1)[c] for c in ('is_arg', 'arg_called_by', 'contig_other_arg_genes', 'contig_other_args')] == ['1', 'deeparg;rgi', '1', 'blaTEM-1']"
+check "report: a gene that is not an ARG counts the ARG genes of its contig; arg_tools names the tools read" \
+    "[$(row sampleM merA)[c] for c in ('is_arg', 'contig_other_arg_genes', 'contig_other_args', 'arg_tools')] == ['0', '2', 'QACE;blaTEM-1', 'deeparg;amrfinderplus;rgi'] and $(row sampleM silE)['contig_other_args'] == 'TETA'"
+check "report: an assembly without a table of a tool has blanks, not an error" \
+    "$(row sampleI qacEdelta1)['bin'] == '' and $(row sampleI qacEdelta1)['is_distance_bp'] == '' and $(row sampleI qacEdelta1)['mobile_class'] == ''"
+N="${R}/none"; mkdir -p "${N}"
+fails "report: no genes table fails" "ERROR: no *.metal_biocide_genes.tsv table" "${N}" metal_biocide_contig_report.py
+printf 'Sample\tcontig_name\n' > "${N}/x.metal_biocide_genes.tsv"
+fails "report: a table that is not a genes table fails" "is not a metal / biocide genes table (lacks gene_id" "${N}" metal_biocide_contig_report.py
+
+#
+# arg_contig_subset.py: the contigs with a metal / biocide gene join ISEScan's
+# set only with --metal-biocide; without it the AMR filter and the output are
+# as before
+#
+echo "--- arg_contig_subset.py ---"
+S="${WORK}/subset"; mkdir -p "${S}"
+printf '>c1\nACGT\n>c2\nAC\nGT\n>c3\nAAAA\n>c4\nCCCC\n' > "${S}/contigs.fa"
+cp "${G}/sampleM.amrfinderplus.tsv" "${GT}" "${S}/"
+run "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv > /dev/null 2>&1 && cp "${GT}" "${S}/"
+passes "subset: ARG tables alone, as before" "${S}" arg_contig_subset.py contigs.fa arg.fa --amrfinderplus sampleM.amrfinderplus.tsv
+[ "$(grep '>' "${S}/arg.fa" | tr '\n' ' ')" = ">c1 " ] && [ ! -e "${S}/reasons.tsv" ] \
+    && ok "subset: without --metal-biocide the stress rows select no contig and no list is written" || ko "subset without the table: $(grep '>' "${S}/arg.fa" | tr '\n' ' ')"
+grep -q "1 of the contigs carry an ARG gene (1 named by the ARG tables), 4 bp" "${S}/run.log" \
+    && ok "subset: the log line of a run without the table is unchanged" || ko "subset log: $(cat "${S}/run.log")"
+passes "subset: with the metal / biocide genes table" "${S}" arg_contig_subset.py contigs.fa both.fa --amrfinderplus sampleM.amrfinderplus.tsv \
+    --metal-biocide sampleM.metal_biocide_genes.tsv --reasons reasons.tsv
+[ "$(grep '>' "${S}/both.fa" | tr '\n' ' ')" = ">c1 >c3 " ] && ok "subset: the contigs with a metal / biocide gene join the set" || ko "subset with the table: $(grep '>' "${S}/both.fa" | tr '\n' ' ')"
+check "subset: the list says why each contig was chosen" \
+    "[(r['contig'], r['arg'], r['metal_biocide']) for r in t('${S}/reasons.tsv')] == [('c1', '1', '1'), ('c3', '0', '1')]"
+printf 'a\tb\n' > "${S}/bad.tsv"
+fails "subset: a table without contig_name fails" "is not a metal / biocide genes table (no contig_name column)" "${S}" arg_contig_subset.py contigs.fa x.fa \
+    --amrfinderplus sampleM.amrfinderplus.tsv --metal-biocide bad.tsv
+
+echo
+echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
+[ "${FAIL}" -eq 0 ]

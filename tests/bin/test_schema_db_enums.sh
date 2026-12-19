@@ -61,6 +61,7 @@ PAIRS = {
     "genomad_db": "genomad_ref_db",
     "checkv_db": "checkv_ref_db",
     "amrfinderplus_db": "amrfinderplus_ref_db",
+    "panres_db": "panres_ref_db",
     "checkm2_db": "checkm2_ref_db",
     "gunc_db": "gunc_ref_db",
     "gtdbtk_db": "gtdbtk_ref_db",

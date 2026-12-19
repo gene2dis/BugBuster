@@ -1,0 +1,138 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    METAL_BIOCIDE_GENES and METAL_BIOCIDE_CONTIG_REPORT Module Tests
+    (roadmap Phase 36b, MR3)
+
+    The public class 1 integron of tests/data/integronfinder as assembly
+    sampleI, through the chain the pipeline runs: PanRes subset -> DIAMOND ->
+    genes -> report. Its qacEdelta1 (gene 5) is found by PanRes and by
+    AMRFinderPlus (a real combined-mode table, tests/data/metal_biocide/); the
+    four ARG cassettes of the integron are AMR rows and stay out of the genes
+    table. The report then places the gene in IntegronFinder's complete
+    integron (the integron positive control) and counts the contig's ARG genes.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test METAL_BIOCIDE_GENES Process"
+    script "../../modules/local/metal_biocide_genes/main.nf"
+    process "METAL_BIOCIDE_GENES"
+
+    setup {
+        run("PANRES_METAL_BIOCIDE") {
+            script "../../modules/local/panres_metal_biocide/main.nf"
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/panres_mini", checkIfExists: true)
+                """
+            }
+        }
+        run("DIAMOND_PANRES") {
+            script "../../modules/local/diamond_panres/main.nf"
+            process {
+                """
+                input[0] = [ [ id: 'sampleI' ], file("${projectDir}/tests/data/metal_biocide/sampleI.faa.gz", checkIfExists: true) ]
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+    }
+
+    test("qacEdelta1 found by both sources; the ARG cassettes are not metal / biocide genes") {
+        when {
+            process {
+                """
+                input[0] = DIAMOND_PANRES.out.tsv.map { meta, tsv ->
+                    [ meta, tsv, file("${projectDir}/tests/data/metal_biocide/sampleI.amrfinderplus.tsv", checkIfExists: true),
+                      file("${projectDir}/tests/data/integronfinder/sampleI.gff.gz", checkIfExists: true) ] }
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.genes[0][1]).name == 'sampleI.metal_biocide_genes.tsv'
+            def lines = path(process.out.genes[0][1]).readLines().collect { l -> l.split('\t', -1) as List }
+            def rows = lines.drop(1).collect { r -> [lines[0], r].transpose().collectEntries() }
+            assert rows.size() == 1
+            def g = rows[0]
+            assert [g.Sample, g.contig_name, g.gene_id, g.start, g.stop] == ['sampleI', 'OQ116833.1', 'OQ116833.1_5', '3779', '4126']
+            assert [g.gene, g['class'], g.also_drug, g.found_by] == ['qacEdelta1', 'biocide', '0', 'both']
+            assert [g.panres_id, g.panres_gene, g.panres_coverage] == ['PAN3617', 'qacEdelta1', '100.0']
+            assert (g.identity as Double) == 100.0
+            assert [g.amrfinderplus_symbol, g.amrfinderplus_subtype, g.amrfinderplus_method] == ['qacEdelta1', 'BIOCIDE', 'ALLELEP']
+            assert g.compound == 'Disinfecting_Agents_And_Antiseptics;Quaternary_Ammonium_Compounds_(Qacs)'
+            def bands = path(process.out.bands[0]).readLines().collect { l -> l.split('\t') as List }
+            assert bands.size() == 7
+            assert bands.find { b -> b[1] == 'biocide' && b[2] == '>=90' }[3] == '1'
+            assert bands.findAll { b -> b[1] == 'metal' }.every { b -> b[3] == '0' }
+            assert path(process.out.versions[0]).text.contains('pandas:')
+        }
+    }
+
+    test("cutoffs from ext.args: at 100 % identity and coverage qacEdelta1's hit still passes, qacE's would not") {
+        config "./metal_biocide_cutoffs.config"
+
+        when {
+            process {
+                """
+                input[0] = DIAMOND_PANRES.out.tsv.map { meta, tsv ->
+                    [ meta, tsv, file("${projectDir}/tests/data/metal_biocide/sampleI.amrfinderplus.tsv", checkIfExists: true),
+                      file("${projectDir}/tests/data/integronfinder/sampleI.gff.gz", checkIfExists: true) ] }
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out.genes[0][1]).readLines().collect { l -> l.split('\t', -1) as List }
+            assert lines.size() == 2
+            assert lines[1][lines[0].indexOf('found_by')] == 'both'
+            // the cutoff reached the script: the band table carries it
+            def bands = path(process.out.bands[0]).readLines().collect { l -> l.split('\t') as List }
+            assert bands.drop(1).every { b -> (b[4] as Double) == 100.0 }
+        }
+    }
+
+    test("a staged table under another name stops the task") {
+        when {
+            process {
+                """
+                input[0] = DIAMOND_PANRES.out.tsv.map { meta, tsv ->
+                    [ meta, tsv, file("${projectDir}/tests/data/arg_contig_subset/sampleA.amrfinderplus.tsv", checkIfExists: true),
+                      file("${projectDir}/tests/data/integronfinder/sampleI.gff.gz", checkIfExists: true) ] }
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.errorReport.contains("METAL_BIOCIDE_GENES expects sampleI.amrfinderplus.tsv and sampleI.gff.gz")
+        }
+    }
+
+    test("stub writes the two tables") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = DIAMOND_PANRES.out.tsv.map { meta, tsv ->
+                    [ meta, tsv, file("${projectDir}/tests/data/metal_biocide/sampleI.amrfinderplus.tsv", checkIfExists: true),
+                      file("${projectDir}/tests/data/integronfinder/sampleI.gff.gz", checkIfExists: true) ] }
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.genes[0][1]).name == 'sampleI.metal_biocide_genes.tsv'
+            assert file(process.out.bands[0]).name == 'sampleI.metal_biocide_identity_bands.tsv'
+        }
+    }
+}

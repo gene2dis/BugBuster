@@ -158,6 +158,31 @@
                     "help_text": "AMRFinderPlus 4.2.7 (nf-core amrfinderplus/run, patched) on each assembly's contigs together with their Pyrodigal proteins and GFF (-n -p -g, so allele calls from the nucleotide sequence are kept), --plus, no --organism, against --amrfinderplus_db; the table and its argNorm CARD mapping go to 05_arg_prediction/contig_level/amrfinderplus/<sample>/. With --contig_tax_and_arg, its AMR rows join Contig_tax_and_arg_prediction.tsv (the amrfinderplus_* columns, one row per ARG gene of either tool) and 00_summary gains arg_contig_amrfinderplus and arg_contig_method_overlap. Runs the shared Pyrodigal gene calling.",
                     "fa_icon": "fas fa-shield-virus"
                 },
+                "metal_biocide_contigs": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find metal and biocide resistance genes on the contigs: AMRFinderPlus's stress rows and DIAMOND on PanRes (needs an assembly; turns AMRFinderPlus on).",
+                    "help_text": "Two sources on each assembly's Pyrodigal genes, joined by gene id: AMRFinderPlus's STRESS rows of subtype METAL or BIOCIDE at its own cutoffs (the flag runs AMRFinderPlus on the contigs as --amrfinderplus_prediction does; acid and heat genes stay in its raw table), and DIAMOND 2.1.13 blastp --very-sensitive on the metal / biocide proteins of PanRes (--panres_db / --custom_panres_db), best hit by bit score at --metal_biocide_min_identity and --metal_biocide_min_coverage. Per assembly: 05_arg_prediction/contig_level/metal_biocide/<sample>/ (the DIAMOND table, <sample>.metal_biocide_genes.tsv with found_by = amrfinderplus, panres or both, and the genes per identity band). For the run: 05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv, one row per gene with its bin, geNomad plasmid / virus call, integron, nearest IS element and the ARG genes of its contig, each when its tool ran (no --contig_tax_and_arg needed); 00_summary gains metal_biocide_contig, metal_biocide_cooccurrence and metal_biocide_contig_identity. With --isescan_prediction the contigs with a metal / biocide gene join ISEScan's contig set. No ARG table, tier or count changes. Runs the shared Pyrodigal gene calling.",
+                    "fa_icon": "fas fa-atom"
+                },
+                "metal_biocide_min_identity": {
+                    "type": "number",
+                    "default": 90,
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Minimum identity (%) of a gene's best PanRes hit for --metal_biocide_contigs.",
+                    "help_text": "At 90 % the PanRes search finds genes close to its reference organisms; lower values return many more hits that were not verified (Phase 36a: four to fourteen times as many at 50 %). The genes per identity band (50-70, 70-90, >= 90 %) are reported whatever the cutoff. AMRFinderPlus's rows keep its own cutoffs.",
+                    "fa_icon": "fas fa-percent"
+                },
+                "metal_biocide_min_coverage": {
+                    "type": "number",
+                    "default": 80,
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Minimum share (%) of the PanRes protein the alignment must cover for --metal_biocide_contigs.",
+                    "help_text": "(send - sstart + 1) / length of the PanRes protein, on the best hit. Also the coverage the identity-band counts use.",
+                    "fa_icon": "fas fa-percent"
+                },
                 "integronfinder_prediction": {
                     "type": "boolean",
                     "default": false,
@@ -475,6 +500,13 @@
                     "description": "AMRFinderPlus database version for --amrfinderplus_prediction (see config/databases.config): NCBI's versioned folder, about 127 MB download, 245 MB indexed.",
                     "fa_icon": "fas fa-database"
                 },
+                "panres_db": {
+                    "type": "string",
+                    "default": "v3.0.0",
+                    "enum": ["v3.0.0"],
+                    "description": "PanRes release for --metal_biocide_contigs (see config/databases.config): the sequences and tables of its Zenodo record, about 20 MB.",
+                    "fa_icon": "fas fa-database"
+                },
                 "custom_genomad_db": {
                     "type": "string",
                     "format": "directory-path",
@@ -494,6 +526,13 @@
                     "format": "directory-path",
                     "description": "Path to a local, indexed AMRFinderPlus database directory (AMRProt.fa and its BLAST files, AMR.LIB, version.txt, ...); skips the download.",
                     "help_text": "A <version>/ folder written by amrfinder_update, or the amrfinderplus-db/<version>/ folder of a Bakta database, both read-only; AMRFinderPlus 4.2.7 takes database format 4.2. The version is recorded in software_versions.yml.",
+                    "fa_icon": "fas fa-folder-open"
+                },
+                "custom_panres_db": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "Path to a local directory of the PanRes files as Zenodo provides them; skips the download.",
+                    "help_text": "The directory must hold panres_proteins.faa, PanGenes.tsv and PanProteins.tsv (checked at launch); version.txt names the release. The metal / biocide proteins and their labels are written from it in each run (PANRES_METAL_BIOCIDE), as from the registry download. The directory is only read.",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "metabuli_db": {

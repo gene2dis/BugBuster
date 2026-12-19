@@ -1,0 +1,89 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    DIAMOND_PANRES Module Test (roadmap Phase 36b, MR3)
+
+    DIAMOND blastp of an assembly's proteins on PanRes's metal / biocide
+    proteins: the six Pyrodigal proteins of the public class 1 integron of
+    tests/data/integronfinder (tests/data/metal_biocide/sampleI.faa.gz)
+    against the subset of tests/data/metal_biocide/panres_mini. Gene 5 is
+    qacEdelta1 (100 % of PAN3617; qacE, PAN4223, is its second hit).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test DIAMOND_PANRES Process"
+    script "../../modules/local/diamond_panres/main.nf"
+    process "DIAMOND_PANRES"
+
+    setup {
+        run("PANRES_METAL_BIOCIDE") {
+            script "../../modules/local/panres_metal_biocide/main.nf"
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/panres_mini", checkIfExists: true)
+                """
+            }
+        }
+    }
+
+    test("every hit of each protein, with the header; no cutoff applied here") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleI' ], file("${projectDir}/tests/data/metal_biocide/sampleI.faa.gz", checkIfExists: true) ]
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.tsv[0][1]).name == 'sampleI.panres.blastp.tsv'
+            def rows = path(process.out.tsv[0][1]).readLines().collect { l -> l.split('\t') as List }
+            assert rows[0] == ['qseqid', 'sseqid', 'pident', 'length', 'qlen', 'slen', 'qstart', 'qend', 'sstart', 'send', 'evalue', 'bitscore']
+            def hits = rows.drop(1).findAll { r -> r[0] == 'OQ116833.1_5' }
+            // the best hit first: qacEdelta1 over its whole length, then qacE (below 100 %)
+            assert hits.collect { r -> r[1] } == ['PAN3617', 'PAN4223']
+            assert (hits[0][2] as Double) == 100.0 && hits[0][5] == '115' && hits[0][8] == '1' && hits[0][9] == '115'
+            assert (hits[1][2] as Double) < 100.0
+            assert path(process.out.versions[0]).text.contains('diamond: 2.1.13')
+        }
+    }
+
+    test("an assembly without a protein: header-only table") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleE' ], file("${projectDir}/tests/data/functional/empty.faa.gz", checkIfExists: true) ]
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.tsv[0][1]).readLines().size() == 1
+            assert path(process.out.tsv[0][1]).text.startsWith('qseqid\tsseqid\t')
+        }
+    }
+
+    test("stub writes the header") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'coassembly' ], file("${projectDir}/tests/data/metal_biocide/sampleI.faa.gz", checkIfExists: true) ]
+                input[1] = PANRES_METAL_BIOCIDE.out.subset
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.tsv[0][1]).name == 'coassembly.panres.blastp.tsv'
+            assert path(process.out.tsv[0][1]).readLines().size() == 1
+        }
+    }
+}

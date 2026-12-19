@@ -22,14 +22,18 @@ input:
       pattern: "*_filtered_contigs.fa"
   - arg_tables:
       type: file
-      description: The assembly's DeepARG outputs (the .out.mapping.ARG table is read, .potential.ARG is not) and / or its AMRFinderPlus table (<id>.amrfinderplus.tsv, AMR rows); at least one
-      pattern: "{*.mapping.ARG,*.amrfinderplus.tsv}"
+      description: The assembly's DeepARG outputs (the .out.mapping.ARG table is read, .potential.ARG is not) and / or its AMRFinderPlus table (<id>.amrfinderplus.tsv, AMR rows); at least one; with --metal_biocide_contigs also <id>.metal_biocide_genes.tsv, whose contigs join the set
+      pattern: "{*.mapping.ARG,*.amrfinderplus.tsv,*.metal_biocide_genes.tsv}"
 
 output:
   - contigs:
       type: file
       description: The contigs that carry an ARG gene, in the input's order (empty when none does)
       pattern: "*_arg_contigs.fa"
+  - reasons:
+      type: file
+      description: Only with a metal / biocide genes table among arg_tables (--metal_biocide_contigs) - the chosen contigs and why (contig, arg, metal_biocide; 1 or 0)
+      pattern: "*.isescan_contigs.tsv"
   - versions:
       type: file
       description: Software versions (python)

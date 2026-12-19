@@ -1,0 +1,38 @@
+name: metal_biocide_contig_report
+description: Joins the metal / biocide resistance genes of every assembly (METAL_BIOCIDE_GENES) with their context into Contig_metal_biocide_genes.tsv - the contig's bin, geNomad's plasmid / virus call and provirus overlap, the integron that holds the gene, the nearest IS element, whether an ARG tool calls the same gene an ARG, and the other ARG genes of the contig - each from its tool's table when the tool ran (bin/metal_biocide_contig_report.py; roadmap Phase 36b, MR3). Also concatenates the identity-band counts
+keywords:
+  - metal resistance
+  - biocide resistance
+  - contigs
+  - report
+  - mobile genetic elements
+tools:
+  - pandas:
+      description: Python data analysis library
+      homepage: https://pandas.pydata.org
+      documentation: https://pandas.pydata.org/docs/
+      doi: "10.5281/zenodo.3509134"
+      licence: ["BSD-3-Clause"]
+
+input:
+  - metal_biocide_data:
+      type: file
+      description: Collected inputs, found by file name - every assembly's <id>.metal_biocide_genes.tsv and <id>.metal_biocide_identity_bands.tsv, and when the tools ran <id>_contig_bins.tsv, geNomad's <id>_filtered_contigs_{aggregated_classification,plasmid_summary,virus_summary}.tsv, <id>_filtered_contigs.integrons, <id>.isescan.tsv, <id>_contigs_deep_arg.out.mapping.ARG, <id>.amrfinderplus.tsv, <id>.rgi_main.txt and the Pyrodigal <id>.gff.gz
+      pattern: "*"
+
+output:
+  - genes:
+      type: file
+      description: One row per metal / biocide gene of every assembly, with the context columns of the tools that ran
+      pattern: "Contig_metal_biocide_genes.tsv"
+  - bands:
+      type: file
+      description: Per assembly and class, the genes whose best PanRes hit lies in each identity band (50-70, 70-90, >= 90 %) at the coverage cutoff
+      pattern: "Contig_metal_biocide_identity_bands.tsv"
+  - versions:
+      type: file
+      description: Software versions (python, pandas)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"
