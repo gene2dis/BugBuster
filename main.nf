@@ -81,6 +81,7 @@ def printHelp() {
       --amrfinderplus_prediction    AMRFinderPlus (combined mode, --plus) on the contigs and their genes (default: ${params.amrfinderplus_prediction})
       --rgi_contig_prediction       RGI (rgi main, protein mode, CARD) on the genes of the contigs (default: ${params.rgi_contig_prediction})
       --metal_biocide_contigs       Metal and biocide resistance genes on the contigs: AMRFinderPlus's stress rows + DIAMOND on PanRes; turns AMRFinderPlus on (default: ${params.metal_biocide_contigs})
+      --metal_biocide_mags          Metal and biocide resistance genes per refined bin, from the contig hits; needs --include_binning and --metal_biocide_contigs (default: ${params.metal_biocide_mags})
       --metal_biocide_reads         Metal and biocide resistance genes in the reads: ARGs-OAP on PanRes's metal / biocide proteins, copies per cell (default: ${params.metal_biocide_reads})
       --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
       --isescan_prediction          IS elements on the ARG-bearing contigs with ISEScan; needs an ARG tool on the contigs (default: ${params.isescan_prediction})
@@ -243,6 +244,7 @@ def printRunConfiguration(binners_list, coassembly_groups, multisample_groups, r
     log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
     log.info "  AMRFinderPlus contigs: ${contigAmrfinderplusOn()}${contigAmrfinderplusOn() ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})${flagOn(params.amrfinderplus_prediction) ? '' : ', turned on by --metal_biocide_contigs'}" : ''}"
     log.info "  Metal/biocide contigs: ${params.metal_biocide_contigs}${flagOn(params.metal_biocide_contigs) ? " (PanRes ${params.custom_panres_db ? 'custom directory' : params.panres_db}, identity >= ${params.metal_biocide_min_identity} %, coverage >= ${params.metal_biocide_min_coverage} %)" : ''}"
+    log.info "  Metal/biocide MAGs   : ${params.metal_biocide_mags}"
     log.info "  Metal/biocide reads  : ${params.metal_biocide_reads}${flagOn(params.metal_biocide_reads) ? " (PanRes ${params.custom_panres_db ? 'custom directory' : params.panres_db}; cell estimate ${run_args_oap ? "from the SARG run" : "its own"})" : ''}"
     log.info "  Contig functional    : ${params.contig_level_functional}"
     log.info "  MAG functional (Bakta): ${params.mag_level_functional}"
@@ -879,7 +881,7 @@ workflow {
             // the bin-level ARG split (Phase 9b, L5 a / M8). From the bins
             // alone, so the split does not wait for the batched GTDB-Tk
             //
-            if ( flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering) ) {
+            if ( flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering) || flagOn(params.metal_biocide_mags) ) {
                 // A bin set with no .fa (only SKIPPED.txt) gives a header-only table
                 BIN_CONTIG_LABELS(ch_refined_bins)
                 ch_contig_bins = BIN_CONTIG_LABELS.out.labels

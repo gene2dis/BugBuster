@@ -292,6 +292,38 @@ Computed by the summary itself (`bin/summary_depth.py`) from tables it already r
 - **Limits:** the ARGs-OAP curve was within about 8 % of real subsamples; the K-MARVEL / RGI coverage model was off
   by up to 23 % on the one sample tested and reads low for RGI, so only the ARGs-OAP ratio raises the Attention item.
 
+## Metal and biocide resistance (roadmap Phases 36b-36d)
+
+Three levels, each behind its own flag and each with its own tables; one report section, "Metal and biocide
+resistance", built by `metal_biocide_section()` in `bin/summary_report.py` when any level ran.
+
+- **Tables:** reads `metal_biocide_read_long` and the `samples_qc` class totals with `metal_biocide_read_status`;
+  contigs `metal_biocide_contig`, `metal_biocide_cooccurrence`, `metal_biocide_contig_identity`; MAGs
+  `metal_biocide_mags` and the `mags` columns `n_metal_genes` / `n_biocide_genes`. The MAG tables exist only when
+  the MAG stage's own file does, never from the contig table's `bin` column.
+- **Figures:** `metal_biocide_read_heatmap` (log10 copies per cell, compounds as rows, samples as columns; hatched
+  only for a sample the stage did not run on or that could not be normalised) and
+  `metal_biocide_contig_heatmap` (log10 gene counts, compounds as rows, assemblies as columns). Both are drawn by
+  the shared `heatmap()` of `bin/summary_figures.py`, so each has its CSV and its interactive version.
+- **Compound rows:** a gene counts in full under each of its compounds, so rows do not add up to the class totals
+  (as a metal+biocide gene counts in both totals). A metal is one of PanRes's element names; any other compound
+  is a biocide compound, except that a gene of one class keeps that class (AMRFinderPlus's class names are not
+  all element names; its `Chromate` is drawn with `Chromium`). PanRes's antimicrobial drug classes, which multidrug pumps typed as biocide also carry,
+  are left out of the figures by a fixed list (`DRUG_CLASSES` in `bin/summary_metal_biocide.py`); a name that is
+  not in the list is shown, and the tables keep every compound. AMRFinderPlus's and PanRes's names of the
+  quaternary ammonium compounds are one row. The acid-resistance genes PanRes classes as biocide (gad, hde, ydeP,
+  eefA) are shown under `Acid`, with a sentence that says what they are.
+- **Text rules:** every paragraph is keyed on what ran, and "the tool did not run" is never written as "none
+  found": a context column absent from `metal_biocide_contig` means geNomad, IntegronFinder or ISEScan did not
+  run; present and empty means none of the genes is on a plasmid, in an integron or near an IS element. The read
+  part repeats what Phase 36c measured (reads are assigned among the metal / biocide proteins only; many biocide
+  genes are multidrug pumps). No Attention item, no tier, no entry in any ARG table or count.
+- **Sample pages:** two blocks, the class totals with the status (cells of `samples_qc`) and the sample's genes
+  (rows of `metal_biocide_read_long`); "not run" comes from the blank status.
+- **Not shown:** a comparison of read-level abundance with contig-level counts (different units and references),
+  and any statement about exposure: a multidrug pump or a chromosomal transporter is not evidence of selection
+  by a metal or a biocide.
+
 ## Multi-sample binning and run-level dereplication (roadmap Phase 18b, verified 2026-11-09)
 
 `--multisample_binning` gives MetaBAT2 one depth column per sample of the assembly's group (each sample aligned to the

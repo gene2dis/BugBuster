@@ -190,13 +190,23 @@ STAGES = [
                    "metal_biocide_contig_identity (genes per identity band of the best PanRes hit)",
     },
     {
+        "key": "metal_biocide_mags", "title": "Metal and biocide resistance genes per MAG",
+        "params": "--metal_biocide_mags (needs --include_binning and --metal_biocide_contigs)",
+        "processes": ["METAL_BIOCIDE_MAG_REPORT"],
+        "summary": "metal_biocide_mags (the contig-level genes whose contig is in a refined bin, with the MAG's "
+                   "quality tier, GTDB-Tk classification and cluster) and the mags columns n_metal_genes and "
+                   "n_biocide_genes",
+        "needs": "binning",
+    },
+    {
         "key": "metal_biocide_reads", "title": "Metal and biocide resistance genes in the reads",
         "params": "--metal_biocide_reads (needs no assembly; with --args_oap_prediction it reuses the SARG run's "
                   "cell estimate), --panres_db",
         "processes": ["METAL_BIOCIDE_READ_DB", "METAL_BIOCIDE_READS", "METAL_BIOCIDE_READ_REPORT"],
         "summary": "metal_biocide_read_long (each gene with reads per sample: class, compound, read hits, copies "
                    "per cell and per 16S), and the class totals in samples_qc (metal_copies_per_cell, "
-                   "biocide_copies_per_cell, metal_copies_per_16S, biocide_copies_per_16S)",
+                   "biocide_copies_per_cell, metal_copies_per_16S, biocide_copies_per_16S) with "
+                   "metal_biocide_read_status",
     },
     {
         "key": "bin_arg", "title": "MAG-level ARG clustering (assembly DeepARG hits split by MAG, MMseqs2)",

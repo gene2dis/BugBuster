@@ -651,6 +651,85 @@ nextflow_pipeline {
         }
     }
 
+    test("Metal / biocide genes per MAG: binning and the contig flag alone give the bin labels and the MAG tables") {
+        // --metal_biocide_mags (roadmap Phase 36d, MR4) with neither
+        // --contig_tax_and_arg nor --arg_bin_clustering: the flag itself
+        // turns BIN_CONTIG_LABELS on
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                nonpareil             = false
+                custom_phiX_fasta     = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta     = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode         = "assembly"
+                taxonomic_profiler    = "none"
+                include_binning       = true
+                binners               = "semibin,metabat2"
+                metal_biocide_contigs = true
+                metal_biocide_mags    = true
+                custom_panres_db      = "${projectDir}/tests/data/metal_biocide/panres_mini"
+                microbecensus         = false
+                results_summary       = true
+                max_cpus   = 4
+                max_memory = "8.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.startsWith(name) } }
+            assert count("BIN_CONTIG_LABELS (") == 2
+            assert count("CONTIG_AMR_MOBILE:METAL_BIOCIDE_CONTIG_REPORT") == 1
+            assert count("CONTIG_AMR_MOBILE:METAL_BIOCIDE_MAG_REPORT") == 1
+            assert count("DEEPARG_CONTIGS") == 0
+            def d = "${outputDir}/05_arg_prediction/bin_level/metal_biocide"
+            assert path("${d}/Mag_metal_biocide_genes.tsv").exists() && path("${d}/Mag_metal_biocide_counts.tsv").exists()
+            assert path("${outputDir}/pipeline_info/software_versions.yml").text.contains('"CONTIG_AMR_MOBILE:METAL_BIOCIDE_MAG_REPORT":') ||
+                   path("${outputDir}/pipeline_info/software_versions.yml").text.contains('METAL_BIOCIDE_MAG_REPORT')
+        }
+    }
+
+    test("Rejects metal_biocide_mags without binning") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode         = "assembly"
+                metal_biocide_contigs = true
+                metal_biocide_mags    = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("--metal_biocide_mags requires --include_binning and --metal_biocide_contigs")
+        }
+    }
+
+    test("Rejects metal_biocide_mags without the contig flag") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode      = "assembly"
+                include_binning    = true
+                metal_biocide_mags = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("--metal_biocide_mags requires --include_binning and --metal_biocide_contigs")
+        }
+    }
+
     test("Rejects metal_biocide_contigs with assembly_mode none") {
         options "-stub"
 

@@ -16,10 +16,13 @@ import pandas as pd
 
 from summary_argnorm import found_by_tools
 from summary_args import METHOD_LABELS
-from summary_common import CPGE_LABEL, IS_NEAR_KB, NA_LOW_DEPTH, die, first_value, generated_date, warn
+from summary_common import (CPGE_LABEL, IS_NEAR_BP, IS_NEAR_KB, NA_LOW_DEPTH, die, first_value, generated_date,
+                            warn)
 from summary_contigs import CHECKV_COUNTS, CHECKV_TIER_ORDER
 from summary_docs import TIER_MEANING, stage_pitfalls, table_doc, tier_basis, tier_categories
 from summary_figures import short_count
+from summary_metal_biocide import (ACID_COMPOUND, NOT_NORMALISED, READ_STATUS_COLUMN, READ_TOTAL_COLUMNS,
+                                   in_class)
 from summary_samples import sample_pages
 
 PDF_MAX_ROWS = 60
@@ -40,6 +43,7 @@ SECTIONS = [
     ("mags", "MAGs", "mags.html"),
     ("contig_args", "ARGs on contigs", "contig_args.html"),
     ("bin_args", "ARGs of MAGs", "bin_args.html"),
+    ("metal_biocide", "Metal and biocide resistance", "metal_biocide.html"),
     ("contig_functional", "Functional profile (contig level)", "contig_functional.html"),
     ("methods", "Methods", "methods.html"),
     ("dictionary", "Data dictionary", "dictionary.html"),
@@ -395,6 +399,247 @@ def bibtex(refs, keys):
                 fields.append(f"  {f} = {{{{{v}}}}}" if f == "title" else f"  {f} = {{{v}}}")
         out.append(f"@{kind}{{{k},\n" + ",\n".join(fields) + "\n}\n")
     return "\n".join(out)
+
+
+def _n(n, one, many=None):
+    """'1 gene' / '3 genes'."""
+    return f"{n:,} {one if n == 1 else (many or one + 's')}"
+
+
+def metal_biocide_section(ctx, nums, records):
+    """The section 'Metal and biocide resistance' (roadmap Phase 36d, MR5), or None when no level ran. Every
+    paragraph is keyed on the tables present; all numbers are counts of their rows."""
+    t = ctx["tables"]
+    long = t["metal_biocide_read_long"][0] if "metal_biocide_read_long" in t else None
+    contig = t["metal_biocide_contig"][0] if "metal_biocide_contig" in t else None
+    mags = t["metal_biocide_mags"][0] if "metal_biocide_mags" in t else None
+    if long is None and contig is None and mags is None:
+        return None
+    partial = ctx.get("partial", {})
+    sec = Section("metal_biocide", nums, records)
+    sec.facts = {"reads": long is not None, "contigs": contig is not None, "mags": mags is not None}
+    levels = [x for x, on in (("in the reads", long is not None), ("on the contigs", contig is not None),
+                              ("per MAG", mags is not None)) if on]
+    acid = any(ACID_COMPOUND in str(c).split(";") for d in (long, contig) if d is not None for c in d["compound"])
+    level_text = " and ".join(levels) if len(levels) < 3 else f"{levels[0]}, {levels[1]} and {levels[2]}"
+    intro = ["Genes that give resistance to metals and to biocides (disinfectants, antiseptics, quaternary "
+             f"ammonium compounds), reported {level_text}. "
+             "They are kept apart from the antimicrobial resistance genes: none is in an ARG table, tier, "
+             "method comparison or count of this report, and the read-level and contig-level results are "
+             "never merged with each other.",
+             "Reference: the proteins that PanRes types as metal or biocide resistance (748 in release 3.0.0)"
+             + (", and on the contigs also AMRFinderPlus's stress genes of subtype METAL or BIOCIDE"
+                if contig is not None else "")
+             + ". The versions of the tools are in the Methods section. A compound is an element name for a metal "
+             "and any other PanRes compound name for a biocide; the figures leave out the antimicrobial drug "
+             "classes that multidrug efflux pumps typed as biocide also carry (the tables keep them)."]
+    if acid:
+        intro.append("PanRes classes acid-resistance genes (gadA, gadB, gadC, gadE, hdeA, hdeB, ydeP, eefA) as "
+                     "biocide. They are shown under the compound Acid; they are stress-response genes of "
+                     "enteric bacteria, not disinfectant resistance.")
+    sec.lists["intro"] = intro
+
+    # ---- reads
+    if long is not None:
+        qc = t["samples_qc"][0]
+        status = qc[READ_STATUS_COLUMN].fillna("").astype(str)
+        n_ran, n_ok = int((status != "").sum()), int((status == "ok").sum())
+        n_none, n_nn = int((status == "no_hit").sum()), int((status == NOT_NORMALISED).sum())
+        first = (f"The stage ran on {n_ran:,} of {len(qc):,} samples. {_n(n_ok, 'sample')} "
+                 f"{'has' if n_ok == 1 else 'have'} reads on these proteins and a cell estimate"
+                 + (f"; {_n(n_none, 'sample')} {'has' if n_none == 1 else 'have'} no read on them" if n_none else "")
+                 + (f"; {_n(n_nn, 'sample')} could not be normalised by ARGs-OAP (no 16S or no cell estimate), so "
+                    "the abundances are blank" if n_nn else "")
+                 + f". {_n(long['panres_id'].nunique(), 'PanRes protein')} "
+                 f"{'has' if long['panres_id'].nunique() == 1 else 'have'} reads in some sample")
+        sec.lists["reads"] = [
+            first,
+            "Abundance is copies per cell (the tables also give copies per 16S rRNA gene copy), computed by "
+            "ARGs-OAP as for SARG and from the same cell estimate. The class totals are sums over the genes; a "
+            "gene of class metal+biocide counts in both, so the two totals cannot be added.",
+            "The reads are assigned among the metal / biocide proteins only, so a read of a related gene that is "
+            "not in that set (another efflux pump, for example) can be counted for one. Measured against the "
+            "whole of PanRes on three metagenomes: at most 0.6 % of the metal and 2.8 % of the biocide copies per "
+            "cell belonged to proteins PanRes types as antimicrobial resistance only, and up to 3 % of the metal "
+            "and 10 % of the biocide copies of a sample to entries PanRes took from MegaRes without a resistance "
+            "type and under another gene name.",
+            "Many biocide genes are multidrug efflux pumps that ARG databases also hold (also_drug = 1), and "
+            "many are chromosomal transporters of Enterobacteriaceae: a high biocide total says such pumps are "
+            "abundant, not that the community was exposed to a biocide. A read counts at 80 % identity or more, "
+            "so genes of organisms far from the reference ones are missed; a low value is no evidence of absence. "
+            "Do not add these copies to the SARG or CARD figures, and do not compare them with the contig-level "
+            "gene counts."]
+        sec.fig("metal_biocide_read_heatmap")
+        cols = [c for c in ["sample", "batch"] + ctx["key_meta"] + READ_TOTAL_COLUMNS + [READ_STATUS_COLUMN]
+                if c in qc.columns]
+        cols = list(dict.fromkeys(cols))
+        sec.table("read_samples", qc[cols], "samples_qc", "Metal and biocide resistance gene copies per sample: "
+                  "class totals per cell and per 16S copy, and the stage's outcome (blank: not run on the sample).")
+        top = long.assign(_v=pd.to_numeric(long["copies_per_cell"], errors="coerce")).sort_values(
+            "_v", ascending=False, kind="stable").drop(columns="_v").head(50)
+        sec.table("read_genes", top, "metal_biocide_read_long", "The sample and gene pairs with the highest copies "
+                  "per cell (" + (f"the first 50 of {len(long):,} rows" if len(long) > 50 else f"all {_n(len(long), 'row')}")
+                  + " of metal_biocide_read_long).")
+
+    # ---- contigs
+    if contig is not None:
+        n = len(contig)
+        n_asm = len(contig[["batch", "assembly"]].drop_duplicates())
+        by = contig["found_by"].value_counts()
+        homolog = int((contig["panres_ecoli_homolog"].astype(str) == "1").sum())
+        n_metal = int(in_class(contig["class"], "metal").sum())
+        n_bio = int(in_class(contig["class"], "biocide").sum())
+        where = " in the results directories where the stage ran" if partial.get("metal_biocide_contigs") else ""
+        first = (f"{_n(n, 'gene')} in {_n(n_asm, 'assembly', 'assemblies')}{where}: {n_metal:,} metal and "
+                 f"{n_bio:,} biocide (a metal+biocide gene counts in both)") if n else \
+            f"The stage ran{where} and found no metal or biocide resistance gene at its cutoffs"
+        text = [first]
+        if n:
+            text.append(f"Found by both sources: {int(by.get('both', 0)):,}; by AMRFinderPlus only: "
+                        f"{int(by.get('amrfinderplus', 0)):,}; by the PanRes search only: "
+                        f"{int(by.get('panres', 0)):,} (found_by). Genes found by both or by AMRFinderPlus, "
+                        "whose cutoffs are curated per gene, are the better supported ones. "
+                        f"{_n(homolog, 'PanRes hit')} {'is' if homolog == 1 else 'are'} to a protein PanRes flags "
+                        "as a homolog of an Escherichia coli K-12 gene (panres_ecoli_homolog = 1): usually a "
+                        "chromosomal housekeeping gene (transport, regulation, stress response), not an acquired "
+                        "resistance gene. It is a hint, not a filter.")
+        text.append("The search is by similarity to known genes at high identity, so a community far from the "
+                    "reference organisms has few or none: that is no evidence of absence.")
+        sec.lists["contigs"] = text
+        sec.fig("metal_biocide_contig_heatmap")
+        pdf_cols = [c for c in ("assembly", "contig", "gene", "class", "compound", "found_by", "identity",
+                                "panres_ecoli_homolog", "bin", "mobile_class", "integron_type", "is_distance_bp",
+                                "is_arg") if c in contig.columns]
+        sec.table("contig", contig, "metal_biocide_contig", "Metal and biocide resistance genes of the contigs, one "
+                  "row per gene.", html_rows=1000, pdf_columns=pdf_cols)
+
+        def has(col):
+            return contig[col].astype(str).str.strip() != ""
+
+        # merged results directories: a context column is blank for a directory whose tool did not run, which
+        # is not "none found". Those directories' genes are left out of the count and named.
+        missing = ctx.get("metal_biocide_missing", {})
+
+        def not_run(col):
+            return contig["batch"].isin(missing.get(col, []))
+
+        def not_run_note(col, what):
+            k = int(not_run(col).sum())
+            if not missing.get(col):
+                return ""
+            return (f" {what} did not run in {', '.join(missing[col])}: "
+                    f"{_n(k, 'gene')} of {'that directory' if len(missing[col]) == 1 else 'those directories'} "
+                    f"{'is' if k == 1 else 'are'} not counted here.")
+        mobile = []
+        if "bin" in contig.columns:
+            mobile.append(f"Bins: {int(has('bin').sum()):,} of the {int((~not_run('bin')).sum()):,} genes are on a "
+                          "contig of a refined bin." + not_run_note("bin", "Bin labelling"))
+        else:
+            mobile.append("Bins: no bin labels in this run, so the table has no bin column.")
+        if "mobile_class" in contig.columns:
+            mc = contig["mobile_class"].astype(str)
+            prov = int(has("provirus").sum()) if "provirus" in contig.columns else 0
+            mobile.append(f"Plasmids and viruses (geNomad): {int((mc == 'plasmid').sum()):,} genes on a plasmid "
+                          f"contig, {int((mc == 'virus').sum()):,} on a virus contig"
+                          + (f", {prov:,} in a provirus" if prov else "")
+                          + f", {int((mc == 'chromosome').sum()):,} on a chromosome contig"
+                          + ("; the columns are blank where geNomad did not run." if (mc == "").any() else "."))
+        else:
+            mobile.append("Plasmids and viruses: geNomad did not run, so it is not known which genes are on a "
+                          "plasmid or a virus contig.")
+        if "integron_id" in contig.columns:
+            k = int(has("integron_id").sum())
+            if k:
+                kinds = contig.loc[has("integron_id"), "integron_type"].value_counts()
+                in_int = sorted(set(contig.loc[has("integron_id"), "gene"]), key=str.lower)
+                mobile.append(f"Integrons (IntegronFinder): {_n(k, 'gene')} in an integron ("
+                              + ", ".join(f"{v:,} {name}" for name, v in kinds.items()) + "): "
+                              + ", ".join(in_int[:12])
+                              + (f" and {len(in_int) - 12:,} more" if len(in_int) > 12 else "") + ".")
+            else:
+                mobile.append("Integrons (IntegronFinder): it ran, and none of these genes is in an integron it "
+                              "reported.")
+            mobile[-1] += not_run_note("integron_id", "IntegronFinder")
+        else:
+            mobile.append("Integrons: IntegronFinder did not run, so it is not known whether any of these genes "
+                          "is in an integron.")
+        if "is_distance_bp" in contig.columns:
+            dist = pd.to_numeric(contig["is_distance_bp"], errors="coerce")
+            mobile.append(f"Insertion sequences (ISEScan, on the contigs of these genes and of the ARG genes): "
+                          f"{_n(int(dist.notna().sum()), 'gene')} on a contig with an IS element, "
+                          f"{int((dist <= IS_NEAR_BP).sum()):,} within {IS_NEAR_KB} of one."
+                          + not_run_note("is_distance_bp", "ISEScan"))
+        else:
+            mobile.append("Insertion sequences: ISEScan did not run.")
+        sec.lists["mobile"] = mobile
+
+        co = t["metal_biocide_cooccurrence"][0]
+        tools_ran = bool((contig["arg_tools"].astype(str) != "").any()) if n else False
+        if n and not tools_ran:
+            sec.facts["cooccurrence"] = ("No ARG tool ran on the contigs, so it is not known which of these genes "
+                                         "share a contig with an ARG gene")
+        else:
+            n_co = int((co["cooccurs_with_arg"].astype(str) == "1").sum())
+            n_arg = int((co["is_arg"].astype(str) == "1").sum())
+            sec.facts["cooccurrence"] = (
+                f"{_n(n_co, 'gene')} {'is' if n_co == 1 else 'are'} on a contig that also carries an ARG gene and "
+                f"{'is' if n_co == 1 else 'are'} not called an ARG by any tool (cooccurs_with_arg = 1). "
+                f"{_n(n_arg, 'gene')} {'is' if n_arg == 1 else 'are'} called an ARG by an ARG tool on the same gene "
+                "(is_arg = 1; mostly multidrug efflux pumps): marked, and not counted as co-occurring. Sharing a "
+                "contig is the evidence for co-selection that an assembly can give; short contigs hide most of it")
+        sec.table("cooccurrence", co, "metal_biocide_cooccurrence", "Metal and biocide resistance genes on a contig "
+                  "with an ARG gene, and those an ARG tool itself calls an ARG.",
+                  pdf_columns=[c for c in ("assembly", "contig", "gene", "class", "compound", "is_arg",
+                                           "arg_called_by", "cooccurs_with_arg", "contig_other_args")
+                               if c in co.columns])
+        bands = t["metal_biocide_contig_identity"][0]
+        g = pd.to_numeric(bands["genes"], errors="coerce").fillna(0)
+        per = g.groupby([bands["class"], bands["identity_band"]]).sum()
+
+        def band_text(cls):
+            hi, mid, lo = (int(per.get((cls, b), 0)) for b in (">=90", "70-90", "50-70"))
+            return f"{cls}: {hi:,} at 90 % or more, {mid:,} at 70-90 % and {lo:,} at 50-70 %"
+        sec.facts["identity"] = (
+            "Counted over every Pyrodigal protein, by the identity of its best PanRes hit at the coverage cutoff, "
+            f"per class (a metal+biocide protein counts in both): {band_text('metal')}; {band_text('biocide')} "
+            "(PanRes search only). The reported "
+            "genes are those at the run's identity cutoff (90 % by default), which finds genes close to the "
+            "reference organisms; the lower bands count more distant homologs, whose function is not established "
+            "and which are not reported as genes")
+        sec.table("identity", bands, "metal_biocide_contig_identity", "Proteins per assembly, class and identity "
+                  "band of their best PanRes hit.")
+
+    # ---- MAGs
+    if mags is not None:
+        n = len(mags)
+        key = ["batch", "assembly", "bin"]
+        n_mags = len(mags[key].drop_duplicates())
+        all_mags = t["mags"][0] if "mags" in t else None
+        total = int(pd.to_numeric(all_mags["n_metal_genes"], errors="coerce").notna().sum()) \
+            if all_mags is not None and "n_metal_genes" in all_mags.columns else None
+        first = (f"{_n(n, 'gene')} in {n_mags:,}" + (f" of the {total:,} MAGs of the assemblies where the stage ran"
+                                                      if total else (" MAG" if n_mags == 1 else " MAGs"))) if n else \
+            "The stage ran and no metal or biocide resistance gene is on a binned contig"
+        text = [first,
+                "No search of its own: these are the contig-level genes whose contig a binner placed in a refined "
+                "bin, with the MAG's quality tier and GTDB-Tk classification"
+                + (", and its galah cluster (the same genome recovered from several assemblies repeats its genes)"
+                   if "cluster" in mags.columns else "")
+                + ". Plasmids, integrons and other mobile elements are often left unbinned, so a MAG without a "
+                "gene may still carry one on an unbinned contig. The mags table counts the genes per MAG "
+                "(n_metal_genes, n_biocide_genes)."]
+        if contig is not None and "bin" in contig.columns and len(contig):
+            unbinned = int(((contig["bin"].astype(str).str.strip() == "")
+                            & ~contig["batch"].isin(ctx.get("metal_biocide_missing", {}).get("bin", []))).sum())
+            text.append(f"{_n(unbinned, 'gene')} of the contig table {'is' if unbinned == 1 else 'are'} on an "
+                        f"unbinned contig and {'appears' if unbinned == 1 else 'appear'} in the contig table only.")
+        sec.lists["mags"] = text
+        pdf_cols = [c for c in ("assembly", "bin", "mag_tier", "mag_species", "cluster", "contig", "gene", "class",
+                                "compound", "found_by", "identity", "mobile_class", "integron_type")
+                    if c in mags.columns]
+        sec.table("mags", mags, "metal_biocide_mags", "Metal and biocide resistance genes of the MAGs, one row per "
+                  "MAG and gene.", html_rows=1000, pdf_columns=pdf_cols)
+    return sec
 
 
 # ---- the model
@@ -889,6 +1134,10 @@ def build(ctx, assets):
         ba.table("long", t["arg_mag_long"][0], "arg_mag_long", "ARG genes of the MAGs and their clusters at 90-100 % "
                  "identity.", html_rows=1000)
         secs.append(ba)
+
+    mb = metal_biocide_section(ctx, nums, records)
+    if mb is not None:
+        secs.append(mb)
 
     if ctx.get("contig_functional"):
         cf = Section("contig_functional", nums, records)

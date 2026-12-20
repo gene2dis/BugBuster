@@ -129,6 +129,8 @@ process RESULTS_SUMMARY {
         case "\$name" in
             args_oap_long.tsv|args_oap_cells.tsv)
                 dest=${run_dir}/05_arg_prediction/read_level/args_oap_summary ;;
+            Mag_metal_biocide_genes.tsv|Mag_metal_biocide_counts.tsv)
+                dest=${run_dir}/05_arg_prediction/bin_level/metal_biocide ;;
             metal_biocide_read_genes.tsv|metal_biocide_read_cells.tsv)
                 dest=${run_dir}/05_arg_prediction/read_level/metal_biocide_summary ;;
             *.args_oap.argnorm.tsv)

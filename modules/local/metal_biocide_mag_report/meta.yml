@@ -1,0 +1,38 @@
+name: metal_biocide_mag_report
+description: The metal / biocide resistance genes of the refined bins (--metal_biocide_mags; roadmap Phase 36d, MR4) - the rows of Contig_metal_biocide_genes.tsv whose contig is in a bin, and the genes per bin and class. No search (bin/metal_biocide_mag_report.py)
+keywords:
+  - metal resistance
+  - biocide resistance
+  - MAGs
+  - bins
+  - report
+tools:
+  - pandas:
+      description: Python data analysis library
+      homepage: https://pandas.pydata.org
+      documentation: https://pandas.pydata.org/docs/
+      doi: "10.5281/zenodo.3509134"
+      licence: ["BSD-3-Clause"]
+
+input:
+  - contig_genes:
+      type: file
+      description: METAL_BIOCIDE_CONTIG_REPORT's table, with its bin column
+      pattern: "Contig_metal_biocide_genes.tsv"
+
+output:
+  - genes:
+      type: file
+      description: One row per refined bin and metal / biocide gene, with the contig table's columns
+      pattern: "Mag_metal_biocide_genes.tsv"
+  - counts:
+      type: file
+      description: One row per bin with a gene - genes, and genes per class (a metal+biocide gene in both)
+      pattern: "Mag_metal_biocide_counts.tsv"
+  - versions:
+      type: file
+      description: Software versions (python, pandas)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

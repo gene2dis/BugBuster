@@ -1,0 +1,66 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    METAL_BIOCIDE_MAG_REPORT Module Test (roadmap Phase 36d, MR4)
+
+    The genes of the refined bins, from the contig report's table
+    (tests/data/metal_biocide/mags/, hand-written: three genes in two bins of
+    sampleA, one of them metal+biocide, one gene on an unbinned contig, and an
+    assembly with no gene in a bin).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test METAL_BIOCIDE_MAG_REPORT Process"
+    script "../../modules/local/metal_biocide_mag_report/main.nf"
+    process "METAL_BIOCIDE_MAG_REPORT"
+
+    test("the genes of two bins, and the genes per bin and class") {
+        when {
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/mags/Contig_metal_biocide_genes.tsv", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.genes[0]).name == 'Mag_metal_biocide_genes.tsv'
+            def table = { f ->
+                def lines = path(f).readLines().collect { l -> l.split('\t', -1) as List }
+                [lines[0], lines.drop(1).collect { r -> [lines[0], r].transpose().collectEntries() }]
+            }
+            def (header, rows) = table(process.out.genes[0])
+            assert header.take(3) == ['Sample', 'bin', 'contig_name']
+            assert rows.collect { r -> [r.Sample, r.bin, r.gene, r['class']] } == [
+                ['sampleA', 'sampleA_binette_bin1', 'merA', 'metal'],
+                ['sampleA', 'sampleA_binette_bin1', 'czcA', 'metal+biocide'],
+                ['sampleA', 'sampleA_binette_bin2', 'qacEdelta1', 'biocide']]
+            // the gene on an unbinned contig and the assembly without a binned gene are in neither table
+            def (cheader, counts) = table(process.out.counts[0])
+            assert cheader == ['Sample', 'bin', 'genes', 'metal_genes', 'biocide_genes']
+            assert counts.collect { r -> [r.bin, r.genes, r.metal_genes, r.biocide_genes] } == [
+                ['sampleA_binette_bin1', '2', '2', '1'], ['sampleA_binette_bin2', '1', '0', '1']]
+            assert path(process.out.versions[0]).text.contains('pandas:')
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/mags/Contig_metal_biocide_genes.tsv", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.genes[0]).name == 'Mag_metal_biocide_genes.tsv'
+            assert file(process.out.counts[0]).name == 'Mag_metal_biocide_counts.tsv'
+        }
+    }
+}

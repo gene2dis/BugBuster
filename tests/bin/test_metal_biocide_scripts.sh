@@ -1,11 +1,13 @@
 #!/bin/bash
 #
 # Tests for the scripts of --metal_biocide_contigs (roadmap Phase 36b, MR1 and
-# MR3) and --metal_biocide_reads (Phase 36c, MR2), run in the report image
+# MR3), --metal_biocide_reads (Phase 36c, MR2) and --metal_biocide_mags (Phase
+# 36d, MR4), run in the report image
 # their modules pin:
 #   bin/panres_metal_biocide.py       the metal / biocide subset of PanRes
 #   bin/metal_biocide_genes.py        best PanRes hit + AMRFinderPlus stress rows per gene
 #   bin/metal_biocide_contig_report.py  the genes with bin, plasmid / virus, integron, IS and ARG context
+#   bin/metal_biocide_mag_report.py   the genes of the refined bins, from that table (Phase 36d, MR4)
 #   bin/isescan_contig_subset.py      the metal / biocide contigs in ISEScan's set (and arg_contig_subset.py unchanged)
 #   bin/metal_biocide_read_report.py  the read-level genes and cells tables of a run
 # Fixtures are written here (synthetic), except the integron positive control
@@ -252,6 +254,34 @@ N="${R}/none"; mkdir -p "${N}"
 fails "report: no genes table fails" "ERROR: no *.metal_biocide_genes.tsv table" "${N}" metal_biocide_contig_report.py
 printf 'Sample\tcontig_name\n' > "${N}/x.metal_biocide_genes.tsv"
 fails "report: a table that is not a genes table fails" "is not a metal / biocide genes table (lacks gene_id" "${N}" metal_biocide_contig_report.py
+
+#
+# metal_biocide_mag_report.py: the genes of the refined bins, from the contig
+# report's table and its bin column
+#
+echo "--- metal_biocide_mag_report.py ---"
+M="${WORK}/mags"; mkdir -p "${M}/all" "${M}/nobin" "${M}/unbinned" "${M}/bad"
+cp "${A}/Contig_metal_biocide_genes.tsv" "${M}/all/"
+passes "MAG report: the contig table with a bin column" "${M}/all" metal_biocide_mag_report.py Contig_metal_biocide_genes.tsv
+MG="${M}/all/Mag_metal_biocide_genes.tsv"; MC="${M}/all/Mag_metal_biocide_counts.tsv"
+check "MAG report: only the genes on a binned contig, Sample and bin first, the contig table's other columns in its order" \
+    "header('${MG}')[:3] == ['Sample', 'bin', 'contig_name'] and sorted(header('${MG}')) == sorted(header('${RT}')) and len(t('${MG}')) == len([r for r in t('${RT}') if r['bin']]) > 0 and all(r['bin'] for r in t('${MG}'))"
+check "MAG report: every row is the contig table's row of that gene" \
+    "all(r == [x for x in t('${RT}') if (x['Sample'], x['gene_id']) == (r['Sample'], r['gene_id'])][0] for r in t('${MG}'))"
+check "MAG report: one count row per bin with a gene; a metal+biocide gene counts in both classes" \
+    "header('${MC}') == ['Sample', 'bin', 'genes', 'metal_genes', 'biocide_genes'] and [(r['Sample'], r['bin'], int(r['genes']), int(r['metal_genes']), int(r['biocide_genes'])) for r in t('${MC}')] == [(s, b, len(g), sum('metal' in x['class'].split('+') for x in g), sum('biocide' in x['class'].split('+') for x in g)) for (s, b), g in sorted({(r['Sample'], r['bin']): [x for x in t('${MG}') if (x['Sample'], x['bin']) == (r['Sample'], r['bin'])] for r in t('${MG}')}.items())]"
+cp "${R}/alone/Contig_metal_biocide_genes.tsv" "${M}/nobin/"
+passes "MAG report: a contig table without a bin column" "${M}/nobin" metal_biocide_mag_report.py Contig_metal_biocide_genes.tsv
+check "MAG report: header-only tables and a warning without a bin column" \
+    "t('${M}/nobin/Mag_metal_biocide_genes.tsv') == [] and header('${M}/nobin/Mag_metal_biocide_genes.tsv')[:2] == ['Sample', 'bin'] and t('${M}/nobin/Mag_metal_biocide_counts.tsv') == [] and 'has no bin column' in open('${M}/nobin/run.log').read()"
+awk -F'\t' -v OFS='\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "bin") b = i; print; next } { $b = ""; print }' "${RT}" > "${M}/unbinned/Contig_metal_biocide_genes.tsv"
+passes "MAG report: no gene on a binned contig" "${M}/unbinned" metal_biocide_mag_report.py Contig_metal_biocide_genes.tsv
+check "MAG report: header-only tables when no gene is in a bin" \
+    "t('${M}/unbinned/Mag_metal_biocide_genes.tsv') == [] and header('${M}/unbinned/Mag_metal_biocide_counts.tsv') == ['Sample', 'bin', 'genes', 'metal_genes', 'biocide_genes']"
+printf 'Sample\tcontig_name\n' > "${M}/bad/Contig_metal_biocide_genes.tsv"
+fails "MAG report: a table that is not the contig table fails" "is not a metal / biocide contig table (lacks gene, class)" "${M}/bad" metal_biocide_mag_report.py Contig_metal_biocide_genes.tsv
+: > "${M}/bad/empty.tsv"
+fails "MAG report: an empty file fails" "empty.tsv is empty (no header)" "${M}/bad" metal_biocide_mag_report.py empty.tsv
 
 #
 # isescan_contig_subset.py: the contigs with a metal / biocide gene join
