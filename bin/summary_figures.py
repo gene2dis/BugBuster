@@ -650,7 +650,8 @@ def fig_metal_biocide_contigs(fw, contig):
             "log10 number of genes per compound and assembly (AMRFinderPlus stress genes and DIAMOND hits on PanRes, "
             "one row of metal_biocide_contig per gene). A gene with several compounds counts under each; "
             "antimicrobial drug classes are not shown. Only assemblies with a gene are drawn. Grey: no gene. Gene counts depend on how much of each "
-            "community was assembled: compare assemblies with care.",
+            "community was assembled: compare assemblies with care. In the source data the column sample "
+            "holds the assembly.",
             mat, [compound_label(c) for c in mat.index], cols, [""] * len(cols), set(), set(), "log10 genes",
             "metal_biocide", row_groups=row_groups, row_group_title="", feature_name="compound",
             value_name="genes")

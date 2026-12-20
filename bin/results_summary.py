@@ -1273,6 +1273,9 @@ def main(argv=None):
     # stage's own report; nothing here feeds an ARG table, tier or count
     mb_parts = [(b["label"], b["metal_biocide"]) for b in batches]
     mb_contig = metal_biocide_contig_table(mb_parts)
+    # results directories that ran the contig stage without the tool behind a context column
+    mb_missing = {c: [label for label, d in mb_parts if d is not None and c not in d[0].columns]
+                  for c in ("bin", "mobile_class", "integron_id", "is_distance_bp")}
     if mb_contig is not None:
         tables["metal_biocide_contig"] = (mb_contig, False)
         tables["metal_biocide_cooccurrence"] = (metal_biocide_cooccurrence_table(mb_contig), False)
@@ -1549,6 +1552,7 @@ def main(argv=None):
                                     for g in b["assembly"]["groups"].values()}),
         "bbnorm": any("bbnorm" in b["found"] for b in batches),
         # merged results directories: a stage that ran in only some of those that have the stage it belongs to
+        "metal_biocide_missing": mb_missing,
         "partial": {
             "bbnorm": any(b["assembly"] is not None and "bbnorm" not in b["found"] for b in batches),
             "groups": any(b["assembly"] is not None and not b["assembly"]["groups"] for b in batches),

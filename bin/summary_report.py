@@ -420,8 +420,7 @@ def metal_biocide_section(ctx, nums, records):
     sec.facts = {"reads": long is not None, "contigs": contig is not None, "mags": mags is not None}
     levels = [x for x, on in (("in the reads", long is not None), ("on the contigs", contig is not None),
                               ("per MAG", mags is not None)) if on]
-    shown = pd.concat([d["compound"] for d in (long, contig) if d is not None], ignore_index=True)
-    acid = bool(shown.map(lambda c: ACID_COMPOUND in str(c).split(";")).any())
+    acid = any(ACID_COMPOUND in str(c).split(";") for d in (long, contig) if d is not None for c in d["compound"])
     level_text = " and ".join(levels) if len(levels) < 3 else f"{levels[0]}, {levels[1]} and {levels[2]}"
     intro = ["Genes that give resistance to metals and to biocides (disinfectants, antiseptics, quaternary "
              f"ammonium compounds), reported {level_text}. "
@@ -479,7 +478,8 @@ def metal_biocide_section(ctx, nums, records):
         top = long.assign(_v=pd.to_numeric(long["copies_per_cell"], errors="coerce")).sort_values(
             "_v", ascending=False, kind="stable").drop(columns="_v").head(50)
         sec.table("read_genes", top, "metal_biocide_read_long", "The sample and gene pairs with the highest copies "
-                  f"per cell (the first 50 of {len(long):,} rows of metal_biocide_read_long).")
+                  "per cell (" + (f"the first 50 of {len(long):,} rows" if len(long) > 50 else f"all {_n(len(long), 'row')}")
+                  + " of metal_biocide_read_long).")
 
     # ---- contigs
     if contig is not None:
@@ -515,9 +515,25 @@ def metal_biocide_section(ctx, nums, records):
 
         def has(col):
             return contig[col].astype(str).str.strip() != ""
+
+        # merged results directories: a context column is blank for a directory whose tool did not run, which
+        # is not "none found". Those directories' genes are left out of the count and named.
+        missing = ctx.get("metal_biocide_missing", {})
+
+        def not_run(col):
+            return contig["batch"].isin(missing.get(col, []))
+
+        def not_run_note(col, what):
+            k = int(not_run(col).sum())
+            if not missing.get(col):
+                return ""
+            return (f" {what} did not run in {', '.join(missing[col])}: "
+                    f"{_n(k, 'gene')} of {'that directory' if len(missing[col]) == 1 else 'those directories'} "
+                    f"{'is' if k == 1 else 'are'} not counted here.")
         mobile = []
         if "bin" in contig.columns:
-            mobile.append(f"Bins: {int(has('bin').sum()):,} of the {n:,} genes are on a contig of a refined bin.")
+            mobile.append(f"Bins: {int(has('bin').sum()):,} of the {int((~not_run('bin')).sum()):,} genes are on a "
+                          "contig of a refined bin." + not_run_note("bin", "Bin labelling"))
         else:
             mobile.append("Bins: no bin labels in this run, so the table has no bin column.")
         if "mobile_class" in contig.columns:
@@ -535,15 +551,15 @@ def metal_biocide_section(ctx, nums, records):
             k = int(has("integron_id").sum())
             if k:
                 kinds = contig.loc[has("integron_id"), "integron_type"].value_counts()
+                in_int = sorted(set(contig.loc[has("integron_id"), "gene"]), key=str.lower)
                 mobile.append(f"Integrons (IntegronFinder): {_n(k, 'gene')} in an integron ("
                               + ", ".join(f"{v:,} {name}" for name, v in kinds.items()) + "): "
-                              + ", ".join(sorted(set(contig.loc[has('integron_id'), 'gene']), key=str.lower)[:12])
-                              + ".")
+                              + ", ".join(in_int[:12])
+                              + (f" and {len(in_int) - 12:,} more" if len(in_int) > 12 else "") + ".")
             else:
                 mobile.append("Integrons (IntegronFinder): it ran, and none of these genes is in an integron it "
                               "reported.")
-            if len(ctx["batches"]) > 1 and partial.get("integronfinder"):
-                mobile[-1] += " IntegronFinder did not run in every results directory."
+            mobile[-1] += not_run_note("integron_id", "IntegronFinder")
         else:
             mobile.append("Integrons: IntegronFinder did not run, so it is not known whether any of these genes "
                           "is in an integron.")
@@ -551,7 +567,8 @@ def metal_biocide_section(ctx, nums, records):
             dist = pd.to_numeric(contig["is_distance_bp"], errors="coerce")
             mobile.append(f"Insertion sequences (ISEScan, on the contigs of these genes and of the ARG genes): "
                           f"{_n(int(dist.notna().sum()), 'gene')} on a contig with an IS element, "
-                          f"{int((dist <= IS_NEAR_BP).sum()):,} within {IS_NEAR_KB} of one.")
+                          f"{int((dist <= IS_NEAR_BP).sum()):,} within {IS_NEAR_KB} of one."
+                          + not_run_note("is_distance_bp", "ISEScan"))
         else:
             mobile.append("Insertion sequences: ISEScan did not run.")
         sec.lists["mobile"] = mobile
@@ -577,11 +594,15 @@ def metal_biocide_section(ctx, nums, records):
                                if c in co.columns])
         bands = t["metal_biocide_contig_identity"][0]
         g = pd.to_numeric(bands["genes"], errors="coerce").fillna(0)
-        per = g.groupby(bands["identity_band"]).sum()
-        hi, mid, lo = (int(per.get(b, 0)) for b in (">=90", "70-90", "50-70"))
+        per = g.groupby([bands["class"], bands["identity_band"]]).sum()
+
+        def band_text(cls):
+            hi, mid, lo = (int(per.get((cls, b), 0)) for b in (">=90", "70-90", "50-70"))
+            return f"{cls}: {hi:,} at 90 % or more, {mid:,} at 70-90 % and {lo:,} at 50-70 %"
         sec.facts["identity"] = (
-            "Counted over every Pyrodigal protein, by the identity of its best PanRes hit at the coverage cutoff: "
-            f"{hi:,} at 90 % or more, {mid:,} at 70-90 % and {lo:,} at 50-70 % (PanRes search only). The reported "
+            "Counted over every Pyrodigal protein, by the identity of its best PanRes hit at the coverage cutoff, "
+            f"per class (a metal+biocide protein counts in both): {band_text('metal')}; {band_text('biocide')} "
+            "(PanRes search only). The reported "
             "genes are those at the run's identity cutoff (90 % by default), which finds genes close to the "
             "reference organisms; the lower bands count more distant homologs, whose function is not established "
             "and which are not reported as genes")
@@ -608,7 +629,8 @@ def metal_biocide_section(ctx, nums, records):
                 "gene may still carry one on an unbinned contig. The mags table counts the genes per MAG "
                 "(n_metal_genes, n_biocide_genes)."]
         if contig is not None and "bin" in contig.columns and len(contig):
-            unbinned = int((contig["bin"].astype(str).str.strip() == "").sum())
+            unbinned = int(((contig["bin"].astype(str).str.strip() == "")
+                            & ~contig["batch"].isin(ctx.get("metal_biocide_missing", {}).get("bin", []))).sum())
             text.append(f"{_n(unbinned, 'gene')} of the contig table {'is' if unbinned == 1 else 'are'} on an "
                         f"unbinned contig and {'appears' if unbinned == 1 else 'appear'} in the contig table only.")
         sec.lists["mags"] = text

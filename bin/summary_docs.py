@@ -1736,23 +1736,28 @@ def llm_guide(ctx):
     return "\n".join(out)
 
 
+def plural(n, one, many=None):
+    """'1 gene' / '3 genes'."""
+    return f"{n:,} {one if n == 1 else (many or one + 's')}"
+
+
 def metal_biocide_lines(tables):
     """README lines of the metal / biocide levels that ran (roadmap Phase 36d); [] when none did."""
     out = []
     if "metal_biocide_read_long" in tables:
         long = tables["metal_biocide_read_long"][0]
         out.append(f"Reads: {long['panres_id'].nunique():,} PanRes metal / biocide proteins with reads in "
-                   f"{long['sample'].nunique():,} samples (`tables/metal_biocide_read_long.tsv`; class totals and "
+                   f"{plural(long['sample'].nunique(), 'sample')} (`tables/metal_biocide_read_long.tsv`; class totals and "
                    "`metal_biocide_read_status` per sample in `tables/samples_qc.tsv`).")
     if "metal_biocide_contig" in tables:
         contig = tables["metal_biocide_contig"][0]
-        out.append(f"Contigs: {len(contig):,} genes in {len(contig[['batch', 'assembly']].drop_duplicates()):,} "
-                   "assemblies (`tables/metal_biocide_contig.tsv`, with `metal_biocide_cooccurrence` and "
+        out.append(f"Contigs: {plural(len(contig), 'gene')} in "
+                   f"{plural(len(contig[['batch', 'assembly']].drop_duplicates()), 'assembly', 'assemblies')} (`tables/metal_biocide_contig.tsv`, with `metal_biocide_cooccurrence` and "
                    "`metal_biocide_contig_identity`).")
     if "metal_biocide_mags" in tables:
         mags = tables["metal_biocide_mags"][0]
-        out.append(f"MAGs: {len(mags):,} genes in {len(mags[['batch', 'assembly', 'bin']].drop_duplicates()):,} "
-                   "MAGs (`tables/metal_biocide_mags.tsv`; counts per MAG in `tables/mags.tsv`).")
+        out.append(f"MAGs: {plural(len(mags), 'gene')} in "
+                   f"{plural(len(mags[['batch', 'assembly', 'bin']].drop_duplicates()), 'MAG')} (`tables/metal_biocide_mags.tsv`; counts per MAG in `tables/mags.tsv`).")
     if out:
         out.append("These genes are reported apart from the antimicrobial resistance genes (the report's section "
                    "Metal and biocide resistance): they are in no ARG table, tier or count, and the read-level and "

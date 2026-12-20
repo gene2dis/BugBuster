@@ -130,7 +130,7 @@ bold label names the full entry below (search for it).
   nearest IS element, the co-occurrence with ARGs and the identity bands; the text says when geNomad,
   IntegronFinder or ISEScan did not run, which is not the same as finding none. MAGs: the genes per MAG. In the
   figures a gene with several compounds counts in full under each (rows do not add up to the class totals), a
-  metal is an element name and any other compound a biocide compound, the antimicrobial drug classes that
+  metal is an element name or a compound of a metal-only gene and any other compound a biocide compound, the antimicrobial drug classes that
   multidrug pumps typed as biocide also carry are left out (the tables keep them), and the acid-resistance genes
   PanRes classes as biocide are shown under `Acid` with a sentence that says what they are. Each sample page gains
   the sample's class totals, status and genes. README.md and LLM_GUIDE.md describe the section and give recipes.

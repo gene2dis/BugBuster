@@ -3954,7 +3954,14 @@ assert "2 genes on a plasmid contig, 0 on a virus contig, 1 on a chromosome cont
 assert "Integrons (IntegronFinder): 1 gene in an integron (1 complete): merA." in p
 assert "2 genes on a contig with an IS element, 2 within 5 kb of one" in p
 assert "1 gene is on a contig that also carries an ARG gene and is not called an ARG by any tool" in p
-assert "4 at 90 % or more, 5 at 70-90 % and 15 at 50-70 %" in p
+# the identity bands are per class (a metal+biocide protein is in both rows), never added over the classes
+b = pd.read_csv("st_all3_out/tables/metal_biocide_contig_identity.tsv", sep="\t")
+n = {(c, k): int(v) for (c, k), v in b.groupby(["class", "identity_band"])["genes"].sum().items()}
+for c in ("metal", "biocide"):
+    text = f"{c}: {n.get((c, '>=90'), 0)} at 90 % or more, {n.get((c, '70-90'), 0)} at 70-90 % and " \
+           f"{n.get((c, '50-70'), 0)} at 50-70 %"
+    assert text in p, text
+assert "per class (a metal+biocide protein counts in both)" in p
 assert "3 genes in 1 of the 2 MAGs of the assemblies where the stage ran" in p
 assert "1 gene of the contig table is on an unbinned contig and appears in the contig table only" in p
 assert not re.search(r"\(\s*[,)]|,\s*\)", p), "an empty reference"
@@ -3966,7 +3973,10 @@ assert len(figs) == len(set(figs)) and len(tabs) == len(set(tabs)), (figs, tabs)
 nav = open("st_all3_out/report/index.html").read()
 assert nav.index("bin_args.html") < nav.index("metal_biocide.html") < nav.index("contig_functional.html")
 md, guide = open("st_all3_out/README.md").read(), open("st_all3_out/LLM_GUIDE.md").read()
-assert "## Metal and biocide resistance" in md and "- MAGs: 3 genes in 1 MAGs" in md
+assert "## Metal and biocide resistance" in md and "- MAGs: 3 genes in 1 MAG (" in md
+assert "- Contigs: 3 genes in 1 assembly (" in md, md
+assert re.search(r"\(all \d+ rows of metal_biocide_read_long\)", p), "the read genes caption"
+assert "the first 50 of" not in p
 for recipe in ("Metal / biocide resistance genes of a sample (reads)", "Metal / biocide genes on plasmids",
                "Which genomes carry metal / biocide genes", "Metal / biocide genes by compound"):
     assert recipe in guide, recipe
@@ -4073,6 +4083,40 @@ assert set(r.loc[r["hatched"], "sample"]) == {"sampleB"} | set(other), r
 o = page(f"st_all3_merge/report/samples/{other[0]}.html")
 at = o.index("Metal and biocide resistance (read level)")
 assert "Not run in this sample's results directory." in o[at:at + 200], o[at:at + 300]
+PYEOF
+cp -r st_co st_co_core
+add_metal_biocide st_co_core coassembly core
+check "metal / biocide report: merged with a directory whose contig stage had no bins, integrons or IS: summary" \
+    documented st_all3_ctx --results st_all3/results st_co_core --batch-labels asm core \
+    --min-clean-pairs 10000
+check "metal / biocide report: a tool that did not run in one directory is named, its genes not counted as none" py - <<'PYEOF'
+import pandas as pd
+from mb_page import page
+p = page("st_all3_ctx/report/metal_biocide.html")
+c = pd.read_csv("st_all3_ctx/tables/metal_biocide_contig.tsv", sep="\t", dtype=str, keep_default_na=False)
+k = int((c["batch"] == "core").sum())
+assert k, c
+genes = f"{k} gene{'' if k == 1 else 's'} of that directory {'is' if k == 1 else 'are'} not counted here."
+assert f"Bins: 2 of the 3 genes are on a contig of a refined bin. Bin labelling did not run in core: {genes}" in p, p
+assert f"IntegronFinder did not run in core: {genes}" in p
+assert f"ISEScan did not run in core: {genes}" in p
+assert "1 gene of the contig table is on an unbinned contig" in p
+PYEOF
+cp -r st_all3 st_mag_only
+rm st_mag_only/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_*.tsv
+rm -r st_mag_only/results/05_arg_prediction/read_level/metal_biocide_summary
+check "metal / biocide report: a directory with the MAG table alone gives a summary, not an error" \
+    documented st_mag_only_out --results st_mag_only/results --batch-labels st_asm --min-clean-pairs 10000
+check "metal / biocide report: compound groups (a metal gene's AMRFinderPlus class, chromate with chromium)" \
+    py - "${REPO_DIR}/bin" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+from summary_metal_biocide import gene_compounds
+assert gene_compounds("Chromate", "metal") == [("Chromium", "metal")]
+assert gene_compounds("Efflux", "biocide") == [("Efflux", "biocide")]
+assert gene_compounds("Unlisted_Name", "metal") == [("Unlisted_Name", "metal")]
+assert gene_compounds("Copper;Peroxide", "metal+biocide") == [("Copper", "metal"), ("Peroxide", "biocide")]
+assert gene_compounds("Copper;Tetracycline", "biocide") == [("Copper", "metal")]
 PYEOF
 check "metal / biocide report: every link of the pages resolves" \
     py site_check.py st_all3_out st_all3_merge mbr_out mb_core_out

@@ -57,8 +57,8 @@ DRUG_CLASSES = frozenset("""Aminocoumarin Aminoglycoside Beta_Lactam Bicyclomyci
     Membrane_Targeting Mupirocin Nitrofuran Nitroimidazole Nucleoside Orthosomycin Oxazolidinone Peptide Phenicol
     Pleuromutilin Polyamine Polymyxin Quinolone Rifamycin Spiropyrimidinetrione Streptogramin Tetracenomycin
     Tetracycline""".split())
-# AMRFinderPlus and PanRes name the quaternary ammonium compounds differently: one row
-COMPOUND_ALIASES = {"Quaternary_Ammonium": "Quaternary_Ammonium_Compounds_(Qacs)"}
+# AMRFinderPlus and PanRes name the quaternary ammonium compounds and chromium differently: one row each
+COMPOUND_ALIASES = {"Quaternary_Ammonium": "Quaternary_Ammonium_Compounds_(Qacs)", "Chromate": "Chromium"}
 COMPOUND_LABELS = {"Quaternary_Ammonium_Compounds_(Qacs)": "Quaternary ammonium compounds"}
 NO_COMPOUND = "compound not stated"
 ACID_COMPOUND = "Acid"
@@ -277,7 +277,9 @@ def gene_compounds(compound, cls):
     names = list(dict.fromkeys(COMPOUND_ALIASES.get(x, x) for x in str(compound).split(";") if x))
     if not names:
         return [(f"{g}: {NO_COMPOUND}", g) for g in READ_CLASSES if g in str(cls).split("+")]
-    return [(x, "metal" if x in METALS else "biocide") for x in names if x not in DRUG_CLASSES]
+    # a gene of one class puts its compounds in that class (AMRFinderPlus's class names are not all element names)
+    only = cls if cls in READ_CLASSES else None
+    return [(x, "metal" if x in METALS else only or "biocide") for x in names if x not in DRUG_CLASSES]
 
 
 def compound_matrix(df, by, value=None):

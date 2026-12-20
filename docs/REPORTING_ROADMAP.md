@@ -307,7 +307,8 @@ resistance", built by `metal_biocide_section()` in `bin/summary_report.py` when 
   the shared `heatmap()` of `bin/summary_figures.py`, so each has its CSV and its interactive version.
 - **Compound rows:** a gene counts in full under each of its compounds, so rows do not add up to the class totals
   (as a metal+biocide gene counts in both totals). A metal is one of PanRes's element names; any other compound
-  is a biocide compound. PanRes's antimicrobial drug classes, which multidrug pumps typed as biocide also carry,
+  is a biocide compound, except that a gene of one class keeps that class (AMRFinderPlus's class names are not
+  all element names; its `Chromate` is drawn with `Chromium`). PanRes's antimicrobial drug classes, which multidrug pumps typed as biocide also carry,
   are left out of the figures by a fixed list (`DRUG_CLASSES` in `bin/summary_metal_biocide.py`); a name that is
   not in the list is shown, and the tables keep every compound. AMRFinderPlus's and PanRes's names of the
   quaternary ammonium compounds are one row. The acid-resistance genes PanRes classes as biocide (gad, hde, ydeP,
