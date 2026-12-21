@@ -314,8 +314,8 @@ Complete reference for all BugBuster pipeline parameters.
 
 ### `--motus_db`
 - **Type**: String
-- **Default**: `4.1`
-- **Options**: `4.1`
+- **Default**: `v4.1`
+- **Options**: `v4.1` (mOTUs database release 4.1; a key that reads as a number would fail the launch check)
 - **Description**: mOTUs marker gene database, used when `--taxonomic_profiler` lists `motus`: `db_mOTU.tar.gz` of Zenodo record 20322482 (size and md5 checked), extracted into `<databases_dir>/motus/<key>/motus_db/db_mOTU/`. 124,295 mOTUs with GTDB R226 lineages; CC BY 4.0
 - **Size**: 5.6 GB download, 9.1 GB stored
 - **Example**: `--motus_db v4.1`

@@ -1688,6 +1688,10 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- `docs/parameters.md` and `docs/WORKFLOW_DIAGRAM.md` give `--motus_db`'s default and only
+  option as `v4.1`, the registry key; they said `4.1`, which the launch rejects.
+  `tests/bin/test_schema_db_enums.sh` now checks the keys these two files give for every
+  database parameter.
 - `pipeline_info/software_versions.yml` is valid YAML when a version holds YAML syntax:
   with HUMAnN, the `humann_db` line (the database's `DB_VERSION`, `<key>: <provenance>` for
   every pipeline-built HUMAnN database) made the whole file unreadable to a YAML parser.

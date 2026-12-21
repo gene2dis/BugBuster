@@ -1796,7 +1796,7 @@ table with the profiler's columns added (next point).
   - **Abundance.** The OTU table and the summary drop the unassigned row and rescale
     the rest to 100 %. The per-sample `.relab` files keep mOTUs' own fractions.
   - **Taxonomy.** GTDB, in the release the mOTUs database was built with (R226 for
-    database `4.1`), which can differ from the release of the sylph or sourmash
+    database release 4.1, key `v4.1`), which can differ from the release of the sylph or sourmash
     database of the same run. A row is a mOTU: two mOTUs can carry one species name,
     and tables by species name sum them.
   - **No mOTU.** A sample with no read on a marker gene gets header-only tables

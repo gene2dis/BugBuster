@@ -5,7 +5,9 @@
 # typo such as --bakta_db v6.0-lite is rejected at launch with the valid keys
 # listed, instead of a "Cannot get property 'url' on null object" error from
 # PREPARE_DATABASES (roadmap Phase 22, RV16; review R1-03: eleven of the
-# nineteen had no enum).
+# nineteen had no enum). The keys the user docs give for these parameters
+# (docs/parameters.md Default and Options, docs/WORKFLOW_DIAGRAM.md) must be
+# registry keys too (roadmap Phase 38a, RW8: --motus_db was documented as 4.1).
 #
 # The registry keys come from `nextflow config -flat` (the maps nest, e.g.
 # SUPER-FOCUS's per-aligner blocks, so the config file is not parsed by hand;
@@ -107,6 +109,32 @@ for param, regmap in PAIRS.items():
     else:
         print(f"✓ {param}: {', '.join(keys)}")
 
+# The keys the user docs give (roadmap Phase 38a, RW8; review W7-01: --motus_db was documented as 4.1, which
+# the launch rejects): every value of a parameter's Default and Options lines in docs/parameters.md, and of its
+# "(`<param>`, `<key>`)" row in docs/WORKFLOW_DIAGRAM.md, is a registry key. Backticked flags (--...) and file
+# extensions (.syldb) on those lines are not keys
+repo = schema_path.rsplit("/", 1)[0]
+doc_failures = []
+params_md = open(f"{repo}/docs/parameters.md").read()
+diagram_md = open(f"{repo}/docs/WORKFLOW_DIAGRAM.md").read()
+for param, regmap in PAIRS.items():
+    keys = set(params.get(regmap, {}))
+    section = re.search(rf"^### `--{param}`\n(.*?)(?=^### |\Z)", params_md, re.S | re.M)
+    documented = []
+    if section:
+        for field in ("Default", "Options"):
+            line = re.search(rf"\*\*{field}\*\*: (.*)", section.group(1))
+            if line:
+                documented += [(f"docs/parameters.md {field}", v) for v in re.findall(r"`([^`]+)`", line.group(1))
+                               if not v.startswith(("-", "."))]
+    documented += [("docs/WORKFLOW_DIAGRAM.md", v)
+                   for v in re.findall(rf"\(`{param}`, (?:default )?`([^`]+)`\)", diagram_md)]
+    for where, value in documented:
+        if value not in keys:
+            doc_failures.append(f"{param}: {where} gives {value!r}, not a registry key ({', '.join(sorted(keys))})")
+if mode != "--write" and not doc_failures:
+    print("✓ the documented keys of docs/parameters.md and docs/WORKFLOW_DIAGRAM.md are registry keys")
+
 if mode == "--write":
     # Text insertion, so the rest of the file keeps its layout: the enum goes
     # after the property's "default" line, in the multi-line form the schema's
@@ -128,8 +156,8 @@ if mode == "--write":
         print(f"✗ {f}")
     sys.exit(1 if failures else 0)
 
-for f in failures:
+for f in failures + doc_failures:
     print(f"✗ {f}")
 print(f"\n{len(PAIRS) - len([f for f in failures if not f.startswith('registry maps')])} of {len(PAIRS)} parameters match their registry")
-sys.exit(1 if failures else 0)
+sys.exit(1 if failures or doc_failures else 0)
 EOF

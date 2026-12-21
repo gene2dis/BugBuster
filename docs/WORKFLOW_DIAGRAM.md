@@ -604,7 +604,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `BWAMEM3_BUILD_COMBINED` / `BOWTIE2_BUILD_COMBINED` | Combined phiX + host index for the selected `read_aligner` |
 | `FORMAT_SYLPH_DB` / `FORMAT_SYLPH_TAXONOMY` | sylph database and sylph-tax metadata of the same release (`sylph_db`, default `gtdb_r232`) |
 | `FORMAT_KRAKEN_DB` | Kraken2 database (`kraken2_db`, default `standard-8`) |
-| `FORMAT_MOTUS_DB` | mOTUs marker gene database (`motus_db`, `4.1`) |
+| `FORMAT_MOTUS_DB` | mOTUs marker gene database (`motus_db`, `v4.1`) |
 | `SOURMASH_TAX_PREPARE` | sourmash lineages → `taxonomy.sqldb` |
 | `RGI_LOAD` / `RGI_LOAD_WILDCARD` | CARD (+ WildCARD k-mers) for RGI on the reads; CARD alone for RGI on the contigs |
 | `FORMAT_KMARVEL_DB` | CARD protein models and BLAST index for K-MARVEL |
