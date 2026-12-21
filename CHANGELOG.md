@@ -1688,6 +1688,12 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- Summary: a sample ARGs-OAP ran on is no longer shown as "not run" when argNorm gave it no gene count.
+  `sequencing_depth` has the ARGs-OAP columns whenever ARGs-OAP ran (blank, never 0, for a sample
+  without a count; they were missing when no results directory had an argNorm table); the sample page
+  says "ran; not normalised" or "ran; no argNorm table" instead of "not run"; LLM_GUIDE.md no longer says
+  ARGs-OAP did not run when it ran without an argNorm count. A `no_sarg_hit` sample beside argNorm tables
+  keeps its 0. Results directories made before argNorm carry no CARD mapping (manual).
 - `docs/parameters.md` and `docs/WORKFLOW_DIAGRAM.md` give `--motus_db`'s default and only
   option as `v4.1`, the registry key; they said `4.1`, which the launch rejects.
   `tests/bin/test_schema_db_enums.sh` now checks the keys these two files give for every

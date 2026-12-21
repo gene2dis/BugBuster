@@ -2026,6 +2026,65 @@ import pandas as pd
 q = pd.read_csv("an_nn_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
 assert q.at["sampleB", "n_genes_args_oap"] == "" and q.at["sampleA", "n_genes_args_oap"] == "3", q["n_genes_args_oap"]
 PYEOF
+# ARGs-OAP ran but argNorm gave no count (roadmap Phase 38a, RW2; review W5-01): (a) a results directory with no
+# argNorm table (an_base: sampleA has SARG hits, as a directory made before argNorm), (b) a not_normalised sample
+# (an_nn), (c) a merge of a directory with argNorm tables and one without. The ARGs-OAP depth columns are there and
+# blank (never 0), the no_sarg_hit 0 of a directory with argNorm tables stays, and neither the page nor the guide
+# says ARGs-OAP did not run
+make_results an_onlyB/results sampleB
+make_results an_onlyA/results sampleA
+mkdir -p an_onlyA/results/05_arg_prediction/read_level/args_oap/argnorm
+cp "${AN}/args_oap/sampleA.args_oap.argnorm.tsv" an_onlyA/results/05_arg_prediction/read_level/args_oap/argnorm/
+check "ARGs-OAP without argNorm: a merge of a directory with argNorm tables and one without" \
+    py "${SUMMARY}" --results an_onlyA/results an_onlyB/results --batch-labels withAN noAN --outdir an_mix_out \
+        --min-clean-pairs 10000 --no-excel --kmarvel-db "${AN}/card"
+check "ARGs-OAP ran with no argNorm count: blank depth values, three wordings on the page, no 'did not run'" py - <<'PYEOF'
+import html, re
+import pandas as pd
+def tsv(p):
+    return pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+def page(out, sample):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(f"{out}/report/samples/{sample}.html").read())))
+cols = ["arg_richness_args_oap", "arg_saturation_args_oap", "arg_detection_reads_args_oap"]
+# (a) no argNorm table in the directory: the columns exist and are blank for both samples; no diversity row
+d = tsv("an_base_out/tables/sequencing_depth.tsv")
+assert all(c in d.columns for c in cols), list(d.columns)
+assert (d[cols] == "").all().all(), d[cols]
+assert "args_oap" not in set(pd.read_csv("an_base_out/tables/diversity.tsv", sep="\t", dtype=str)["method"])
+sat = [l for l in open("an_base_out/LLM_GUIDE.md").read().splitlines() if l.startswith("low_arg_saturation_samples")]
+assert len(sat) == 1 and "ARGs-OAP did not run" not in sat[0] and "no sample has an ARGs-OAP gene count" in sat[0], sat
+for s in ("sampleA", "sampleB"):
+    t = page("an_base_out", s)
+    assert "arg_richness_args_oap ran; no argNorm table for this sample, so no SARG gene counted" in t, s
+    assert "arg_richness_args_oap not run" not in t, s
+# with the tables: 5 / 0, as before (sampleB found no SARG hit in a directory where argNorm ran)
+d = tsv("an_out/tables/sequencing_depth.tsv")
+assert d.at["sampleA", "arg_richness_args_oap"] == "5" and d.at["sampleB", "arg_richness_args_oap"] == "0", d[cols]
+# (b) not normalised: blank, and the page says so
+d = tsv("an_nn_out/tables/sequencing_depth.tsv")
+assert d.at["sampleB", "arg_richness_args_oap"] == "" and d.at["sampleA", "arg_richness_args_oap"] == "5"
+assert "arg_richness_args_oap ran; not normalised (no 16S or cell estimate), so no gene count" in page("an_nn_out", "sampleB")
+# (c) the merge: sampleB's directory has no argNorm table, so it is blank (not 0, not "not run")
+d = tsv("an_mix_out/tables/sequencing_depth.tsv")
+assert d.at["sampleA", "arg_richness_args_oap"] == "5" and d.at["sampleB", "arg_richness_args_oap"] == "", d[cols]
+q = tsv("an_mix_out/tables/samples_qc.tsv")
+assert q.at["sampleB", "args_oap_n16S"] != "" and q.at["sampleB", "n_genes_args_oap"] == ""
+t = page("an_mix_out", "sampleB")
+assert "ran; no argNorm table for this sample, so no SARG gene counted" in t and "arg_richness_args_oap not run" not in t
+PYEOF
+# ARGs-OAP the only read-level ARG method, with no argNorm table: the guide still says why nothing was evaluated
+mkdir -p an_base_oap && cp -r an_base/results an_base_oap/results
+rm -rf an_base_oap/results/05_arg_prediction/read_level/{kmarvel,rgi,rgi_kmer,kmarvel_summary,rgi_summary}
+check "ARGs-OAP alone without argNorm: summary" \
+    py "${SUMMARY}" --results an_base_oap/results --outdir an_base_oap_out --min-clean-pairs 10000 --no-excel --no-pdf
+check "ARGs-OAP alone without argNorm: the guide says ARGs-OAP ran and no sample has a gene count" bash -c \
+    'grep -qx "low_arg_saturation_samples: not evaluated (ARGs-OAP ran, but no sample has an ARGs-OAP gene count: no argNorm table)" an_base_oap_out/LLM_GUIDE.md'
+check "ARGs-OAP alone without argNorm: the page says it ran; K-MARVEL and RGI, which did not run, have no line" py - <<'PYEOF'
+import html, re
+t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open("an_base_oap_out/report/samples/sampleB.html").read())))
+assert "arg_richness_args_oap ran; no argNorm table for this sample, so no SARG gene counted" in t
+assert "arg_richness_rgi" not in t and "arg_richness_kmarvel" not in t
+PYEOF
 # ARGs-OAP and contig DeepARG with neither K-MARVEL nor RGI: CARD tables, no comparison, and no text claiming one
 mkdir -p an_only && cp -r an/results an_only/results
 rm -rf an_only/results/05_arg_prediction/read_level/{kmarvel,rgi,rgi_kmer,kmarvel_summary,rgi_summary}
@@ -3617,7 +3676,8 @@ check "depth: without ARGs-OAP no ratio is flagged, and the texts say so" py - <
 import html, re
 import pandas as pd
 sd = pd.read_csv("out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
-assert "arg_saturation_args_oap" not in sd.columns, list(sd.columns)
+# ARGs-OAP ran without an argNorm table: its columns are there and blank (roadmap Phase 38a, RW2)
+assert sd["arg_saturation_args_oap"].isna().all(), sd["arg_saturation_args_oap"]
 assert sd[["arg_saturation_kmarvel", "arg_saturation_rgi"]].min().min() < 0.8, sd
 md = open("out/README.md").read()
 assert "with an ARG half-depth ratio below" not in md and "ARGs-OAP ratio is below" not in md

@@ -112,8 +112,9 @@ TABLE_DOCS = {
         "description": "One row per sample and method: each taxonomic profiler's species, and each read-level ARG "
                        "method's genes after the summary's cutoffs. Methods are never combined, and their values "
                        "are not comparable with each other (each has its own unit and cutoff). Richness grows with "
-                       "sequencing depth: compare samples of similar depth. A sample the method did not run on has "
-                       "no row.",
+                       "sequencing depth: compare samples of similar depth. A sample with no count for the method has "
+                       "no row (the method did not run on it; for ARGs-OAP also a sample it could not normalise or "
+                       "one without an argNorm table, as sequencing_depth arg_richness_args_oap).",
         "columns": SAMPLE_KEY + [
             ("method_kind", "taxonomy or arg"),
             ("method", "the taxonomic profiler's name (as in --taxonomic_profiler) or the read-level ARG method "
@@ -148,7 +149,11 @@ TABLE_DOCS = {
              "genes the method reports in the sample after the summary's cutoff: K-MARVEL genes (alleles of one gene "
              "count once, as samples_qc n_genes_kmarvel); RGI ARO terms "
              "covered over at least --rgi_summary_min_coverage; SARG subtypes with at least "
-             "--summary_args_oap_min_hits read hits"),
+             "--summary_args_oap_min_hits read hits, counted from argNorm's per-hit table. 0 = the method ran and "
+             "counted nothing. Blank where the method did not run; ARGs-OAP's is also blank where it ran with no "
+             "count: the sample was not normalised (samples_qc sarg_copies_per_cell blank), or its results "
+             "directory has no argNorm table (no SARG hit in any of its samples, or a directory made before "
+             "argNorm). samples_qc args_oap_n16S is blank only where ARGs-OAP did not run"),
             ("arg_saturation_kmarvel, arg_saturation_rgi, arg_saturation_args_oap",
              "half-depth ratio: genes expected with half the sample's reads / genes at full depth (arg_rarefaction "
              "at read_fraction 0.5 over read_fraction 1). Near 1: halving the reads would lose few genes. Blank when the "
@@ -1622,7 +1627,13 @@ def llm_guide(ctx):
         out += [f"min_arg_saturation: {ad['threshold']:g}",
                 "low_arg_saturation_samples: "
                 + ("{" + ", ".join(f"{m}: [{', '.join(ad['low'].get(m, []))}]" for m in flag_ran) + "}"
-                   if flag_ran else "not evaluated (only the ARGs-OAP ratio is checked, and ARGs-OAP did not run)")]
+                   if flag_ran else "not evaluated (only the ARGs-OAP ratio is checked, and "
+                   + ("no sample has an ARGs-OAP gene count: no argNorm table)" if s.get("args_oap_ran")
+                      else "ARGs-OAP did not run)"))]
+    elif s.get("args_oap_ran"):
+        # ARGs-OAP is the only read-level ARG method and no sample has an argNorm count (roadmap Phase 38a, RW2)
+        out.append("low_arg_saturation_samples: not evaluated (ARGs-OAP ran, but no sample has an ARGs-OAP gene "
+                   "count: no argNorm table)")
     if s.get("taxonomy_profilers"):
         out += [f"taxonomic_profilers: [{', '.join(e['profiler'] for e in s['taxonomy_profilers'])}]",
                 f"primary_taxonomic_profiler: {s['taxonomy_profilers'][0]['profiler']}"]

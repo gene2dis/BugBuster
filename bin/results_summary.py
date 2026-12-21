@@ -1234,6 +1234,13 @@ def main(argv=None):
         samples["clean_pairs"].to_dict() if "clean_pairs" in samples else {},
         samples["mean_read_length"].to_dict() if "mean_read_length" in samples else {},
         args.rgi_min_coverage, args.kmarvel_min_coverage, args.args_oap_min_hits)
+    summary["args_oap_ran"] = bool(sarg_ran)
+    if sarg_ran and "arg_richness_args_oap" not in arg_depth:
+        # ARGs-OAP ran and no results directory has an argNorm table (its samples found no SARG hit, or the directory
+        # was made before argNorm): its columns are there, blank, never 0 (roadmap Phase 38a, RW2)
+        arg_depth["arg_richness_args_oap"] = pd.Series(pd.NA, index=arg_depth.index, dtype="Int64")
+        arg_depth["arg_saturation_args_oap"] = np.nan
+        arg_depth["arg_detection_reads_args_oap"] = np.nan
     div = pd.concat([d for d in diversity_parts + [arg_div] if not d.empty], ignore_index=True) \
         if any(not d.empty for d in diversity_parts + [arg_div]) else None
     depth_tables = {}
@@ -1243,7 +1250,7 @@ def main(argv=None):
         div = div.rename(columns=summary_depth.DIVERSITY_PUBLIC)
         depth_tables["diversity"] = (with_meta(div, samples, meta_cols, order, ["_k", "_s"])
                                      .drop(columns=["_k", "_s"]), False)
-    if depth_ran or npar is not None:
+    if depth_ran or npar is not None or sarg_ran:
         dcols = [c for c in ("clean_pairs", "nonpareil_coverage", "nonpareil_diversity", "nonpareil_depth_95pct")
                  if c in samples.columns]
         sdepth = samples.loc[order, ["batch"] + meta_cols + dcols].join(arg_depth)
