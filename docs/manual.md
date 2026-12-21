@@ -1130,8 +1130,9 @@ mobile context and co-occurrence with ARGs, and the genes per MAG.
 
 How to read it: the search is by similarity to known genes at high identity, so a
 community far from the reference organisms has few or no hits, which is no evidence of
-absence; the identity-band table counts the more distant hits (50-70, 70-90 and >= 90 %
-identity), which were not verified. Many PanRes hits AMRFinderPlus does not report are
+absence; the identity-band table counts every hit by identity in fixed bands (50-70,
+70-90 and >= 90 %, whatever `--metal_biocide_min_identity`, which its `min_identity`
+column records), and the hits below the cutoff were not verified. Many PanRes hits AMRFinderPlus does not report are
 chromosomal housekeeping genes of *Enterobacteriaceae* (`panres_ecoli_homolog` = 1:
 transport, regulation, stress response), and many biocide genes are multidrug efflux
 pumps that the ARG tools call too (`is_arg` = 1; such a gene does not count as

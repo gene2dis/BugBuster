@@ -175,6 +175,17 @@ check "genes: coordinates from the Pyrodigal gene, or the call's own without a g
     "[(r['contig_name'], r['start'], r['stop'], r['amrfinderplus_subtype'], r['amrfinderplus_subclass']) for r in t('${GT}')][2:] == [('c3', '100', '400', 'METAL', 'COPPER/SILVER'), ('c3', '2000', '2300', 'METAL', 'ARSENITE')]"
 check "genes: identity bands of the best hits at the coverage cutoff, per class" \
     "[(r['class'], r['identity_band'], r['genes']) for r in t('${G}/sampleM.metal_biocide_identity_bands.tsv')] == [('metal', '50-70', '1'), ('metal', '70-90', '1'), ('metal', '>=90', '1'), ('biocide', '50-70', '1'), ('biocide', '70-90', '0'), ('biocide', '>=90', '1')]"
+# the bands are fixed and count every hit at the coverage cutoff whatever the identity cutoff, which the table now
+# states (roadmap Phase 38a, RW3; review W6-01): at 70 the 75 % gene c2_3 is reported and still in band 70-90, at 95
+# the 92 % gene c1_1 is not reported and still in band >=90
+for cut in 70 90 95; do
+    mkdir -p "${G}/cut${cut}" && cp "${G}"/{labels.tsv,sampleM.panres.blastp.tsv,sampleM.amrfinderplus.tsv,sampleM.gff.gz} "${G}/cut${cut}/"
+    passes "genes: identity cutoff ${cut}" "${G}/cut${cut}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity "${cut}"
+    check "genes: at cutoff ${cut} the same six band counts, with the cutoffs as columns" \
+        "[(r['class'], r['identity_band'], r['genes'], r['min_coverage'], r['min_identity']) for r in t('${G}/cut${cut}/sampleM.metal_biocide_identity_bands.tsv')] == [(c, b, n, '80', '${cut}') for c, b, n in [('metal', '50-70', '1'), ('metal', '70-90', '1'), ('metal', '>=90', '1'), ('biocide', '50-70', '1'), ('biocide', '70-90', '0'), ('biocide', '>=90', '1')]]"
+done
+check "genes: the reported genes follow the identity cutoff, the bands do not" \
+    "'c2_3' in [r['gene_id'] for r in t('${G}/cut70/sampleM.metal_biocide_genes.tsv')] and 'c2_3' not in [r['gene_id'] for r in t('${G}/cut90/sampleM.metal_biocide_genes.tsv')] and 'c1_1' in [r['gene_id'] for r in t('${G}/cut90/sampleM.metal_biocide_genes.tsv')] and 'c1_1' not in [r['gene_id'] for r in t('${G}/cut95/sampleM.metal_biocide_genes.tsv')]"
 passes "genes: lower cutoffs" "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity 60 --min-coverage 50
 check "genes: lower cutoffs keep the genes below the defaults" \
     "[r['gene_id'] for r in t('${GT}')] == ['c1_1', 'c1_2', 'c2_1', 'c2_2', 'c2_3', 'c3_1', '']"
@@ -209,6 +220,13 @@ check "report: the ARG gene of the contig (AMRFinderPlus's AMR row) is another g
     "[(r['gene_id'], r['is_arg'], r['contig_other_arg_genes'], r['contig_other_args'], r['arg_tools']) for r in t('${RT}')][:2] == [('c1_1', '0', '1', 'blaTEM-1', 'amrfinderplus'), ('c1_2', '0', '1', 'blaTEM-1', 'amrfinderplus')]"
 check "report: identity bands of every assembly in one table" \
     "len(t('${R}/alone/Contig_metal_biocide_identity_bands.tsv')) == 6"
+check "report: the bands table carries the run's cutoffs" \
+    "header('${R}/alone/Contig_metal_biocide_identity_bands.tsv') == ['Sample', 'class', 'identity_band', 'genes', 'min_coverage', 'min_identity'] and {r['min_identity'] for r in t('${R}/alone/Contig_metal_biocide_identity_bands.tsv')} == {'90'}"
+mkdir -p "${R}/old" && cp "${R}"/alone/sampleM.{metal_biocide_genes.tsv,amrfinderplus.tsv,gff.gz} "${R}/old/"
+cut -f1-5 "${R}/alone/sampleM.metal_biocide_identity_bands.tsv" > "${R}/old/sampleM.metal_biocide_identity_bands.tsv"
+passes "report: a bands table made before the identity column" "${R}/old" metal_biocide_contig_report.py
+check "report: without the column in its input, the bands table has none" \
+    "header('${R}/old/Contig_metal_biocide_identity_bands.tsv') == ['Sample', 'class', 'identity_band', 'genes', 'min_coverage']"
 
 # every tool: a second assembly, sampleI, is the public class 1 integron of tests/data/integronfinder, with the
 # gene of its 3' conserved segment (OQ116833.1_5, 3779-4126, inside integron_01) as a biocide gene

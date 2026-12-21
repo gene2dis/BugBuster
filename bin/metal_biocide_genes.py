@@ -12,9 +12,11 @@ Two sources, joined by Pyrodigal gene id (<contig>_<n>):
                  the ARG contig report places the AMR rows. ACID and HEAT rows stay in AMRFinderPlus's table.
 
 Writes <assembly>.metal_biocide_genes.tsv, one row per gene (found_by = amrfinderplus, panres or both), and
-<assembly>.metal_biocide_identity_bands.tsv: the genes whose best PanRes hit covers >= --min-coverage of the PanRes
-protein, counted per class in the identity bands 50-70, 70-90 and >= 90 %, so the genes below the cutoff are visible
-(six rows, zeros included). The genes table is header-only for an assembly without a gene.
+<assembly>.metal_biocide_identity_bands.tsv: every gene whose best PanRes hit covers >= --min-coverage of the PanRes
+protein, counted per class in the fixed identity bands 50-70, 70-90 and >= 90 % whatever --min-identity (six rows,
+zeros included), with the run's two cutoffs as columns. The bands describe all hits by identity: which of them are
+reported is the genes table's matter (--min-identity), so with a cutoff other than 90 a band can hold reported and
+unreported genes. The genes table is header-only for an assembly without a gene.
 """
 import argparse
 import csv
@@ -35,7 +37,7 @@ PANRES_COLS = ["panres_id", "panres_gene", "panres_identity", "panres_coverage",
 GENE_COLUMNS = (["Sample", "contig_name", "gene_id", "start", "stop", "gene", "class", "also_drug", "compound",
                  "found_by", "identity"] + PANRES_COLS + AMR_COLS)
 BANDS = [("50-70", 50.0, 70.0), ("70-90", 70.0, 90.0), (">=90", 90.0, float("inf"))]
-BAND_COLUMNS = ["Sample", "class", "identity_band", "genes", "min_coverage"]
+BAND_COLUMNS = ["Sample", "class", "identity_band", "genes", "min_coverage", "min_identity"]
 
 
 def die(message):
@@ -169,7 +171,7 @@ def main():
         for name, low, high in BANDS:
             n = sum(1 for pid, identity, cover in best.values()
                     if cover >= a.min_coverage and low <= identity < high and cls in classes(labels[pid]["class"]))
-            bands.append([a.assembly, cls, name, n, f"{a.min_coverage:g}"])
+            bands.append([a.assembly, cls, name, n, f"{a.min_coverage:g}", f"{a.min_identity:g}"])
     pd.DataFrame(bands, columns=BAND_COLUMNS).to_csv(
         f"{a.assembly}.metal_biocide_identity_bands.tsv", sep="\t", index=False)
     print(f"{a.assembly}: {len(genes)} metal / biocide genes "

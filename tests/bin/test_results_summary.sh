@@ -1125,6 +1125,50 @@ check "metal / biocide: summary of an empty report" \
     py "${SUMMARY}" --results run1_mb_empty/results --outdir mb_empty_out --min-clean-pairs 10000 --no-excel
 check "metal / biocide: header-only tables" bash -c \
     '[ "$(wc -l < mb_empty_out/tables/metal_biocide_contig.tsv)" -eq 1 ] && [ "$(wc -l < mb_empty_out/tables/metal_biocide_cooccurrence.tsv)" -eq 1 ]'
+# the identity bands are fixed and the report states the run's identity cutoff from their min_identity column
+# (roadmap Phase 38a, RW3; review W6-01 = W5-03): one value, one per results directory when they differ, "not
+# recorded" for a bands table made before the column
+add_cutoff() {  # add_cutoff <results dir> <cutoff>: the min_identity column of the bands table
+    sed -i "1s/\$/\tmin_identity/; 2,\$s/\$/\t$2/" "$1/05_arg_prediction/contig_level/summary/Contig_metal_biocide_identity_bands.tsv"
+}
+cp -r run1_mb run1_mb_cut
+add_cutoff run1_mb_cut/results 80
+make_results mbA/results sampleA
+add_metal_biocide mbA/results sampleA
+add_cutoff mbA/results 80
+make_results mbB/results sampleB
+add_metal_biocide mbB/results sampleB
+add_cutoff mbB/results 95
+check "metal / biocide: the identity cutoff of the run in the bands table" \
+    documented mb_cut_out --results run1_mb_cut/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide: a merge of two runs with different identity cutoffs" \
+    py "${SUMMARY}" --results mbA/results mbB/results --batch-labels lo hi --outdir mb_cut2_out \
+        --min-clean-pairs 10000 --no-excel
+check "metal / biocide: the bands are fixed, the report states each run's identity cutoff" py - <<'PYEOF'
+import html, re
+import pandas as pd
+def page(out):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(f"{out}/report/metal_biocide.html").read())))
+i = pd.read_csv("mb_cut_out/tables/metal_biocide_contig_identity.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(i.columns[-2:]) == ["min_coverage", "min_identity"] and set(i["min_identity"]) == {"80"}, i
+old = pd.read_csv("mb_out/tables/metal_biocide_contig_identity.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert "min_identity" not in old.columns  # a bands table made before the column: the table is as it was
+assert i.drop(columns="min_identity").equals(old), (i, old)
+assert "the reported genes are those at the run's identity cutoff (80 %)" in page("mb_cut_out")
+assert "whatever the identity cutoff" in page("mb_cut_out")
+assert "the reported genes are those at the run's identity cutoff (lo: 80 %; hi: 95 %)" in page("mb_cut2_out")
+assert "the reported genes are those at the run's identity cutoff (not recorded in these results)" in page("mb_out")
+for out in ("mb_out", "mb_cut_out"):
+    assert "Only the top band" not in open(f"{out}/README.md").read()
+PYEOF
+# a bands table with the column and no row: "not recorded", not an empty bracket
+cp -r run1_mb run1_mb_norows
+printf 'Sample\tclass\tidentity_band\tgenes\tmin_coverage\tmin_identity\n' \
+    > run1_mb_norows/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_identity_bands.tsv
+check "metal / biocide: a bands table without rows" \
+    py "${SUMMARY}" --results run1_mb_norows/results --outdir mb_norows_out --min-clean-pairs 10000 --no-excel --no-pdf
+check "metal / biocide: no cutoff in a bands table without rows is 'not recorded'" bash -c \
+    'grep -q "identity cutoff (not recorded in these results)" mb_norows_out/report/metal_biocide.html && ! grep -q "identity cutoff ()" mb_norows_out/report/metal_biocide.html'
 # a batch with the stage merged with one without: its rows only, the tool columns of the batch that has them, and
 # the methods text says where it ran
 cp -r co1 co1_mb

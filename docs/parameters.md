@@ -215,7 +215,7 @@ Complete reference for all BugBuster pipeline parameters.
 ### `--metal_biocide_min_identity`
 - **Type**: Number
 - **Default**: `90`
-- **Description**: Lowest % identity of a gene's best PanRes hit for `--metal_biocide_contigs` (0-100). AMRFinderPlus's stress genes keep AMRFinderPlus's own cutoffs. Hits below it are counted in the identity-band table (50-70, 70-90 %) and stay in `<sample>.panres.blastp.tsv`.
+- **Description**: Lowest % identity of a gene's best PanRes hit for `--metal_biocide_contigs` (0-100). AMRFinderPlus's stress genes keep AMRFinderPlus's own cutoffs. The identity-band table counts every hit at the coverage cutoff in fixed bands (50-70, 70-90, >= 90 %) whatever this cutoff, and records the cutoff in its `min_identity` column: with a value other than 90 a band holds reported and unreported genes. Hits below it stay in `<sample>.panres.blastp.tsv`.
 - **Example**: `--metal_biocide_min_identity 80`
 
 ### `--metal_biocide_min_coverage`

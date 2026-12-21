@@ -1688,6 +1688,13 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- Metal / biocide identity bands (`--metal_biocide_contigs`): the texts no longer tie the fixed bands
+  (50-70, 70-90, >= 90 %) to `--metal_biocide_min_identity`. The bands count every hit at the coverage
+  cutoff whatever the identity cutoff; the bands tables (`<sample>.metal_biocide_identity_bands.tsv`,
+  `Contig_metal_biocide_identity_bands.tsv`, the summary's `metal_biocide_contig_identity`) gain a
+  `min_identity` column with the run's cutoff, and the report states it (per results directory in a
+  merge; "not recorded" for results made before). With a cutoff other than 90 the parameter reference,
+  the data dictionary and the report said that the band >= 90 held the reported genes.
 - Summary: a sample ARGs-OAP ran on is no longer shown as "not run" when argNorm gave it no gene count.
   `sequencing_depth` has the ARGs-OAP columns whenever ARGs-OAP ran (blank, never 0, for a sample
   without a count; they were missing when no results directory had an argNorm table); the sample page

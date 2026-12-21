@@ -406,6 +406,23 @@ def _n(n, one, many=None):
     return f"{n:,} {one if n == 1 else (many or one + 's')}"
 
 
+def identity_cutoffs(bands, order=()):
+    """The run's --metal_biocide_min_identity from metal_biocide_contig_identity's min_identity column (roadmap
+    Phase 38a, RW3): one value, or one per results directory (in the order of order, the batch labels) when they
+    differ; 'not recorded' for a directory made before the column."""
+    if "min_identity" not in bands.columns:
+        return "not recorded in these results"
+    per = bands.groupby("batch", sort=False)["min_identity"].first().fillna("")
+    if per.empty:  # a bands table with the column and no row
+        return "not recorded in these results"
+    rank = {b: i for i, b in enumerate(order)}
+    per = per.loc[sorted(per.index, key=lambda b: rank.get(b, len(rank)))]
+    text = {b: (f"{v} %" if str(v).strip() else "not recorded") for b, v in per.items()}
+    if len(set(text.values())) == 1:
+        return next(iter(text.values()))
+    return "; ".join(f"{b}: {v}" for b, v in text.items())
+
+
 def metal_biocide_section(ctx, nums, records):
     """The section 'Metal and biocide resistance' (roadmap Phase 36d, MR5), or None when no level ran. Every
     paragraph is keyed on the tables present; all numbers are counts of their rows."""
@@ -599,13 +616,14 @@ def metal_biocide_section(ctx, nums, records):
         def band_text(cls):
             hi, mid, lo = (int(per.get((cls, b), 0)) for b in (">=90", "70-90", "50-70"))
             return f"{cls}: {hi:,} at 90 % or more, {mid:,} at 70-90 % and {lo:,} at 50-70 %"
+        cutoffs = identity_cutoffs(bands, [b["label"] for b in ctx["batches"]])
         sec.facts["identity"] = (
             "Counted over every Pyrodigal protein, by the identity of its best PanRes hit at the coverage cutoff, "
             f"per class (a metal+biocide protein counts in both): {band_text('metal')}; {band_text('biocide')} "
-            "(PanRes search only). The reported "
-            "genes are those at the run's identity cutoff (90 % by default), which finds genes close to the "
-            "reference organisms; the lower bands count more distant homologs, whose function is not established "
-            "and which are not reported as genes")
+            "(PanRes search only). The bands are fixed and count every hit whatever the identity cutoff; the "
+            f"reported genes are those at the run's identity cutoff ({cutoffs}), which finds genes "
+            "close to the reference organisms. Hits below the cutoff are distant homologs, whose function is not "
+            "established and which are not reported as genes")
         sec.table("identity", bands, "metal_biocide_contig_identity", "Proteins per assembly, class and identity "
                   "band of their best PanRes hit.")
 

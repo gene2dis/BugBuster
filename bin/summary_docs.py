@@ -560,15 +560,19 @@ TABLE_DOCS = {
     "metal_biocide_contig_identity": {
         "title": "Genes by identity to the nearest PanRes metal / biocide protein",
         "description": "Per assembly and class, the genes whose best PanRes hit covers at least min_coverage % of "
-                       "the PanRes protein, by the hit's identity. Only the top band at the run's identity cutoff "
-                       "is reported in metal_biocide_contig (with the default 90 %, the band >=90); the lower "
-                       "bands show how many more distant homologs exist. Those were not verified: in the "
-                       "evaluation most were housekeeping transporters and regulators.",
+                       "the PanRes protein, by the hit's identity. The bands are fixed (50-70, 70-90, >=90) and "
+                       "count every such hit whatever the identity cutoff: the genes reported in "
+                       "metal_biocide_contig are those at the run's --metal_biocide_min_identity (min_identity; "
+                       "90 % by default, where they are the band >=90). Below the cutoff, the bands show how many "
+                       "more distant homologs exist; those were not verified: in the evaluation most were "
+                       "housekeeping transporters and regulators.",
         "columns": ASSEMBLY_KEY + [
             ("class", "metal or biocide (a metal+biocide protein counts in both)"),
             ("identity_band", "50-70, 70-90 or >=90 (% identity of the best hit)"),
             ("genes", "genes in the band"),
             ("min_coverage", "the coverage cutoff of the run (% of the PanRes protein)"),
+            ("min_identity", "the run's identity cutoff (--metal_biocide_min_identity, %) for the genes of "
+                             "metal_biocide_contig; blank for a results directory made before it was recorded"),
         ],
     },
     "metal_biocide_read_long": {

@@ -39,6 +39,7 @@ OPTIONAL = ["bin", "mobile_class", "plasmid_score", "virus_score", "provirus", "
             "is_nearest_family", "is_nearest_type", "is_distance_bp"]
 ARG = ["is_arg", "arg_called_by", "contig_other_arg_genes", "contig_other_args", "arg_tools"]
 BAND_COLUMNS = ["class", "identity_band", "genes", "min_coverage"]
+IDENTITY_CUTOFF = "min_identity"  # optional: absent from a bands table made before roadmap Phase 38a
 BAND_ORDER = {"50-70": 0, "70-90": 1, ">=90": 2}
 MAG_DIR = ("05_arg_prediction", "bin_level", "metal_biocide")
 MAG_GENES_FILE = "Mag_metal_biocide_genes.tsv"
@@ -120,12 +121,17 @@ def metal_biocide_cooccurrence_table(contig):
 
 
 def metal_biocide_identity_table(parts):
-    """metal_biocide_contig_identity: per assembly and class, the genes whose best PanRes hit lies in each identity
-    band at the coverage cutoff. parts as metal_biocide_contig_table."""
+    """metal_biocide_contig_identity: per assembly and class, the genes whose best PanRes hit lies in each fixed
+    identity band at the coverage cutoff, whatever the identity cutoff (min_identity, when the directory records
+    it). parts as metal_biocide_contig_table."""
     frames = [d[1].assign(batch=label) for label, d in parts if d is not None]
     if not frames:
         return None
-    df = pd.concat(frames, ignore_index=True)[["assembly", "batch"] + BAND_COLUMNS]
+    # the run's identity cutoff, written since roadmap Phase 38a (RW3): blank for a results directory made before
+    cutoff = [IDENTITY_CUTOFF] if any(IDENTITY_CUTOFF in f.columns for f in frames) else []
+    df = pd.concat(frames, ignore_index=True).reindex(columns=["assembly", "batch"] + BAND_COLUMNS + cutoff)
+    if cutoff:
+        df[IDENTITY_CUTOFF] = df[IDENTITY_CUTOFF].fillna("")
     df["_band"] = df["identity_band"].map(BAND_ORDER).fillna(9)
     df["_class"] = (df["class"] != "metal").astype(int)
     return sort_natural(df, ["batch", "assembly", "_class", "_band"]).drop(columns=["_band", "_class"])
