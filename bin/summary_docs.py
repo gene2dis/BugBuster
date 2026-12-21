@@ -141,7 +141,8 @@ TABLE_DOCS = {
         "description": "One row per sample: how far its depth goes for the community (Nonpareil) and for the "
                        "resistance genes each read-level ARG method reports. The ARG columns of a method exist "
                        "when it ran; they are blank for a sample it gave no result for. ARG load is not repeated "
-                       "here: samples_qc acquired_rpkm and sarg_copies_per_cell, and the arg_*_rpkg tables.",
+                       "here; when the methods ran it is in samples_qc acquired_rpkm (K-MARVEL / RGI) and "
+                       "sarg_copies_per_cell (ARGs-OAP), and in the arg_*_rpkg tables (with MicrobeCensus).",
         "columns": SAMPLE_KEY + [
             ("clean_pairs", "read pairs after host/contaminant removal (as samples_qc)"),
             ("nonpareil_coverage, nonpareil_diversity, nonpareil_depth_95pct", "Nonpareil's values, as in "
@@ -160,9 +161,8 @@ TABLE_DOCS = {
              "at read_fraction 0.5 over read_fraction 1). Near 1: halving the reads would lose few genes. Blank when the "
              "method reports no gene. An ARGs-OAP ratio below --summary_min_arg_saturation lists the sample under "
              "Attention; the K-MARVEL and RGI ratios raise no item. "
-             "ARGs-OAP: from thinning its read hits (within about 8 % of real subsamples); K-MARVEL and RGI: from "
-             "a coverage model that was off by up to 19 % (K-MARVEL) and 23 % (RGI) on the one sample tested and "
-             "reads low for RGI"),
+             "ARGs-OAP: from thinning its read hits, close to what real subsamples give; K-MARVEL and RGI: from "
+             "a coverage model, a rougher approximation checked on a single sample, which reads low for RGI"),
             ("arg_detection_reads_kmarvel, arg_detection_reads_rgi, arg_detection_reads_args_oap",
              "detection limit: the reads a gene needs to pass the method's rule, on the scale of the method's own "
              "read count (K-MARVEL: supporting read pairs, which the model takes as its reads; RGI: mapped reads). "
@@ -478,8 +478,11 @@ TABLE_DOCS = {
                        "biocides are two classes: filter on class to read one alone. These genes are in no ARG "
                        "table, tier or count. The columns bin, mobile_class to provirus, integron_* and is_* are "
                        "present only when binning, geNomad, IntegronFinder or ISEScan ran in some results "
-                       "directory, and blank for one where the tool did not run; an empty integron_id with the "
-                       "column present means the gene is in no integron.",
+                       "directory, and blank for one where the tool did not run. In a single results directory "
+                       "an empty integron_id with the column present means the gene is in no integron; in a "
+                       "merged summary it can also mean that IntegronFinder did not run for that row's batch (the "
+                       "report's metal and biocide section names those directories; the same holds for the other "
+                       "context columns).",
         "columns": ASSEMBLY_KEY + [
             ("contig, gene_id, start, stop", "the contig, the Pyrodigal gene (<contig>_<n>; blank for an AMRFinderPlus "
                                              "call on no predicted gene) and its coordinates"),
@@ -1026,9 +1029,9 @@ MOTUS_CLASSIFIED = ("share of the marker-gene inserts mOTUs assigned to a mOTU (
 MOTUS_COLUMNS = {
     "inserts": ("motus_marker_inserts", "mOTUs: marker-gene inserts the sample's profile rests on (rounded sum of INSERT_RAW "
                                         "over the marker gene clusters of 02_taxonomy/motus/<sample>*.motus.mgc). "
-                                        "mOTUs uses only reads on its marker genes, a small share of a sample "
-                                        "(0.08-0.45 % of reads when measured): a profile on few inserts (about "
-                                        "1,800 on a 2 M-pair sample with 23-36 % unassigned) is low-confidence"),
+                                        "mOTUs uses only reads on its marker genes, a small share of a sample's "
+                                        "reads: a profile on few inserts is low-confidence, so compare this "
+                                        "count between samples before comparing their profiles"),
     "count": ("motus_count", "mOTUs: the mOTU's count in the unit of --motus_count_mode (default INSERT_SCALED: "
                              "scaled marker-gene inserts, whole numbers). Not read pairs; the unassigned row is "
                              "not a taxon and is left out"),
@@ -1314,12 +1317,38 @@ def render_markdown(blocks):
 # README and LLM guide
 # ---------------------------------------------------------------------------------------------------------------
 
+# What the summary counts that is not read pairs: the one list every "counts are read pairs, except ..." sentence is
+# built from (README / LLM guide units and pitfalls, the report's methods and caveats; roadmap Phase 38a, RW6;
+# review W5-02). A column added in another unit goes here
+SINGLE_READ_COLUMNS = ["ARGs-OAP's read_count and ppm", "args_oap_read_hits", "read_hits (arg_sarg_card)",
+                       "hits (metal_biocide_read_long)", "rgi_mapped_reads", "func_reads_assigned",
+                       "the abundance_native of Woltka and SUPER-FOCUS", "arg_contig_abundance count",
+                       "pct_reads_on_*"]
+SINGLE_READ_SCALE = ["arg_detection_reads_rgi", "arg_detection_reads_args_oap"]
+NOT_READ_COUNTS = ["motus_count (mOTUs' scaled marker-gene inserts)", "HUMAnN's abundance_native (RPK)"]
+
+
+NOT_READ_PAIRS = "{not_read_pairs}"  # placeholder in UNITS and PITFALLS, filled when a document is written
+
+
+def not_read_pairs():
+    """The columns that are not read pairs, in one phrase. The metal / biocide and mOTUs columns are named only when
+    their stage ran (set_metal_biocide(), set_motus()), as every text of those stages."""
+    single = [c for c in SINGLE_READ_COLUMNS if METAL_BIOCIDE["reads"] or "metal_biocide" not in c]
+    other = [c for c in NOT_READ_COUNTS if MOTUS["ran"] or "mOTUs" not in c]
+    return (f"these count single reads (mates separately): {', '.join(single)}; these are on that "
+            f"single-read scale: {', '.join(SINGLE_READ_SCALE)}; and these are not reads at all: {', '.join(other)}")
+
+
+def with_units(text):
+    """text with NOT_READ_PAIRS filled in for this summary."""
+    return text.replace(NOT_READ_PAIRS, not_read_pairs())
+
+
 UNITS = [
     ("read pairs", "the counts of the summary tables (clean_pairs, supporting_reads, est_read_pairs, ...) except "
-                   "these, which count single reads (mates separately): ARGs-OAP's read_count and ppm, "
-                   "rgi_mapped_reads, func_reads_assigned, the functional abundance_native of Woltka and SUPER-FOCUS "
-                   "(HUMAnN's is RPK), arg_contig_abundance count and the pct_reads_on_* shares. Reads_report.csv "
-                   "and ARGs-OAP nRead count single reads too"),
+                   f"where a column says otherwise: {NOT_READ_PAIRS}. Reads_report.csv and ARGs-OAP nRead count "
+                   "single reads too"),
     ("RPM, RPKM", "K-MARVEL / RGI: supporting read pairs per million clean read pairs; RPM per kb of reference gene. "
                   "Comparable between samples of different depth; not copies per cell"),
     ("CPGE", "functional profiles: reads (mates counted separately) per kb of gene per genome equivalent, "
@@ -1352,9 +1381,8 @@ UNITS = [
 PITFALLS = [
     "geNomad's plasmid class includes integrative conjugative elements and transposon cargo (arg_contig_mobile): "
     "an ARG 'on a plasmid' sits on a mobile-element contig, not necessarily a plasmid.",
-    "Single reads vs pairs: the summary's counts are read pairs (reads / 2), except the single-read columns the "
-    "units list names (ARGs-OAP read_count and ppm, rgi_mapped_reads, func_reads_assigned, abundance_native, "
-    "arg_contig_abundance count, pct_reads_on_*); Reads_report.csv and ARGs-OAP nRead count single reads too.",
+    f"Single reads vs pairs: the summary's counts are read pairs (reads / 2), except where the units list says "
+    f"otherwise ({NOT_READ_PAIRS}); Reads_report.csv and ARGs-OAP nRead count single reads too.",
     "ARG units are not interchangeable: K-MARVEL / RGI RPKM (read pairs) and ARGs-OAP copies per cell (SARG copies "
     "over the ARGs-OAP cell estimate) measure different things. Compare samples within one unit only.",
     "Two cell estimates: ARGs-OAP nCell and MicrobeCensus genome equivalents (CPGE) come from different marker genes "
@@ -1475,14 +1503,12 @@ def arg_depth_pitfall(methods):
     cov = [m for m in ("K-MARVEL", "RGI") if {"K-MARVEL": "kmarvel", "RGI": "rgi"}[m] in methods]
     checked = []
     if "args_oap" in methods:
-        checked.append("the ARGs-OAP curve (thinning of read hits) was within about 8 %")
+        checked.append("the ARGs-OAP curve (thinning of read hits) follows them closely")
     if cov:
+        # no measured error on unnamed samples (roadmap Phase 38a, RW6; review W5-07)
         checked.append(f"the {' and '.join(cov)} curve{'s' if len(cov) > 1 else ''} (a coverage model) "
-                       f"{'were' if len(cov) > 1 else 'was'} off by up to "
-                       + " and ".join(f"{pct} %" + (f" for {m}" if len(cov) > 1 else "")
-                                     for m, pct in (("K-MARVEL", 19), ("RGI", 23)) if m in cov)
-                       + " on the one sample tested"
-                       + (", and the ratio read low for RGI (0.63 predicted, 0.80 real)" if "rgi" in methods else ""))
+                       f"{'are' if len(cov) > 1 else 'is'} a rougher approximation, checked on a single sample"
+                       + (", and the RGI ratio reads low" if "rgi" in methods else ""))
     return ("ARG sequencing depth (sequencing_depth, arg_rarefaction): the half-depth ratio arg_saturation_<method> "
             "says how much of what a method reports now it would still report with half the reads; it does not "
             "estimate how many genes the sample holds, and a ratio near 1 does not rule out rare genes below the "
@@ -1504,7 +1530,7 @@ def stage_pitfalls(ctx):
 
 def pitfalls(ctx):
     """PITFALLS plus the caveats of the optional stages that ran."""
-    return PITFALLS + stage_pitfalls(ctx)
+    return [with_units(p) for p in PITFALLS] + stage_pitfalls(ctx)
 
 def stage_rows(stage_status_by_batch):
     """[[stage, status per batch ..., what the summary takes]] for the README / guide stage table."""
@@ -1570,7 +1596,7 @@ def readme_blocks(ctx):
                    ("p", "Each figure is in `figures/` as PDF, SVG and PNG (600 dpi), with its plotted values as CSV."),
                    ("table", ["File", "Figure", "How to read it"],
                     [[f"`figures/{r['key']}.*`", r["title"], r["caption"]] for r in figs.records])]
-    blocks += [("h", 2, "Units and missing values"), ("table", ["Term", "Meaning"], [list(u) for u in UNITS])]
+    blocks += [("h", 2, "Units and missing values"), ("table", ["Term", "Meaning"], [[t, with_units(m)] for t, m in UNITS])]
     # tiers exist for the CARD methods and for argNorm's CARD mapping of the ARGs-OAP and DeepARG hits (Phase 27b);
     # an ARGs-OAP-only run without that mapping has none (R5-06)
     tabs = ctx.get("tables", {})
@@ -1667,7 +1693,7 @@ def llm_guide(ctx):
             "4. The per-sample tool outputs (raw hits, tool reports) are not in this folder; they stay in the "
             "pipeline's results directory of each batch.", "",
             "## Units and codes", ""]
-    out += [f"- **{t}**: {m}" for t, m in UNITS]
+    out += [f"- **{t}**: {with_units(m)}" for t, m in UNITS]
     out += ["", "## Pitfalls", ""] + [f"- {p}" for p in pitfalls(ctx)]
     labels, rows = stage_rows(ctx["stage_status"])
     out += ["", "## Pipeline stages", "",
@@ -1794,7 +1820,10 @@ def metal_biocide_recipes(tables):
         out.append("- Metal / biocide genes on plasmids, in integrons or next to ARGs: "
                    "`tables/metal_biocide_contig.tsv` (`mobile_class`, `integron_id`, `is_distance_bp`, `bin`) and "
                    "`tables/metal_biocide_cooccurrence.tsv` (`cooccurs_with_arg == 1`). A context column that is "
-                   "absent means its tool did not run, not that there is none; prefer `found_by` both or "
+                   "absent means its tool did not run, not that there is none; in a merged summary (several "
+                   "`batch` values) a blank in a present column can also mean the tool did not run for that "
+                   "batch, so check the batch in the report's metal and biocide section before counting a blank as "
+                   "none found. Prefer `found_by` both or "
                    "amrfinderplus, and read `panres_ecoli_homolog == 1` as a likely housekeeping gene.")
     if "metal_biocide_mags" in tables:
         out.append("- Which genomes carry metal / biocide genes: `tables/metal_biocide_mags.tsv` (`mag_tier`, "

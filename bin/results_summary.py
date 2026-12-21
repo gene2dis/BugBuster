@@ -11,6 +11,8 @@ Reads only the files a BugBuster run publishes, so it runs on finished results w
 rerunning any tool, and merges any number of results directories (one per batch):
   01_quality_control/summary/Reads_report.csv     read counts per step (single reads)
   02_taxonomy/tables/Reads_report_taxonomy.csv    the same with the classified fraction (when a profiler ran)
+  02_taxonomy/tables/Reads_report_taxonomy_<profiler>.csv   a further profiler's classified fraction
+  pipeline_info/taxonomic_profilers.tsv           the profilers of a run with several, the first the primary one
   01_quality_control/fastp/*/*.fastp.json         mean read length
   01_quality_control/nonpareil/*/*_nonpareil{,_curve}.tsv   Nonpareil coverage, diversity, curve (--nonpareil)
   02_taxonomy/tables/<label>_{otu,tax}_table.tsv   any taxonomic profiler (+ _read_counts.tsv)
@@ -18,6 +20,9 @@ rerunning any tool, and merges any number of results directories (one per batch)
   05_arg_prediction/read_level/kmarvel/*/*_kmarvel.tsv   K-MARVEL ARG calls
   05_arg_prediction/read_level/rgi/*/*_rgi_bwt.allele_mapping_data.txt  RGI bwt (+ rgi_kmer/ pathogen of origin)
   05_arg_prediction/read_level/args_oap_summary/args_oap_{long,cells}.tsv  ARGs-OAP SARG (ARGS_OAP_REPORT)
+  05_arg_prediction/read_level/args_oap/argnorm/*.args_oap.argnorm.tsv   argNorm: ARGs-OAP hits mapped to CARD
+  05_arg_prediction/read_level/metal_biocide_summary/metal_biocide_read_{genes,cells}.tsv   metal / biocide genes
+                                                  in the reads (--metal_biocide_reads)
   07_functional_annotation/summary/read_*.tsv     read-level functional profile (AGGREGATE_READ_FUNCTIONS)
   07_functional_annotation/microbecensus/*/*.ags.tsv   MicrobeCensus average genome size
   03_assembly/{per_sample/*,coassembly,coassembly/*}/*_contig.stats   BBMap contig statistics (+ BBNorm's
@@ -30,6 +35,13 @@ rerunning any tool, and merges any number of results directories (one per batch)
   04_binning/dereplicated/                        mag_clusters.tsv and abundance/ (--dereplicate_mags)
   05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv   contig ARGs, taxa, bins, geNomad
                                                   and CheckV columns (+ deeparg/*/*.mapping.ARG for abundance)
+  05_arg_prediction/contig_level/deeparg/*/*.deeparg.argnorm.tsv   argNorm: DeepARG hits mapped to CARD
+  05_arg_prediction/contig_level/amrfinderplus/*/*.amrfinderplus.argnorm.tsv   argNorm: AMRFinderPlus AMR rows
+  06_contig_taxonomy/{integronfinder,isescan}/    IntegronFinder and ISEScan results (--integronfinder_prediction,
+                                                  --isescan_prediction)
+  05_arg_prediction/contig_level/summary/Contig_metal_biocide_{genes,identity_bands}.tsv   metal / biocide genes on
+                                                  the contigs (--metal_biocide_contigs)
+  05_arg_prediction/bin_level/metal_biocide/Mag_metal_biocide_genes.tsv   and per MAG (--metal_biocide_mags)
   05_arg_prediction/bin_level/clustering/Arg_cluster_*_cluster.tsv   MAG ARG clusters (MMseqs2)
   07_functional_annotation/summary/{function_abundance,annotated_fraction,gene_abundance}.tsv   contig-level
                                                   functional profile (AGGREGATE_FUNCTIONS)
@@ -39,9 +51,10 @@ The docstring of each summary_*.py module names the exact files it reads. Each s
 are absent; README.md and LLM_GUIDE.md list every pipeline stage and whether it ran.
 
 Units: Reads_report.csv counts single reads (both mates); the counts here are in read
-pairs (= reads / 2), the unit K-MARVEL and sylph use, except the columns the data dictionary
-marks 'mates counted separately' (RGI mapped reads, functional reads, reads on contigs and
-genes) and ARGs-OAP's read_count and ppm. Functional profiles are in CPGE, reads per kb per
+pairs (= reads / 2), the unit K-MARVEL and sylph use, except the columns the README's units
+list names under "read pairs" (single-read counts such as RGI mapped reads, functional
+reads, ARGs-OAP's read_count, ppm and read hits, the metal / biocide read hits; two
+detection limits on that scale; mOTUs' counts). Functional profiles are in CPGE, reads per kb per
 genome equivalent (genome equivalents from MicrobeCensus; a single-copy gene is about 1000 / read
 length, not 1).
 ARG abundance is normalised to the

@@ -1688,6 +1688,15 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- Summary and report text: the "counts are read pairs, except ..." sentences (README and LLM guide units
+  and pitfalls, the report's methods and caveats) are built from one list and name every column that is
+  not read pairs, including `read_hits`, `args_oap_read_hits`, the metal / biocide `hits`, `motus_count`
+  and the RGI / ARGs-OAP detection limits; the depth section's ARG load pointer names only the columns
+  and tables the run has; the report and dictionary no longer quote error bounds measured on unnamed
+  samples; K-MARVEL's detection limit is given in supporting read pairs and RGI's in mapped reads (both
+  were "reads"); LLM_GUIDE.md says that in a merged summary a blank metal / biocide context column can
+  mean the tool did not run for that batch; `results_summary.py --help` lists the inputs added since
+  argNorm, and the usage texts of `taxonomy_report.py` and `taxonomy_phyloseq.py` name mOTUs.
 - Summary `samples_qc`: count columns (`raw_pairs`, `qc_pass_pairs`, `clean_pairs`, `n_species*`,
   `n_arg_calls_tier*`, `acquired_genes`, `n_genes_*`, `sarg_n_subtypes`) and `sequencing_depth`
   `clean_pairs` are written as integers when a sample has no value (they were `3.0`); `low_depth` is blank,

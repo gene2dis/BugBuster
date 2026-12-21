@@ -14,7 +14,7 @@
 <ul>
 {% for line in s.lists.methods %}<li>{{ line }}</li>
 {% endfor %}</ul>
-<p>How far to trust it. {{ f.trust }} The ratio describes the genes a method reports under its own cutoff, not the genes present. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the arg_*_rpkg tables.</p>
+<p>How far to trust it. {{ f.trust }} The ratio describes the genes a method reports under its own cutoff, not the genes present. {{ f.load }}</p>
 {{ m.figure(s, "arg_rarefaction_curves", specs) }}
 {% endif %}
 {{ m.table(s, "depth", sample_links) }}

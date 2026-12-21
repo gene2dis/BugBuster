@@ -4286,6 +4286,52 @@ assert "## Metal and biocide resistance" not in open("docs_plain_out/README.md")
 assert "Metal / biocide" not in open("docs_plain_out/LLM_GUIDE.md").read()
 PYEOF
 
+# summary and report text (roadmap Phase 38a, RW6; review W5-02, W5-06, W5-07, W5-08, W5-10, W5-11)
+py "${SUMMARY}" --help > summary_help.txt 2>&1 || true
+check "text: the read-pairs exceptions, the depth pointers, no measured bounds, units of the detection limits" \
+    py - "${REPO_DIR}/bin" <<'PYEOF'
+import glob, html, re, sys
+sys.path.insert(0, sys.argv[1])
+from summary_docs import NOT_READ_COUNTS, SINGLE_READ_COLUMNS, SINGLE_READ_SCALE
+def text(p):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(p).read())))
+# W5-02: one list, in the README / LLM guide units and pitfalls and in the report's methods and caveats
+for col, out in (("read_hits (arg_sarg_card)", "out"), ("args_oap_read_hits", "out"),
+                 ("arg_detection_reads_rgi", "out"), ("arg_detection_reads_args_oap", "out"),
+                 ("hits (metal_biocide_read_long)", "mbr_out"), ("motus_count", "mo1_out")):
+    assert any(col in x for x in SINGLE_READ_COLUMNS + SINGLE_READ_SCALE + NOT_READ_COUNTS), col
+    for f in (f"{out}/README.md", f"{out}/LLM_GUIDE.md", f"{out}/report/methods.html"):
+        assert col in text(f), (col, f)
+# named in the units and pitfall lines only where the stage ran (the catalog's stage list names every stage)
+for f in ("out/README.md", "out/LLM_GUIDE.md"):
+    units = [l for l in open(f).read().splitlines() if "count single reads" in l]
+    assert units, f
+    for col in ("motus_count", "metal_biocide_read_long"):
+        assert not any(col in l for l in units), (col, f)
+# W5-06: the ARG load pointer names what the run has: K-MARVEL / RGI and ARGs-OAP (out); ARGs-OAP alone (an_only_out)
+d = text("out/report/depth.html")
+assert "ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell)" in d, d[:300]
+a = text("an_only_out/report/depth.html")
+assert "ARG load is in samples_qc (sarg_copies_per_cell)" in a and "acquired_rpkm" not in a
+# W5-10: K-MARVEL's detection limit is in supporting read pairs, RGI's in mapped reads
+assert "supporting read pairs to reach the coverage cutoff" in d and "mapped reads to reach the coverage cutoff" in d
+# W5-07: no measured bound on unnamed samples in any generated text
+for f in glob.glob("*_out/README.md") + glob.glob("*_out/LLM_GUIDE.md") + glob.glob("*_out/report/*.html") + \
+        ["out/README.md", "out/LLM_GUIDE.md"] + glob.glob("out/report/*.html"):
+    t = text(f)
+    for bound in ("within about 8 %", "off by up to", "0.63 predicted", "2.8 % of the biocide", "three metagenomes",
+                  "1,800 on a 2 M-pair"):
+        assert bound not in t, (bound, f)
+# W5-08: in a merged summary a blank context column can mean the tool did not run for that batch
+assert "a blank in a present column can also mean the tool did not run for that batch" in text("mb_merge_out/LLM_GUIDE.md")
+# W5-11: --help names the inputs added since Phase 27b
+h = open("summary_help.txt").read()
+for path in ("args_oap/argnorm/", "deeparg.argnorm.tsv", "amrfinderplus.argnorm.tsv", "integronfinder,isescan",
+             "metal_biocide_read_{genes,cells}.tsv", "Contig_metal_biocide_{genes,identity_bands}.tsv",
+             "Mag_metal_biocide_genes.tsv", "taxonomic_profilers.tsv", "Reads_report_taxonomy_<profiler>.csv"):
+    assert path in h, path
+PYEOF
+
 echo
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

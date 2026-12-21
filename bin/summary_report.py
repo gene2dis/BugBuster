@@ -19,7 +19,7 @@ from summary_args import METHOD_LABELS
 from summary_common import (CPGE_LABEL, IS_NEAR_BP, IS_NEAR_KB, NA_LOW_DEPTH, die, first_value, generated_date,
                             warn)
 from summary_contigs import CHECKV_COUNTS, CHECKV_TIER_ORDER
-from summary_docs import TIER_MEANING, stage_pitfalls, table_doc, tier_basis, tier_categories
+from summary_docs import TIER_MEANING, not_read_pairs, stage_pitfalls, table_doc, tier_basis, tier_categories
 from summary_figures import short_count
 from summary_metal_biocide import (ACID_COMPOUND, NOT_NORMALISED, READ_STATUS_COLUMN, READ_TOTAL_COLUMNS,
                                    in_class)
@@ -170,10 +170,8 @@ class Section:
 def reading_guide(ctx):
     """Units, ARG method notes and tier rows for the methods section."""
     s = ctx["summary"]
-    units = ["Counts are read pairs, except the single-read columns the data dictionary marks 'mates counted "
-             "separately' (rgi_mapped_reads, func_reads_assigned, the abundance_native of Woltka and SUPER-FOCUS, "
-             "pct_reads_on_*, arg_contig_abundance count) and ARGs-OAP's read_count and ppm. Reads_report.csv counts "
-             "single reads.",
+    units = [f"Counts are read pairs, except where a column says otherwise: {not_read_pairs()}. Reads_report.csv "
+             "counts single reads.",
              "K-MARVEL / RGI ARG abundance is RPKM: read pairs per kb of reference gene per million clean read pairs, "
              "comparable between samples of different depth."]
     if ctx.get("sarg"):
@@ -245,9 +243,8 @@ def caveats(ctx):
     arg_long = (ctx["tables"].get("arg_long") or (None,))[0]
     out = [
         "Counts are read pairs (Reads_report.csv counts single reads, so its numbers are twice those here), except "
-        "the columns marked 'mates counted separately' (rgi_mapped_reads, func_reads_assigned, the abundance_native "
-        "of Woltka and SUPER-FOCUS (HUMAnN's is RPK), pct_reads_on_*, arg_contig_abundance count) and ARGs-OAP's "
-        "read_count and ppm: do not divide those by clean_pairs without halving them.",
+        f"where a column says otherwise: {not_read_pairs()}. Do not divide a single-read count by clean_pairs "
+        "without halving it.",
         f"Samples with fewer than {ctx['min_pairs']:,} clean read pairs are flagged as low depth. A gene or taxon not "
         f"found there is reported as unknown ({NA_LOW_DEPTH}), not as absent.",
     ]
@@ -475,11 +472,9 @@ def metal_biocide_section(ctx, nums, records):
             "ARGs-OAP as for SARG and from the same cell estimate. The class totals are sums over the genes; a "
             "gene of class metal+biocide counts in both, so the two totals cannot be added.",
             "The reads are assigned among the metal / biocide proteins only, so a read of a related gene that is "
-            "not in that set (another efflux pump, for example) can be counted for one. Measured against the "
-            "whole of PanRes on three metagenomes: at most 0.6 % of the metal and 2.8 % of the biocide copies per "
-            "cell belonged to proteins PanRes types as antimicrobial resistance only, and up to 3 % of the metal "
-            "and 10 % of the biocide copies of a sample to entries PanRes took from MegaRes without a resistance "
-            "type and under another gene name.",
+            "not in that set (another efflux pump, for example) can be counted for one. Such reads add a small "
+            "share to the totals, more to the biocide class, whose proteins have more relatives outside the set: "
+            "read a small difference between samples with that in mind.",
             "Many biocide genes are multidrug efflux pumps that ARG databases also hold (also_drug = 1), and "
             "many are chromosomal transporters of Enterobacteriaceae: a high biocide total says such pumps are "
             "abundant, not that the community was exposed to a biocide. A read counts at 80 % identity or more, "
@@ -765,24 +760,30 @@ def build(ctx, assets):
                     text += (f"; a subtype needs about {det.median():.1f} expected read hits to pass the hit "
                              "rule with 95 % probability, whatever its length"
                              if m == "args_oap" else
-                             f"; a 1 kb gene needs about {det.median():.1f} reads to reach the coverage cutoff")
+                             f"; a 1 kb gene needs about {det.median():.1f} "
+                             + ("supporting read pairs" if m == "kmarvel" else "mapped reads")
+                             + " to reach the coverage cutoff")  # each method's own count (RW6; review W5-10)
                 per.append(text + ".")
             dp.lists["methods"] = per
             # how far to trust the curves: only the methods of this summary are named
             cov = [METHOD_LABELS[m] for m in ad["methods"] if m != "args_oap"]
             trust = []
             if "args_oap" in ad["methods"]:
-                trust.append("For ARGs-OAP the curve is a thinning of its read hits, and it predicted the genes "
-                             "found in real subsamples within about 8 %.")
+                trust.append("For ARGs-OAP the curve is a thinning of its read hits, which follows what real "
+                             "subsamples give closely.")
             if cov:
-                off = " and ".join(f"{pct} %" + (f" for {METHOD_LABELS[m]}" if len(cov) > 1 else "")
-                                   for m, pct in (("kmarvel", 19), ("rgi", 23)) if m in ad["methods"])
-                trust.append(f"For {' and '.join(cov)} it is a coverage model, off by up to {off} on the one sample "
-                             "tested" + (", and it reads low for RGI (0.63 predicted where the real subsample gave "
-                                         "0.80)." if "rgi" in ad["methods"] else ".")
+                # no measured error on unnamed samples in the report (roadmap Phase 38a, RW6; review W5-07)
+                trust.append(f"For {' and '.join(cov)} it is a coverage model, a rougher approximation checked on "
+                             "a single sample" + (", which reads low for RGI." if "rgi" in ad["methods"] else ".")
                              + f" The {' and '.join(cov)} ratio{'s' if len(cov) > 1 else ''} therefore raise"
                              + f"{'' if len(cov) > 1 else 's'} no Attention item.")
             flagged = [METHOD_LABELS[m] for m in ad["methods"] if m in ad.get("flag_methods", ())]
+            # where the ARG load is, from the columns and tables of this summary only (roadmap Phase 38a, RW6;
+            # review W5-06)
+            load_cols = [c for c in ("acquired_rpkm", "sarg_copies_per_cell") if c in t["samples_qc"][0].columns]
+            load = ([f"samples_qc ({', '.join(load_cols)})"] if load_cols else []) + \
+                (["the arg_*_rpkg tables"] if any(n.startswith("arg_") and n.endswith("_rpkg") for n in t) else [])
+            dp.facts["load"] = f"ARG load is in {' and '.join(load)}." if load else ""
             dp.facts.update({"threshold": f"{ad['threshold']:g}" if flagged else "0",
                              "flag_names": " and ".join(flagged), "trust": " ".join(trust),
                              "curves": any(r["key"] == "arg_rarefaction_curves" for r in records),

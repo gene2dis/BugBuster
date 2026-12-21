@@ -2,14 +2,16 @@
 """
 Phyloseq-Compatible Table Generator for BugBuster Pipeline
 
-Generates phyloseq-compatible tables and visualizations from Kraken2/Bracken, Sourmash and Sylph outputs.
+Generates phyloseq-compatible tables and visualizations from Kraken2/Bracken, Sourmash, Sylph and mOTUs outputs
+(mOTUs: each sample's <id>_motus_<db>.motus counts and .motus.relab relative abundances).
 Replaces Tax_kraken_to_phyloseq.R, Tax_sourmash_to_phyloseq.R, and eliminates KRAKEN_BIOM process.
 
 Outputs:
 - OTU/abundance tables (TSV)
 - Taxonomy tables (TSV)
 - Sample metadata (TSV)
-- Sylph only: estimated read pairs per genome (TSV, <prefix>_read_counts.tsv)
+- Sylph and mOTUs: <prefix>_read_counts.tsv (TSV; sylph: estimated read pairs per genome; mOTUs: its own counts
+  per mOTU, in the unit of --motus_count_mode, not read pairs)
 - HDF5 format for Python analysis
 - Abundance plots at multiple taxonomic levels
 
@@ -857,6 +859,11 @@ Examples:
   # sylph-tax profiles plus the SYLPH_PROFILE per-sample reports
   taxonomy_phyloseq.py --profiler sylph --input-files *.sylphmpa *_report.tsv \\
       --db-name gtdb_r232 --output-dir . --format both \\
+      --plot-levels Phylum,Family,Genus,Species
+
+  # MOTUS_PROFILE counts and relative abundances (<id>_motus_<db>.motus, .motus.relab)
+  taxonomy_phyloseq.py --profiler motus --input-files *_motus_v4.1.motus *_motus_v4.1.motus.relab \\
+      --db-name v4.1 --output-dir . --format both \\
       --plot-levels Phylum,Family,Genus,Species
         """
     )
