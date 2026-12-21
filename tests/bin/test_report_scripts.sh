@@ -189,6 +189,27 @@ NEXT_WORKDIR="${RU_NONE}"
 expect_pass "report_unify: none mode with count report" report_unify.py none
 check_grep "report_unify: none-mode report row" "Reads_report.csv" "^s1,1000$"
 
+# an unreadable per-sample report stops the task (roadmap Phase 38a, RW7; review W6-02): it was skipped with a
+# warning and exit 0, which dropped the sample (fastp report) or wrote 0 reads for its step (decontamination report)
+for bad in fastp contaminants_decontamination; do
+    RU_BAD="${WORK}/report_unify_bad_${bad}"
+    mkdir -p "${RU_BAD}"
+    for s in s1 s2; do
+        printf 'Id\tRaw reads\tFastp\n%s\t1000\t900\n' "$s" > "${RU_BAD}/${s}_fastp_report.tsv"
+        printf 'Id\tClean reads (contaminants removed)\n%s\t850\n' "$s" > "${RU_BAD}/${s}_contaminants_decontamination_report.tsv"
+    done
+    : > "${RU_BAD}/s2_${bad}_report.tsv"
+    NEXT_WORKDIR="${RU_BAD}"
+    expect_err "report_unify: a zero-byte ${bad} report fails" "ERROR: s2_${bad}_report.tsv cannot be read as a per-sample read report" \
+        report_unify.py contaminants
+done
+RU_HDR="${WORK}/report_unify_header_only"
+mkdir -p "${RU_HDR}"
+printf 'Id\tRaw reads\ns1\t1000\n' > "${RU_HDR}/s1_fastp_report.tsv"
+printf 'Id\tRaw reads\n' > "${RU_HDR}/s2_fastp_report.tsv"
+NEXT_WORKDIR="${RU_HDR}"
+expect_err "report_unify: a report without its sample row fails" "ERROR: s2_fastp_report.tsv has no Id column or no sample row" report_unify.py none
+
 # Roadmap Phase 20, RV2 (R6-01): one report per sample, so pandas inferred each
 # file's Id on its own: 001 was written as 1, NA as 0, and an all-numeric run
 # stopped in melt. Ids are read as text now
@@ -525,6 +546,21 @@ check_grep "args_oap_report: marker overrides the summed counts" "args_oap_cells
 echo maybe > "${AO_MARK}/sampleF_args_oap/stage_two_status.txt"
 NEXT_WORKDIR="${AO_MARK}"
 expect_err "args_oap_report: an unknown stage two status fails" "stage_two_status.txt: unknown status 'maybe'" args_oap_report.py sampleF_args_oap
+# a zero-byte blastout.filtered.txt is no hits, as a missing one: no traceback (roadmap Phase 38a, RW7; review W6-03)
+AO_ZERO="${WORK}/args_oap_report_zero"
+mkdir -p "${AO_ZERO}/sampleG_args_oap"
+cp "${REPO_DIR}/tests/data/args_oap/sampleB_args_oap/metadata.txt" "${AO_ZERO}/sampleG_args_oap/"
+sed -i 's/^sampleB/sampleG/' "${AO_ZERO}/sampleG_args_oap/metadata.txt"
+: > "${AO_ZERO}/sampleG_args_oap/blastout.filtered.txt"
+echo no_sarg_hit > "${AO_ZERO}/sampleG_args_oap/stage_two_status.txt"
+NEXT_WORKDIR="${AO_ZERO}"
+expect_pass "args_oap_report: a zero-byte hits file is no hits" args_oap_report.py sampleG_args_oap
+check_grep "args_oap_report: zero-byte hits file, sample no_sarg_hit" "args_oap_cells.tsv" "	no_sarg_hit$"
+if [ "$(wc -l < "${AO_ZERO}/args_oap_long.tsv")" -eq 1 ]; then
+    echo "✓ args_oap_report: zero-byte hits file, header-only long table"; PASS=$((PASS + 1))
+else
+    echo "✗ args_oap_report: zero-byte hits file, header-only long table"; FAIL=$((FAIL + 1))
+fi
 AO_BAD="${WORK}/args_oap_report_bad"
 mkdir -p "${AO_BAD}/sampleD_args_oap" "${AO_BAD}/sampleE_out"
 NEXT_WORKDIR="${AO_BAD}"

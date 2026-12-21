@@ -40,9 +40,14 @@ def read_tsv_files(pattern):
         try:
             # Id as text: one file per sample, so pandas would read 001 as 1
             df = read_table(file, ['Id'], sep='\t')
-            dfs.append(df)
         except Exception as e:
-            print(f"Warning: Could not read {file}: {e}", file=sys.stderr)
+            # stop, as taxonomy_report.py does: skipping it dropped the sample from Reads_report.csv (a fastp
+            # report) or wrote 0 reads for its step (a decontamination report), with exit 0 (roadmap Phase 38a,
+            # RW7; review W6-02). Every module writes a header and a row, so no caller relies on the skip
+            sys.exit(f"ERROR: {file} cannot be read as a per-sample read report: {e}")
+        if 'Id' not in df.columns or df.empty:
+            sys.exit(f"ERROR: {file} has no Id column or no sample row")
+        dfs.append(df)
     
     if dfs:
         return pd.concat(dfs, ignore_index=True)

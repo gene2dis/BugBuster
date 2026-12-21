@@ -1688,6 +1688,11 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- `READS_REPORT` (`report_unify.py`) fails on a per-sample fastp or decontamination report it cannot read,
+  or one without its sample row, naming the file. It left the sample out of `Reads_report.csv` (or wrote
+  0 reads for the step) with a warning and exit status 0. `ARGS_OAP_REPORT` and
+  `METAL_BIOCIDE_READ_REPORT` read a zero-byte `blastout.filtered.txt` as no hits instead of stopping with
+  a traceback.
 - Summary and report text: the "counts are read pairs, except ..." sentences (README and LLM guide units
   and pitfalls, the report's methods and caveats) are built from one list and name every column that is
   not read pairs, including `read_hits`, `args_oap_read_hits`, the metal / biocide `hits`, `motus_count`

@@ -388,6 +388,14 @@ mkdir -p "${R}/empty"
 passes "read report: no sample with a hit" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir empty sampleB_metal_biocide_args_oap sampleC_metal_biocide_args_oap
 [ "$(wc -l < "${R}/empty/metal_biocide_read_genes.tsv")" -eq 1 ] && [ "$(wc -l < "${R}/empty/metal_biocide_read_cells.tsv")" -eq 3 ] \
     && ok "read report: header-only genes table, every sample in the cells table" || ko "read report without hits: $(cat "${R}/empty/metal_biocide_read_genes.tsv")"
+# a zero-byte hits file is no hits, as a missing one: no traceback (roadmap Phase 38a, RW7; review W6-03)
+d="${R}/sampleZ_metal_biocide_args_oap"; mkdir -p "${d}"
+printf 'sample\tnRead\tn16S\tnCell\nsampleZ_tmp_reads\t500\t2.0\t1.0\n' > "${d}/metadata.txt"; echo no_hit > "${d}/stage_two_status.txt"
+: > "${d}/blastout.filtered.txt"
+mkdir -p "${R}/zero"
+passes "read report: a zero-byte hits file" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir zero sampleZ_metal_biocide_args_oap
+check "read report: a zero-byte hits file gives no gene row and a no_hit sample" \
+    "t('${R}/zero/metal_biocide_read_genes.tsv') == [] and [(r['sample'], r['hits'], r['status']) for r in t('${R}/zero/metal_biocide_read_cells.tsv')] == [('sampleZ', '0', 'no_hit')]"
 d="${R}/sampleD_metal_biocide_args_oap"; mkdir -p "${d}"
 printf 'sample\tnRead\tn16S\tnCell\nsampleD_tmp_reads\t500\t2.0\t1.0\n' > "${d}/metadata.txt"; echo ok > "${d}/stage_two_status.txt"
 { printf "${HITS}"; hit sampleD_tmp_reads PAN99 0.2; } > "${d}/blastout.filtered.txt"

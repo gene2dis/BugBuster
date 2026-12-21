@@ -53,7 +53,9 @@ def per_sample(path):
     cells = {c: float(pd.to_numeric(meta[c]).sum()) for c in ("nRead", "n16S", "nCell")}
     cells["nRead"] = int(cells["nRead"])
     hits_file = path / "blastout.filtered.txt"
-    hits = pd.read_csv(hits_file, sep="\t") if hits_file.exists() else pd.DataFrame(columns=sorted(HIT_COLUMNS))
+    # a zero-byte hits file is no hits, as a missing one (roadmap Phase 38a, RW7; review W6-03)
+    hits = (pd.read_csv(hits_file, sep="\t") if hits_file.exists() and hits_file.stat().st_size
+            else pd.DataFrame(columns=sorted(HIT_COLUMNS)))
     missing = HIT_COLUMNS - set(hits.columns)
     if missing:
         die(f"{hits_file} lacks columns: {', '.join(sorted(missing))}")
