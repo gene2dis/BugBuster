@@ -571,6 +571,35 @@ check_grep "arg_blobplot: one point per ARG-carrying contig, a two-class contig 
     "test_sample1_ARG_blob_plot: 7 ARG-carrying contigs, classes shown: multidrug, aminoglycoside, beta-lactam, fosmidomycin, tetracycline, multiple classes$"
 check_grep "arg_blobplot: the two classes of the contig in the source data" "test_sample1_ARG_blob_plot.csv" \
     "^k141_29,.*,MLS;beta-lactam,multiple classes,test_sample1$"
+# a contig with an AMRFinderPlus AMR call and no DeepARG hit is ARG-carrying too, as in the ARG-bearing contig set;
+# one only RGI calls is not (roadmap Phase 38a, RW5; review W6-10; Phase 34b decision)
+ABP_AMR="${WORK}/arg_blobplot_amr"
+mkdir -p "${ABP_AMR}"
+python3 - "${REPO_DIR}/tests/data/reports/Contig_tax_and_arg_prediction.tsv" "${ABP_AMR}/Contig_tax_and_arg_prediction.tsv" <<'PYEOF'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1]), delimiter="\t"))
+cols = list(rows[0]) + ["amrfinderplus_symbol", "amrfinderplus_class", "rgi_best_hit_aro"]
+for r in rows:
+    r.update(amrfinderplus_symbol="", amrfinderplus_class="", rgi_best_hit_aro="")
+    if (r["Sample"], r["contig_name"]) == ("test_sample2", "k141_0"):  # AMRFinderPlus only
+        r.update(amrfinderplus_symbol="blaTEM-1", amrfinderplus_class="BETA-LACTAM")
+    if (r["Sample"], r["contig_name"]) == ("test_sample2", "k141_820"):  # RGI only: not drawn
+        r.update(rgi_best_hit_aro="TEM-1")
+    if (r["Sample"], r["contig_name"]) == ("test_sample1", "k141_29"):  # both: DeepARG's class
+        r.update(amrfinderplus_symbol="blaTEM-1", amrfinderplus_class="BETA-LACTAM")
+with open(sys.argv[2], "w", newline="") as fh:
+    w = csv.DictWriter(fh, cols, delimiter="\t", lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+PYEOF
+NEXT_WORKDIR="${ABP_AMR}"
+expect_pass "arg_blobplot: a table with AMRFinderPlus and RGI columns" arg_blobplot.py
+check_grep "arg_blobplot: DeepARG's contigs and classes as without AMRFinderPlus" "../arg_blobplot_amr.log" \
+    "test_sample1_ARG_blob_plot: 7 ARG-carrying contigs, classes shown: beta-lactam, multidrug, aminoglycoside, fosmidomycin, tetracycline$"
+check_grep "arg_blobplot: an AMRFinderPlus-only contig is drawn, an RGI-only one is not" "../arg_blobplot_amr.log" \
+    "test_sample2_ARG_blob_plot: 1 ARG-carrying contigs, classes shown: AMRFinderPlus call only$"
+check_grep "arg_blobplot: the AMRFinderPlus gene and class in the source data" "test_sample2_ARG_blob_plot.csv" \
+    "^k141_0,.*,blaTEM-1,BETA-LACTAM,AMRFinderPlus call only,test_sample2$"
 
 #
 # arg_contig_level_report.py: the contig table is written tab-separated, as

@@ -204,6 +204,30 @@ grp = pd.read_csv("out/tables/group_arg_detection.tsv", sep="\t")
 assert set(grp["pattern"]) == {"V1:+ V2:NA"}, grp["pattern"]
 PYEOF
 
+# counts stay integers when a sample has no value, and a sample without a read count has a blank low_depth (roadmap
+# Phase 38a, RW5; review W5-05, W5-09): sampleB has no sylph profile; in run1_noreads it is not in Reads_report.csv
+check "a count column with a blank is written as integers (n_species)" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert q.at["sampleB", "n_species"] == "" and q.at["sampleA", "n_species"] != "", q["n_species"]
+assert "." not in q.at["sampleA", "n_species"], q["n_species"]
+PYEOF
+cp -r run1 run1_noreads
+sed -i '/^sampleB,/d' run1_noreads/results/01_quality_control/summary/Reads_report.csv
+check "summary of a directory whose reads report lacks a sample" \
+    py "${SUMMARY}" --results run1_noreads/results --outdir noreads_out --min-clean-pairs 10000 --no-excel
+check "a sample without a read count: blank low_depth and depth, the other sample's counts integers" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("noreads_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert (q.at["sampleB", "low_depth"], q.at["sampleB", "clean_pairs"], q.at["sampleB", "depth_class"]) == ("", "", ""), q.loc["sampleB"]
+assert q.at["sampleA", "low_depth"] == "False", q["low_depth"]
+assert (q.at["sampleA", "raw_pairs"], q.at["sampleA", "clean_pairs"]) == ("65000", "60000"), q.loc["sampleA"]
+for c in [c for c in q.columns if c.startswith(("n_arg_calls_tier", "n_genes_")) or c in ("acquired_genes", "sarg_n_subtypes")]:
+    assert not any(v.endswith(".0") for v in q[c]), (c, list(q[c]))
+d = pd.read_csv("noreads_out/tables/sequencing_depth.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert d.at["sampleA", "clean_pairs"] == "60000" and d.at["sampleB", "clean_pairs"] == "", d["clean_pairs"]
+PYEOF
+
 check "contig ARGs on plasmids, viruses and proviruses (arg_contig_mobile)" py - <<'PYEOF'
 import pandas as pd
 mob = pd.read_csv("out/tables/arg_contig_mobile.tsv", sep="\t")

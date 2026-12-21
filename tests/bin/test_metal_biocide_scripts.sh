@@ -169,8 +169,8 @@ check "genes: the best hit is the one with the highest bit score" \
     "t('${GT}')[0]['panres_id'] == 'PAN1' and t('${GT}')[0]['panres_identity'] == '92.0' and t('${GT}')[0]['panres_coverage'] == '95.0'"
 check "genes: class and compound of each source; AMRFinderPlus's class in PanRes's spelling is not repeated" \
     "[(r['class'], r['compound'], r['also_drug']) for r in t('${GT}')] == [('metal', 'Mercury', '0'), ('biocide', 'Quaternary_Ammonium_Compounds_(Qacs);Quinolone', '1'), ('metal', 'Copper;Silver', ''), ('metal', 'Arsenic', '')]"
-check "genes: identity is PanRes's when it found the gene, else AMRFinderPlus's; both kept in their columns" \
-    "[(r['identity'], r['amrfinderplus_identity']) for r in t('${GT}')] == [('92.0', ''), ('95.5', '100.00'), ('97.00', '97.00'), ('92.31', '92.31')]"
+check "genes: identity is PanRes's when it found the gene, else AMRFinderPlus's (one decimal); both kept in their columns" \
+    "[(r['identity'], r['amrfinderplus_identity']) for r in t('${GT}')] == [('92.0', ''), ('95.5', '100.00'), ('97.0', '97.00'), ('92.3', '92.31')]"
 check "genes: coordinates from the Pyrodigal gene, or the call's own without a gene; subtype and subclass kept" \
     "[(r['contig_name'], r['start'], r['stop'], r['amrfinderplus_subtype'], r['amrfinderplus_subclass']) for r in t('${GT}')][2:] == [('c3', '100', '400', 'METAL', 'COPPER/SILVER'), ('c3', '2000', '2300', 'METAL', 'ARSENITE')]"
 check "genes: identity bands of the best hits at the coverage cutoff, per class" \
@@ -192,6 +192,28 @@ check "genes: lower cutoffs keep the genes below the defaults" \
 check "genes: a metal+biocide PanRes protein gives one row in both classes" \
     "[r['class'] for r in t('${GT}') if r['gene_id'] == 'c2_1'] == ['metal+biocide']"
 fails "genes: a cutoff outside 0-100 fails" "ERROR: --min-identity must be between 0 and 100" "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity 120
+# one gene with a METAL and a BIOCIDE row (a fusion protein) keeps both, and an HMM-only call's NA identity is blank
+# (roadmap Phase 38a, RW5; review W6-04, W6-05)
+F="${WORK}/fusion"; mkdir -p "${F}"
+cp "${G}/labels.tsv" "${F}/" && printf '%s\n' "${DH}" > "${F}/sampleF.panres.blastp.tsv"
+{
+    printf '%s\n' "${AH}"
+    printf 'f1_1\tf1\t10\t900\t+\tqacE\tquaternary ammonium efflux\tplus\tSTRESS\tBIOCIDE\tQUATERNARY AMMONIUM\tQUATERNARY AMMONIUM\tBLASTP\t300\t300\t90.00\t95.00\t300\tWP_7\tx\tNA\tNA\n'
+    printf 'f1_1\tf1\t10\t900\t+\tmerT\tmercuric transport protein\tplus\tSTRESS\tMETAL\tMERCURY\tMERCURY\tEXACTP\t300\t300\t100.00\t100.00\t300\tWP_8\tx\tNA\tNA\n'
+    printf 'f1_2\tf1\t1000\t1300\t+\tarsR\tarsenical resistance regulator\tplus\tSTRESS\tMETAL\tARSENIC\tARSENIC\tHMM\t100\tNA\tNA\tNA\t100\tNA\tNA\tPF01022\tx\n'
+    # f1_3: the BIOCIDE row ranks first (EXACTP), so it comes first in every joined column, compound included
+    printf 'f1_3\tf1\t1400\t1700\t+\tmerA\tmercury(II) reductase\tplus\tSTRESS\tMETAL\tMERCURY\tMERCURY\tBLASTP\t100\t100\t80.00\t90.00\t100\tWP_9\tx\tNA\tNA\n'
+    printf 'f1_3\tf1\t1400\t1700\t+\tqacF\tquaternary ammonium efflux\tplus\tSTRESS\tBIOCIDE\tQUATERNARY AMMONIUM\tQUATERNARY AMMONIUM\tEXACTP\t100\t100\t100.00\t100.00\t100\tWP_10\tx\tNA\tNA\n'
+} > "${F}/sampleF.amrfinderplus.tsv"
+gff "${F}/sampleF.gff.gz" f1:1:10:900 f1:2:1000:1300 f1:3:1400:1700
+passes "genes: a gene with a METAL and a BIOCIDE row" "${F}" metal_biocide_genes.py sampleF sampleF.panres.blastp.tsv labels.tsv
+FT="${F}/sampleF.metal_biocide_genes.tsv"
+check "genes: both rows of one gene kept: metal+biocide, both compounds, the better-ranked row first" \
+    "[(r['gene_id'], r['gene'], r['class'], r['compound'], r['amrfinderplus_subtype'], r['identity']) for r in t('${FT}')][0] == ('f1_1', 'merT;qacE', 'metal+biocide', 'Mercury;Quaternary_Ammonium_Compounds_(Qacs)', 'METAL;BIOCIDE', '100.0')"
+check "genes: the better-ranked BIOCIDE row first in the joined columns and the compounds" \
+    "[(r['gene'], r['amrfinderplus_class'], r['compound'], r['identity']) for r in t('${FT}')][2] == ('qacF;merA', 'QUATERNARY AMMONIUM;MERCURY', 'Quaternary_Ammonium_Compounds_(Qacs);Mercury', '100.0')"
+check "genes: an identity AMRFinderPlus gives as NA is blank" \
+    "[(r['gene_id'], r['identity'], r['amrfinderplus_identity']) for r in t('${FT}')][1] == ('f1_2', '', 'NA')"
 E="${WORK}/empty"; mkdir -p "${E}"
 cp "${G}/labels.tsv" "${E}/" && printf '%s\n' "${DH}" > "${E}/sampleE.panres.blastp.tsv" && : > "${E}/sampleE.amrfinderplus.tsv"
 passes "genes: no hit and an empty AMRFinderPlus table (no GFF needed)" "${E}" metal_biocide_genes.py sampleE sampleE.panres.blastp.tsv labels.tsv

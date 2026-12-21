@@ -57,7 +57,8 @@ TABLE_DOCS = {
             ("pct_removed_qc, pct_removed_decontam, pct_clean", "% of raw read pairs removed by fastp, removed by "
                                                                 "host/contaminant filtering, and kept"),
             ("low_depth", "clean_pairs below --summary_min_clean_pairs: absence calls in this sample are not "
-                          "informative"),
+                          "informative. Blank when the sample has no read count (it is in other tables of its "
+                          "results directory but not in Reads_report.csv), so its depth is unknown"),
             ("depth_class", "clean read pairs binned at --summary_min_clean_pairs and --summary_depth_marks (<1M, "
                             "1M-10M, ...)"),
             ("mean_read_length", "mean read length after fastp (mean of R1 and R2), bp"),

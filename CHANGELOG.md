@@ -1688,6 +1688,17 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- Summary `samples_qc`: count columns (`raw_pairs`, `qc_pass_pairs`, `clean_pairs`, `n_species*`,
+  `n_arg_calls_tier*`, `acquired_genes`, `n_genes_*`, `sarg_n_subtypes`) and `sequencing_depth`
+  `clean_pairs` are written as integers when a sample has no value (they were `3.0`); `low_depth` is blank,
+  not `False`, for a sample without a read count.
+- Metal / biocide genes on the contigs: a gene with a METAL and a BIOCIDE row from AMRFinderPlus keeps
+  both (class `metal+biocide`, both compounds, the `amrfinderplus_*` values joined with `;`); it kept one.
+  The `identity` column has one format, a number with one decimal (AMRFinderPlus's own value was copied:
+  `97.00`, or `NA` for an HMM-only call, now blank).
+- ARG blob plots (`--contig_tax_and_arg`): a contig with an AMRFinderPlus AMR call and no DeepARG hit is
+  drawn, as the group "AMRFinderPlus call only" (an assembly with only such contigs got the placeholder
+  "no ARG-carrying contigs"); a contig only RGI calls stays out, as from the ARG-bearing contig set.
 - Metal / biocide identity bands (`--metal_biocide_contigs`): the texts no longer tie the fixed bands
   (50-70, 70-90, >= 90 %) to `--metal_biocide_min_identity`. The bands count every hit at the coverage
   cutoff whatever the identity cutoff; the bands tables (`<sample>.metal_biocide_identity_bands.tsv`,

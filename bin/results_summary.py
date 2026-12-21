@@ -150,6 +150,25 @@ def with_meta(df, samples, meta_cols, order, sort_cols, ascending=None, lead=())
     return df[first + [c for c in df.columns if c not in first]]
 
 
+# Count columns of samples_qc (and sequencing_depth's clean_pairs): a blank in one sample makes pandas hold the column
+# as floats, written 3.0; whole_counts() writes them as integers again (roadmap Phase 38a, RW5; review W5-05)
+COUNT_COLUMNS = ("raw_pairs", "qc_pass_pairs", "clean_pairs", "acquired_genes", "n_genes_kmarvel", "n_genes_rgi",
+                 "n_genes_all_methods", "sarg_n_subtypes", "func_reads_assigned")
+COUNT_PREFIXES = ("n_species", "n_arg_calls_tier")
+
+
+def whole_counts(df):
+    """df with each count column that is float only because of blanks (every value a whole number) as Int64."""
+    for c in df.columns:
+        if c in COUNT_COLUMNS or str(c).startswith(COUNT_PREFIXES):
+            col = df[c]
+            if pd.api.types.is_float_dtype(col) and col.isna().any():
+                vals = col.dropna()
+                if (vals == vals.round()).all():
+                    df[c] = col.astype("Int64")
+    return df
+
+
 def load_reads_report(root):
     """Read counts per step; with a taxonomic profiler, TAXONOMY_REPORT's copy (02_taxonomy/tables/
     Reads_report_taxonomy.csv) adds the classified fraction. Results from before it had its own name may hold
@@ -892,7 +911,9 @@ def main(argv=None):
         samples["pct_removed_qc"] = (1 - samples["qc_pass_pairs"] / samples["raw_pairs"]) * 100
         samples["pct_removed_decontam"] = (samples["qc_pass_pairs"] - samples["clean_pairs"]) / samples["raw_pairs"] * 100
         samples["pct_clean"] = samples["clean_pairs"] / samples["raw_pairs"] * 100
-        samples["low_depth"] = samples["clean_pairs"] < args.min_clean_pairs
+        # blank, not False, for a sample without a read count (roadmap Phase 38a, RW5; review W5-09)
+        samples["low_depth"] = ((samples["clean_pairs"] < args.min_clean_pairs).astype(object)
+                                .where(samples["clean_pairs"].notna()))
         samples["depth_class"] = depth_classes(samples["clean_pairs"], [args.min_clean_pairs] + depth_marks)
     else:
         warn("no Reads_report.csv: depth flags and ARG normalisation are unavailable")
@@ -1253,7 +1274,7 @@ def main(argv=None):
     if depth_ran or npar is not None or sarg_ran:
         dcols = [c for c in ("clean_pairs", "nonpareil_coverage", "nonpareil_diversity", "nonpareil_depth_95pct")
                  if c in samples.columns]
-        sdepth = samples.loc[order, ["batch"] + meta_cols + dcols].join(arg_depth)
+        sdepth = whole_counts(samples.loc[order, ["batch"] + meta_cols + dcols].join(arg_depth))
         depth_tables["sequencing_depth"] = (sdepth.reset_index(), False)
     if depth_ran:
         depth_tables["arg_rarefaction"] = (with_meta(arg_curves.rename(columns=summary_depth.RAREFACTION_PUBLIC),
@@ -1492,7 +1513,7 @@ def main(argv=None):
                                            named=summary["attention_samples"])
 
     qc_lead = ["batch"] + meta_cols
-    qc = samples[qc_lead + [c for c in samples.columns if c not in qc_lead]]
+    qc = whole_counts(samples[qc_lead + [c for c in samples.columns if c not in qc_lead]].copy())
     tables = {"samples_qc": (qc.reset_index(), False), **depth_tables, **tables}
     # mOTUs as the primary profiler: its classified fraction is a share of marker-gene inserts, so the read
     # fate has no '% classified' panel (owner decision 2026-12-13)
