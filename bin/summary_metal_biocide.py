@@ -289,7 +289,8 @@ def gene_compounds(compound, cls):
 
 
 def compound_matrix(df, by, value=None):
-    """(matrix, groups): compounds x the values of column by; groups: the group of each row (metal, biocide).
+    """(matrix, groups): compounds x the values of column by; groups: the group of each row (metal, biocide). A
+    compound name in both groups (genes of one class each) has a row in each, labelled '<name> (<group> genes)'.
     Cells are the sum of column value (None: the number of rows, i.e. genes) over the genes of a compound, each
     gene counting in full under each of its compounds, so rows do not add up to the class totals. Metals first,
     then biocide compounds, each by its highest value. None when no gene has a compound to show."""
@@ -302,8 +303,14 @@ def compound_matrix(df, by, value=None):
     if not rows:
         return None
     long = pd.DataFrame(rows, columns=["compound", "group", "by", "value"])
-    mat = long.pivot_table(index="compound", columns="by", values="value", aggfunc="sum")
-    group = long.drop_duplicates("compound").set_index("compound")["group"]
+    # one row per compound and group (roadmap Phase 38a, RW4; owner 2026-12-21): a name carried by a metal-only gene
+    # and by a biocide-only gene gives two rows, so a row's group never depends on the order of the genes
+    mat = long.pivot_table(index=["compound", "group"], columns="by", values="value", aggfunc="sum")
     top = mat.max(axis=1)
-    order = sorted(mat.index, key=lambda c: (group[c] != "metal", -top[c], c))
-    return mat.loc[order], [group[c] for c in order]
+    order = sorted(mat.index, key=lambda k: (k[1] != "metal", -top[k], k[0], k[1]))
+    mat = mat.loc[order]
+    groups = [g for _, g in mat.index]
+    # the figures key their rows on the label, so a name in both groups is labelled with its group
+    twice = {c for c, _ in mat.index if sum(1 for x, _ in mat.index if x == c) > 1}
+    mat.index = pd.Index([f"{c} ({g} genes)" if c in twice else c for c, g in mat.index], name="compound")
+    return mat, groups

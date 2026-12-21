@@ -4222,6 +4222,34 @@ assert gene_compounds("Unlisted_Name", "metal") == [("Unlisted_Name", "metal")]
 assert gene_compounds("Copper;Peroxide", "metal+biocide") == [("Copper", "metal"), ("Peroxide", "biocide")]
 assert gene_compounds("Copper;Tetracycline", "biocide") == [("Copper", "metal")]
 PYEOF
+check "metal / biocide report: a compound name of a metal-only and a biocide-only gene is two rows, in either order" \
+    py - "${REPO_DIR}/bin" <<'PYEOF'
+# roadmap Phase 38a, RW4 (review W5-04; owner 2026-12-21): rows keyed on compound and group, so the group shown
+# does not depend on which gene comes first
+import sys
+sys.path.insert(0, sys.argv[1])
+import pandas as pd
+from summary_metal_biocide import compound_matrix
+genes = pd.DataFrame({"compound": ["Fluoride", "Fluoride", "Copper"], "class": ["metal", "biocide", "metal"],
+                      "sample": ["s1", "s1", "s2"], "value": [1.0, 2.0, 3.0]})
+for df in (genes, genes.iloc[[1, 0, 2]]):
+    mat, groups = compound_matrix(df, "sample", "value")
+    assert list(mat.index) == ["Copper", "Fluoride (metal genes)", "Fluoride (biocide genes)"] and \
+        groups == ["metal", "metal", "biocide"], (mat, groups)
+    assert mat.fillna(0).values.tolist() == [[0.0, 3.0], [1.0, 0.0], [2.0, 0.0]], mat
+PYEOF
+# the same name in both groups in a figure: merA (metal only) and sodB (metal+biocide) carry Peroxide, a name outside
+# METALS, so it is a metal row for one and a biocide row for the other; each row keeps its group in the figure data
+cp -r run1_mb run1_mb_both
+sed -i 's/\tmetal\t0\tMercury\t/\tmetal\t0\tPeroxide\t/' run1_mb_both/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv
+check "metal / biocide report: a compound in both groups" \
+    py "${SUMMARY}" --results run1_mb_both/results --outdir mb_both_out --min-clean-pairs 10000 --no-excel --no-pdf
+check "metal / biocide report: a compound in both groups is two labelled rows of the figure, each in its group" py - <<'PYEOF'
+import pandas as pd
+f = pd.read_csv("mb_both_out/figures/metal_biocide_contig_heatmap.csv", dtype=str, keep_default_na=False)
+rows = f.drop_duplicates("compound").set_index("compound")["row_group"].to_dict()
+assert str(rows.get("Peroxide (metal genes)")).lower() == "metal" and str(rows.get("Peroxide (biocide genes)")).lower() == "biocide", rows
+PYEOF
 check "metal / biocide report: every link of the pages resolves" \
     py site_check.py st_all3_out st_all3_merge mbr_out mb_core_out
 check "metal / biocide report: nothing of it without the flags" py - <<'PYEOF'
