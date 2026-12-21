@@ -694,6 +694,20 @@ check_grep "motus phyloseq: the hand-written sample's 5:4 becomes 55.6 % among t
 check_grep "motus phyloseq: read_counts holds mOTUs' own counts" "motus_4.1_read_counts.tsv" \
     "^mOTUv4.0_008519	1828	390	0$"
 
+# the usage texts name mOTUs as a profiler and its _read_counts.tsv (roadmap Phase 38a, RW6; review W6-07)
+HELP_WORK="${WORK}/help"; mkdir -p "${HELP_WORK}"
+NEXT_WORKDIR="${HELP_WORK}"
+expect_pass "taxonomy_phyloseq --help" taxonomy_phyloseq.py --help
+check_grep "taxonomy_phyloseq --help: a mOTUs example" "../help.log" "profiler motus --input-files"
+NEXT_WORKDIR="${HELP_WORK}"
+expect_pass "taxonomy_report --help" taxonomy_report.py --help
+check_grep "taxonomy_report --help: a mOTUs example" "../help.log" "profiler motus --reports"
+if sed -n '1,20p' "${REPO_DIR}/bin/taxonomy_phyloseq.py" | grep -q 'Sylph and mOTUs: <prefix>_read_counts.tsv'; then
+    echo "✓ taxonomy_phyloseq: the docstring says _read_counts.tsv is written for sylph and mOTUs"; PASS=$((PASS + 1))
+else
+    echo "✗ taxonomy_phyloseq: the docstring says _read_counts.tsv is written for sylph and mOTUs"; FAIL=$((FAIL + 1))
+fi
+
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

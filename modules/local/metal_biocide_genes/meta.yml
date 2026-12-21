@@ -46,7 +46,7 @@ output:
       pattern: "*.metal_biocide_genes.tsv"
   - bands:
       type: file
-      description: Genes per class and identity band of the best PanRes hit, at the coverage cutoff
+      description: Genes per class and fixed identity band (50-70, 70-90, >= 90 %) of the best PanRes hit, at the coverage cutoff and whatever the identity cutoff, with both cutoffs as columns
       pattern: "*.metal_biocide_identity_bands.tsv"
   - versions:
       type: file

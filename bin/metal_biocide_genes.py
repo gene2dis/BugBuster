@@ -9,12 +9,19 @@ Two sources, joined by Pyrodigal gene id (<contig>_<n>):
                  aligned share of the PanRes protein (send - sstart + 1) / slen >= --min-coverage.
   amrfinderplus  the STRESS rows of subtype METAL or BIOCIDE in <assembly>.amrfinderplus.tsv (the working
                  directory), at AMRFinderPlus's own cutoffs, placed on the Pyrodigal genes of <assembly>.gff.gz as
-                 the ARG contig report places the AMR rows. ACID and HEAT rows stay in AMRFinderPlus's table.
+                 the ARG contig report places the AMR rows (one row per gene and subtype, the best-ranked). A
+                 gene with a METAL and a BIOCIDE row keeps both: class metal+biocide, the compounds of both, the
+                 amrfinderplus_* columns of both joined with ';' (the better-ranked row first). ACID and HEAT rows
+                 stay in AMRFinderPlus's table.
+identity is a number with one decimal: the PanRes hit's when PanRes found the gene, else AMRFinderPlus's (blank
+when AMRFinderPlus gives none, as for an HMM-only call).
 
 Writes <assembly>.metal_biocide_genes.tsv, one row per gene (found_by = amrfinderplus, panres or both), and
-<assembly>.metal_biocide_identity_bands.tsv: the genes whose best PanRes hit covers >= --min-coverage of the PanRes
-protein, counted per class in the identity bands 50-70, 70-90 and >= 90 %, so the genes below the cutoff are visible
-(six rows, zeros included). The genes table is header-only for an assembly without a gene.
+<assembly>.metal_biocide_identity_bands.tsv: every gene whose best PanRes hit covers >= --min-coverage of the PanRes
+protein, counted per class in the fixed identity bands 50-70, 70-90 and >= 90 % whatever --min-identity (six rows,
+zeros included), with the run's two cutoffs as columns. The bands describe all hits by identity: which of them are
+reported is the genes table's matter (--min-identity), so with a cutoff other than 90 a band can hold reported and
+unreported genes. The genes table is header-only for an assembly without a gene.
 """
 import argparse
 import csv
@@ -22,7 +29,8 @@ import sys
 
 import pandas as pd
 
-from arg_contig_level_report import AMRFINDERPLUS_SUFFIX, amrfinderplus_tables, gene_coordinates, _gff_coordinates
+from arg_contig_level_report import (AMRFINDERPLUS_SUFFIX, amrfinderplus_tables, gene_coordinates,
+                                     _gff_coordinates, method_rank, to_float)
 
 DIAMOND_COLUMNS = ["qseqid", "sseqid", "pident", "length", "qlen", "slen", "qstart", "qend", "sstart", "send",
                    "evalue", "bitscore"]
@@ -35,7 +43,7 @@ PANRES_COLS = ["panres_id", "panres_gene", "panres_identity", "panres_coverage",
 GENE_COLUMNS = (["Sample", "contig_name", "gene_id", "start", "stop", "gene", "class", "also_drug", "compound",
                  "found_by", "identity"] + PANRES_COLS + AMR_COLS)
 BANDS = [("50-70", 50.0, 70.0), ("70-90", 70.0, 90.0), (">=90", 90.0, float("inf"))]
-BAND_COLUMNS = ["Sample", "class", "identity_band", "genes", "min_coverage"]
+BAND_COLUMNS = ["Sample", "class", "identity_band", "genes", "min_coverage", "min_identity"]
 
 
 def die(message):
@@ -90,6 +98,42 @@ def amr_compound(row):
     return [PANRES_SPELLING.get(n, n) for n in names]
 
 
+def identity_text(value):
+    """AMRFinderPlus's % identity in the genes table's format, one decimal as PanRes's; blank when it is not a
+    number (an HMM-only call writes NA) (roadmap Phase 38a, RW5; review W6-05)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return ""
+    return "" if v != v else f"{v:.1f}"
+
+
+def stress_rank(r):
+    """The order amrfinderplus_tables ranks rows of one gene by: exact / allele matches first, then the higher
+    coverage and identity."""
+    return (method_rank(r["amrfinderplus_method"]), -to_float(r["amrfinderplus_coverage"]),
+            -to_float(r["amrfinderplus_identity"]))
+
+
+def merge_stress(row, r):
+    """Merge a second AMRFinderPlus STRESS row of the same gene (the other subtype) into row: both classes and
+    compounds; the amrfinderplus_* columns and the gene name of both rows joined with ';', the better-ranked row's
+    first; identity from the better-ranked row."""
+    first = stress_rank(r) < stress_rank({c: row[c] for c in AMR_COLS})
+    for c in AMR_COLS:
+        a, b = (r[c], row[c]) if first else (row[c], r[c])
+        row[c] = a if a == b else f"{a};{b}"
+    row["gene"] = row["amrfinderplus_symbol"]
+    if first:
+        row["identity"] = identity_text(r["amrfinderplus_identity"])
+    cls = SUBTYPES[r["amrfinderplus_subtype"]]
+    if cls not in row["_classes"]:
+        row["_classes"].append(cls)
+    new = [c for c in amr_compound(r) if c not in row["_compound"]]
+    # in the order of the joined amrfinderplus_* values: the better-ranked row's first
+    row["_compound"] = new + row["_compound"] if first else row["_compound"] + new
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("assembly")
@@ -106,9 +150,12 @@ def main():
     best = best_hits(a.diamond, labels)
     panres = {g: h for g, h in best.items() if h[1] >= a.min_identity and h[2] >= a.min_coverage}
 
-    stress = amrfinderplus_tables(
-        select=lambda df: (df["Type"] == "STRESS") & df["Subtype"].isin(list(SUBTYPES)),
-        extra={"Subtype": "amrfinderplus_subtype"}).get(a.assembly)
+    # one call per subtype: amrfinderplus_tables keeps one row per gene, so a gene with a METAL and a BIOCIDE row
+    # (a fusion protein) kept one of them; the two are merged below (roadmap Phase 38a, RW5; review W6-04)
+    parts = [amrfinderplus_tables(select=lambda df, st=st: (df["Type"] == "STRESS") & (df["Subtype"] == st),
+                                  extra={"Subtype": "amrfinderplus_subtype"}).get(a.assembly) for st in SUBTYPES]
+    stress = None if all(p is None for p in parts) else pd.concat([p for p in parts if p is not None],
+                                                                   ignore_index=True)
     if stress is None:
         die(f"no AMRFinderPlus table for {a.assembly} ({a.assembly}{AMRFINDERPLUS_SUFFIX}): "
             "--metal_biocide_contigs runs AMRFinderPlus on the contigs")
@@ -120,12 +167,16 @@ def main():
     order = []
     for r in stress.to_dict("records"):
         key = r["gene_id"] or f"amrfinderplus:{len(order)}"
+        if r["gene_id"] and key in rows:  # the same gene's row of the other subtype
+            merge_stress(rows[key], r)
+            continue
         start, stop = sorted((int(r["amrfinderplus_start"]), int(r["amrfinderplus_stop"])))
         if r["gene_id"] and coords and r["gene_id"] in coords:
             start, stop = coords[r["gene_id"]]
         row = {"Sample": a.assembly, "contig_name": r["contig_name"], "gene_id": r["gene_id"], "start": start,
                "stop": stop, "gene": r["amrfinderplus_symbol"], "found_by": "amrfinderplus",
-               "identity": r["amrfinderplus_identity"], "_classes": [SUBTYPES[r["amrfinderplus_subtype"]]],
+               "identity": identity_text(r["amrfinderplus_identity"]),
+               "_classes": [SUBTYPES[r["amrfinderplus_subtype"]]],
                "also_drug": "", "_compound": amr_compound(r)}
         row.update({c: r[c] for c in AMR_COLS})
         rows[key] = row
@@ -169,7 +220,7 @@ def main():
         for name, low, high in BANDS:
             n = sum(1 for pid, identity, cover in best.values()
                     if cover >= a.min_coverage and low <= identity < high and cls in classes(labels[pid]["class"]))
-            bands.append([a.assembly, cls, name, n, f"{a.min_coverage:g}"])
+            bands.append([a.assembly, cls, name, n, f"{a.min_coverage:g}", f"{a.min_identity:g}"])
     pd.DataFrame(bands, columns=BAND_COLUMNS).to_csv(
         f"{a.assembly}.metal_biocide_identity_bands.tsv", sep="\t", index=False)
     print(f"{a.assembly}: {len(genes)} metal / biocide genes "

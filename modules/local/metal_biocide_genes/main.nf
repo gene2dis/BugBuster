@@ -44,7 +44,7 @@ process METAL_BIOCIDE_GENES {
     stub:
     """
     printf 'Sample\\tcontig_name\\tgene_id\\n' > ${meta.id}.metal_biocide_genes.tsv
-    printf 'Sample\\tclass\\tidentity_band\\tgenes\\tmin_coverage\\n' > ${meta.id}.metal_biocide_identity_bands.tsv
+    printf 'Sample\\tclass\\tidentity_band\\tgenes\\tmin_coverage\\tmin_identity\\n' > ${meta.id}.metal_biocide_identity_bands.tsv
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         python: 3.13.18

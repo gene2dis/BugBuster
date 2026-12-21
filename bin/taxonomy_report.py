@@ -385,6 +385,11 @@ Examples:
   # Sylph reports (SYLPH_PROFILE *_report.tsv)
   taxonomy_report.py --profiler sylph --reports *_report.tsv \\
       --reads-report Reads_report.csv --db-name gtdb_r232 --output-dir .
+
+  # mOTUs (MOTUS_PROFILE <id>_motus_<db>.motus.relab and .motus.mgc): the assigned
+  # share of marker-gene inserts, not of reads
+  taxonomy_report.py --profiler motus --reports *.motus.relab *.motus.mgc \\
+      --reads-report Reads_report.csv --db-name v4.1 --output-dir .
         """
     )
     

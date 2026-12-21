@@ -204,6 +204,30 @@ grp = pd.read_csv("out/tables/group_arg_detection.tsv", sep="\t")
 assert set(grp["pattern"]) == {"V1:+ V2:NA"}, grp["pattern"]
 PYEOF
 
+# counts stay integers when a sample has no value, and a sample without a read count has a blank low_depth (roadmap
+# Phase 38a, RW5; review W5-05, W5-09): sampleB has no sylph profile; in run1_noreads it is not in Reads_report.csv
+check "a count column with a blank is written as integers (n_species)" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert q.at["sampleB", "n_species"] == "" and q.at["sampleA", "n_species"] != "", q["n_species"]
+assert "." not in q.at["sampleA", "n_species"], q["n_species"]
+PYEOF
+cp -r run1 run1_noreads
+sed -i '/^sampleB,/d' run1_noreads/results/01_quality_control/summary/Reads_report.csv
+check "summary of a directory whose reads report lacks a sample" \
+    py "${SUMMARY}" --results run1_noreads/results --outdir noreads_out --min-clean-pairs 10000 --no-excel
+check "a sample without a read count: blank low_depth and depth, the other sample's counts integers" py - <<'PYEOF'
+import pandas as pd
+q = pd.read_csv("noreads_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert (q.at["sampleB", "low_depth"], q.at["sampleB", "clean_pairs"], q.at["sampleB", "depth_class"]) == ("", "", ""), q.loc["sampleB"]
+assert q.at["sampleA", "low_depth"] == "False", q["low_depth"]
+assert (q.at["sampleA", "raw_pairs"], q.at["sampleA", "clean_pairs"]) == ("65000", "60000"), q.loc["sampleA"]
+for c in [c for c in q.columns if c.startswith(("n_arg_calls_tier", "n_genes_")) or c in ("acquired_genes", "sarg_n_subtypes")]:
+    assert not any(v.endswith(".0") for v in q[c]), (c, list(q[c]))
+d = pd.read_csv("noreads_out/tables/sequencing_depth.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert d.at["sampleA", "clean_pairs"] == "60000" and d.at["sampleB", "clean_pairs"] == "", d["clean_pairs"]
+PYEOF
+
 check "contig ARGs on plasmids, viruses and proviruses (arg_contig_mobile)" py - <<'PYEOF'
 import pandas as pd
 mob = pd.read_csv("out/tables/arg_contig_mobile.tsv", sep="\t")
@@ -1125,6 +1149,50 @@ check "metal / biocide: summary of an empty report" \
     py "${SUMMARY}" --results run1_mb_empty/results --outdir mb_empty_out --min-clean-pairs 10000 --no-excel
 check "metal / biocide: header-only tables" bash -c \
     '[ "$(wc -l < mb_empty_out/tables/metal_biocide_contig.tsv)" -eq 1 ] && [ "$(wc -l < mb_empty_out/tables/metal_biocide_cooccurrence.tsv)" -eq 1 ]'
+# the identity bands are fixed and the report states the run's identity cutoff from their min_identity column
+# (roadmap Phase 38a, RW3; review W6-01 = W5-03): one value, one per results directory when they differ, "not
+# recorded" for a bands table made before the column
+add_cutoff() {  # add_cutoff <results dir> <cutoff>: the min_identity column of the bands table
+    sed -i "1s/\$/\tmin_identity/; 2,\$s/\$/\t$2/" "$1/05_arg_prediction/contig_level/summary/Contig_metal_biocide_identity_bands.tsv"
+}
+cp -r run1_mb run1_mb_cut
+add_cutoff run1_mb_cut/results 80
+make_results mbA/results sampleA
+add_metal_biocide mbA/results sampleA
+add_cutoff mbA/results 80
+make_results mbB/results sampleB
+add_metal_biocide mbB/results sampleB
+add_cutoff mbB/results 95
+check "metal / biocide: the identity cutoff of the run in the bands table" \
+    documented mb_cut_out --results run1_mb_cut/results --batch-labels run1 --min-clean-pairs 10000
+check "metal / biocide: a merge of two runs with different identity cutoffs" \
+    py "${SUMMARY}" --results mbA/results mbB/results --batch-labels lo hi --outdir mb_cut2_out \
+        --min-clean-pairs 10000 --no-excel
+check "metal / biocide: the bands are fixed, the report states each run's identity cutoff" py - <<'PYEOF'
+import html, re
+import pandas as pd
+def page(out):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(f"{out}/report/metal_biocide.html").read())))
+i = pd.read_csv("mb_cut_out/tables/metal_biocide_contig_identity.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert list(i.columns[-2:]) == ["min_coverage", "min_identity"] and set(i["min_identity"]) == {"80"}, i
+old = pd.read_csv("mb_out/tables/metal_biocide_contig_identity.tsv", sep="\t", dtype=str, keep_default_na=False)
+assert "min_identity" not in old.columns  # a bands table made before the column: the table is as it was
+assert i.drop(columns="min_identity").equals(old), (i, old)
+assert "the reported genes are those at the run's identity cutoff (80 %)" in page("mb_cut_out")
+assert "whatever the identity cutoff" in page("mb_cut_out")
+assert "the reported genes are those at the run's identity cutoff (lo: 80 %; hi: 95 %)" in page("mb_cut2_out")
+assert "the reported genes are those at the run's identity cutoff (not recorded in these results)" in page("mb_out")
+for out in ("mb_out", "mb_cut_out"):
+    assert "Only the top band" not in open(f"{out}/README.md").read()
+PYEOF
+# a bands table with the column and no row: "not recorded", not an empty bracket
+cp -r run1_mb run1_mb_norows
+printf 'Sample\tclass\tidentity_band\tgenes\tmin_coverage\tmin_identity\n' \
+    > run1_mb_norows/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_identity_bands.tsv
+check "metal / biocide: a bands table without rows" \
+    py "${SUMMARY}" --results run1_mb_norows/results --outdir mb_norows_out --min-clean-pairs 10000 --no-excel --no-pdf
+check "metal / biocide: no cutoff in a bands table without rows is 'not recorded'" bash -c \
+    'grep -q "identity cutoff (not recorded in these results)" mb_norows_out/report/metal_biocide.html && ! grep -q "identity cutoff ()" mb_norows_out/report/metal_biocide.html'
 # a batch with the stage merged with one without: its rows only, the tool columns of the batch that has them, and
 # the methods text says where it ran
 cp -r co1 co1_mb
@@ -2025,6 +2093,65 @@ check "argNorm: a not_normalised sample (no hit table) is NA_not_run, a no_sarg_
 import pandas as pd
 q = pd.read_csv("an_nn_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
 assert q.at["sampleB", "n_genes_args_oap"] == "" and q.at["sampleA", "n_genes_args_oap"] == "3", q["n_genes_args_oap"]
+PYEOF
+# ARGs-OAP ran but argNorm gave no count (roadmap Phase 38a, RW2; review W5-01): (a) a results directory with no
+# argNorm table (an_base: sampleA has SARG hits, as a directory made before argNorm), (b) a not_normalised sample
+# (an_nn), (c) a merge of a directory with argNorm tables and one without. The ARGs-OAP depth columns are there and
+# blank (never 0), the no_sarg_hit 0 of a directory with argNorm tables stays, and neither the page nor the guide
+# says ARGs-OAP did not run
+make_results an_onlyB/results sampleB
+make_results an_onlyA/results sampleA
+mkdir -p an_onlyA/results/05_arg_prediction/read_level/args_oap/argnorm
+cp "${AN}/args_oap/sampleA.args_oap.argnorm.tsv" an_onlyA/results/05_arg_prediction/read_level/args_oap/argnorm/
+check "ARGs-OAP without argNorm: a merge of a directory with argNorm tables and one without" \
+    py "${SUMMARY}" --results an_onlyA/results an_onlyB/results --batch-labels withAN noAN --outdir an_mix_out \
+        --min-clean-pairs 10000 --no-excel --kmarvel-db "${AN}/card"
+check "ARGs-OAP ran with no argNorm count: blank depth values, three wordings on the page, no 'did not run'" py - <<'PYEOF'
+import html, re
+import pandas as pd
+def tsv(p):
+    return pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+def page(out, sample):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(f"{out}/report/samples/{sample}.html").read())))
+cols = ["arg_richness_args_oap", "arg_saturation_args_oap", "arg_detection_reads_args_oap"]
+# (a) no argNorm table in the directory: the columns exist and are blank for both samples; no diversity row
+d = tsv("an_base_out/tables/sequencing_depth.tsv")
+assert all(c in d.columns for c in cols), list(d.columns)
+assert (d[cols] == "").all().all(), d[cols]
+assert "args_oap" not in set(pd.read_csv("an_base_out/tables/diversity.tsv", sep="\t", dtype=str)["method"])
+sat = [l for l in open("an_base_out/LLM_GUIDE.md").read().splitlines() if l.startswith("low_arg_saturation_samples")]
+assert len(sat) == 1 and "ARGs-OAP did not run" not in sat[0] and "no sample has an ARGs-OAP gene count" in sat[0], sat
+for s in ("sampleA", "sampleB"):
+    t = page("an_base_out", s)
+    assert "arg_richness_args_oap ran; no argNorm table for this sample, so no SARG gene counted" in t, s
+    assert "arg_richness_args_oap not run" not in t, s
+# with the tables: 5 / 0, as before (sampleB found no SARG hit in a directory where argNorm ran)
+d = tsv("an_out/tables/sequencing_depth.tsv")
+assert d.at["sampleA", "arg_richness_args_oap"] == "5" and d.at["sampleB", "arg_richness_args_oap"] == "0", d[cols]
+# (b) not normalised: blank, and the page says so
+d = tsv("an_nn_out/tables/sequencing_depth.tsv")
+assert d.at["sampleB", "arg_richness_args_oap"] == "" and d.at["sampleA", "arg_richness_args_oap"] == "5"
+assert "arg_richness_args_oap ran; not normalised (no 16S or cell estimate), so no gene count" in page("an_nn_out", "sampleB")
+# (c) the merge: sampleB's directory has no argNorm table, so it is blank (not 0, not "not run")
+d = tsv("an_mix_out/tables/sequencing_depth.tsv")
+assert d.at["sampleA", "arg_richness_args_oap"] == "5" and d.at["sampleB", "arg_richness_args_oap"] == "", d[cols]
+q = tsv("an_mix_out/tables/samples_qc.tsv")
+assert q.at["sampleB", "args_oap_n16S"] != "" and q.at["sampleB", "n_genes_args_oap"] == ""
+t = page("an_mix_out", "sampleB")
+assert "ran; no argNorm table for this sample, so no SARG gene counted" in t and "arg_richness_args_oap not run" not in t
+PYEOF
+# ARGs-OAP the only read-level ARG method, with no argNorm table: the guide still says why nothing was evaluated
+mkdir -p an_base_oap && cp -r an_base/results an_base_oap/results
+rm -rf an_base_oap/results/05_arg_prediction/read_level/{kmarvel,rgi,rgi_kmer,kmarvel_summary,rgi_summary}
+check "ARGs-OAP alone without argNorm: summary" \
+    py "${SUMMARY}" --results an_base_oap/results --outdir an_base_oap_out --min-clean-pairs 10000 --no-excel --no-pdf
+check "ARGs-OAP alone without argNorm: the guide says ARGs-OAP ran and no sample has a gene count" bash -c \
+    'grep -qx "low_arg_saturation_samples: not evaluated (ARGs-OAP ran, but no sample has an ARGs-OAP gene count: no argNorm table)" an_base_oap_out/LLM_GUIDE.md'
+check "ARGs-OAP alone without argNorm: the page says it ran; K-MARVEL and RGI, which did not run, have no line" py - <<'PYEOF'
+import html, re
+t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open("an_base_oap_out/report/samples/sampleB.html").read())))
+assert "arg_richness_args_oap ran; no argNorm table for this sample, so no SARG gene counted" in t
+assert "arg_richness_rgi" not in t and "arg_richness_kmarvel" not in t
 PYEOF
 # ARGs-OAP and contig DeepARG with neither K-MARVEL nor RGI: CARD tables, no comparison, and no text claiming one
 mkdir -p an_only && cp -r an/results an_only/results
@@ -3617,7 +3744,8 @@ check "depth: without ARGs-OAP no ratio is flagged, and the texts say so" py - <
 import html, re
 import pandas as pd
 sd = pd.read_csv("out/tables/sequencing_depth.tsv", sep="\t").set_index("sample")
-assert "arg_saturation_args_oap" not in sd.columns, list(sd.columns)
+# ARGs-OAP ran without an argNorm table: its columns are there and blank (roadmap Phase 38a, RW2)
+assert sd["arg_saturation_args_oap"].isna().all(), sd["arg_saturation_args_oap"]
 assert sd[["arg_saturation_kmarvel", "arg_saturation_rgi"]].min().min() < 0.8, sd
 md = open("out/README.md").read()
 assert "with an ARG half-depth ratio below" not in md and "ARGs-OAP ratio is below" not in md
@@ -4118,6 +4246,34 @@ assert gene_compounds("Unlisted_Name", "metal") == [("Unlisted_Name", "metal")]
 assert gene_compounds("Copper;Peroxide", "metal+biocide") == [("Copper", "metal"), ("Peroxide", "biocide")]
 assert gene_compounds("Copper;Tetracycline", "biocide") == [("Copper", "metal")]
 PYEOF
+check "metal / biocide report: a compound name of a metal-only and a biocide-only gene is two rows, in either order" \
+    py - "${REPO_DIR}/bin" <<'PYEOF'
+# roadmap Phase 38a, RW4 (review W5-04; owner 2026-12-21): rows keyed on compound and group, so the group shown
+# does not depend on which gene comes first
+import sys
+sys.path.insert(0, sys.argv[1])
+import pandas as pd
+from summary_metal_biocide import compound_matrix
+genes = pd.DataFrame({"compound": ["Fluoride", "Fluoride", "Copper"], "class": ["metal", "biocide", "metal"],
+                      "sample": ["s1", "s1", "s2"], "value": [1.0, 2.0, 3.0]})
+for df in (genes, genes.iloc[[1, 0, 2]]):
+    mat, groups = compound_matrix(df, "sample", "value")
+    assert list(mat.index) == ["Copper", "Fluoride (metal genes)", "Fluoride (biocide genes)"] and \
+        groups == ["metal", "metal", "biocide"], (mat, groups)
+    assert mat.fillna(0).values.tolist() == [[0.0, 3.0], [1.0, 0.0], [2.0, 0.0]], mat
+PYEOF
+# the same name in both groups in a figure: merA (metal only) and sodB (metal+biocide) carry Peroxide, a name outside
+# METALS, so it is a metal row for one and a biocide row for the other; each row keeps its group in the figure data
+cp -r run1_mb run1_mb_both
+sed -i 's/\tmetal\t0\tMercury\t/\tmetal\t0\tPeroxide\t/' run1_mb_both/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv
+check "metal / biocide report: a compound in both groups" \
+    py "${SUMMARY}" --results run1_mb_both/results --outdir mb_both_out --min-clean-pairs 10000 --no-excel --no-pdf
+check "metal / biocide report: a compound in both groups is two labelled rows of the figure, each in its group" py - <<'PYEOF'
+import pandas as pd
+f = pd.read_csv("mb_both_out/figures/metal_biocide_contig_heatmap.csv", dtype=str, keep_default_na=False)
+rows = f.drop_duplicates("compound").set_index("compound")["row_group"].to_dict()
+assert str(rows.get("Peroxide (metal genes)")).lower() == "metal" and str(rows.get("Peroxide (biocide genes)")).lower() == "biocide", rows
+PYEOF
 check "metal / biocide report: every link of the pages resolves" \
     py site_check.py st_all3_out st_all3_merge mbr_out mb_core_out
 check "metal / biocide report: nothing of it without the flags" py - <<'PYEOF'
@@ -4128,6 +4284,52 @@ for f in glob.glob("docs_plain_out/report/**/*.html", recursive=True):
     assert "metal_biocide.html" not in open(f).read(), f
 assert "## Metal and biocide resistance" not in open("docs_plain_out/README.md").read()
 assert "Metal / biocide" not in open("docs_plain_out/LLM_GUIDE.md").read()
+PYEOF
+
+# summary and report text (roadmap Phase 38a, RW6; review W5-02, W5-06, W5-07, W5-08, W5-10, W5-11)
+py "${SUMMARY}" --help > summary_help.txt 2>&1 || true
+check "text: the read-pairs exceptions, the depth pointers, no measured bounds, units of the detection limits" \
+    py - "${REPO_DIR}/bin" <<'PYEOF'
+import glob, html, re, sys
+sys.path.insert(0, sys.argv[1])
+from summary_docs import NOT_READ_COUNTS, SINGLE_READ_COLUMNS, SINGLE_READ_SCALE
+def text(p):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(p).read())))
+# W5-02: one list, in the README / LLM guide units and pitfalls and in the report's methods and caveats
+for col, out in (("read_hits (arg_sarg_card)", "out"), ("args_oap_read_hits", "out"),
+                 ("arg_detection_reads_rgi", "out"), ("arg_detection_reads_args_oap", "out"),
+                 ("hits (metal_biocide_read_long)", "mbr_out"), ("motus_count", "mo1_out")):
+    assert any(col in x for x in SINGLE_READ_COLUMNS + SINGLE_READ_SCALE + NOT_READ_COUNTS), col
+    for f in (f"{out}/README.md", f"{out}/LLM_GUIDE.md", f"{out}/report/methods.html"):
+        assert col in text(f), (col, f)
+# named in the units and pitfall lines only where the stage ran (the catalog's stage list names every stage)
+for f in ("out/README.md", "out/LLM_GUIDE.md"):
+    units = [l for l in open(f).read().splitlines() if "count single reads" in l]
+    assert units, f
+    for col in ("motus_count", "metal_biocide_read_long"):
+        assert not any(col in l for l in units), (col, f)
+# W5-06: the ARG load pointer names what the run has: K-MARVEL / RGI and ARGs-OAP (out); ARGs-OAP alone (an_only_out)
+d = text("out/report/depth.html")
+assert "ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell)" in d, d[:300]
+a = text("an_only_out/report/depth.html")
+assert "ARG load is in samples_qc (sarg_copies_per_cell)" in a and "acquired_rpkm" not in a
+# W5-10: K-MARVEL's detection limit is in supporting read pairs, RGI's in mapped reads
+assert "supporting read pairs to reach the coverage cutoff" in d and "mapped reads to reach the coverage cutoff" in d
+# W5-07: no measured bound on unnamed samples in any generated text
+for f in glob.glob("*_out/README.md") + glob.glob("*_out/LLM_GUIDE.md") + glob.glob("*_out/report/*.html") + \
+        ["out/README.md", "out/LLM_GUIDE.md"] + glob.glob("out/report/*.html"):
+    t = text(f)
+    for bound in ("within about 8 %", "off by up to", "0.63 predicted", "2.8 % of the biocide", "three metagenomes",
+                  "1,800 on a 2 M-pair"):
+        assert bound not in t, (bound, f)
+# W5-08: in a merged summary a blank context column can mean the tool did not run for that batch
+assert "a blank in a present column can also mean the tool did not run for that batch" in text("mb_merge_out/LLM_GUIDE.md")
+# W5-11: --help names the inputs added since Phase 27b
+h = open("summary_help.txt").read()
+for path in ("args_oap/argnorm/", "deeparg.argnorm.tsv", "amrfinderplus.argnorm.tsv", "integronfinder,isescan",
+             "metal_biocide_read_{genes,cells}.tsv", "Contig_metal_biocide_{genes,identity_bands}.tsv",
+             "Mag_metal_biocide_genes.tsv", "taxonomic_profilers.tsv", "Reads_report_taxonomy_<profiler>.csv"):
+    assert path in h, path
 PYEOF
 
 echo

@@ -11,6 +11,8 @@ Reads only the files a BugBuster run publishes, so it runs on finished results w
 rerunning any tool, and merges any number of results directories (one per batch):
   01_quality_control/summary/Reads_report.csv     read counts per step (single reads)
   02_taxonomy/tables/Reads_report_taxonomy.csv    the same with the classified fraction (when a profiler ran)
+  02_taxonomy/tables/Reads_report_taxonomy_<profiler>.csv   a further profiler's classified fraction
+  pipeline_info/taxonomic_profilers.tsv           the profilers of a run with several, the first the primary one
   01_quality_control/fastp/*/*.fastp.json         mean read length
   01_quality_control/nonpareil/*/*_nonpareil{,_curve}.tsv   Nonpareil coverage, diversity, curve (--nonpareil)
   02_taxonomy/tables/<label>_{otu,tax}_table.tsv   any taxonomic profiler (+ _read_counts.tsv)
@@ -18,6 +20,9 @@ rerunning any tool, and merges any number of results directories (one per batch)
   05_arg_prediction/read_level/kmarvel/*/*_kmarvel.tsv   K-MARVEL ARG calls
   05_arg_prediction/read_level/rgi/*/*_rgi_bwt.allele_mapping_data.txt  RGI bwt (+ rgi_kmer/ pathogen of origin)
   05_arg_prediction/read_level/args_oap_summary/args_oap_{long,cells}.tsv  ARGs-OAP SARG (ARGS_OAP_REPORT)
+  05_arg_prediction/read_level/args_oap/argnorm/*.args_oap.argnorm.tsv   argNorm: ARGs-OAP hits mapped to CARD
+  05_arg_prediction/read_level/metal_biocide_summary/metal_biocide_read_{genes,cells}.tsv   metal / biocide genes
+                                                  in the reads (--metal_biocide_reads)
   07_functional_annotation/summary/read_*.tsv     read-level functional profile (AGGREGATE_READ_FUNCTIONS)
   07_functional_annotation/microbecensus/*/*.ags.tsv   MicrobeCensus average genome size
   03_assembly/{per_sample/*,coassembly,coassembly/*}/*_contig.stats   BBMap contig statistics (+ BBNorm's
@@ -30,6 +35,13 @@ rerunning any tool, and merges any number of results directories (one per batch)
   04_binning/dereplicated/                        mag_clusters.tsv and abundance/ (--dereplicate_mags)
   05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv   contig ARGs, taxa, bins, geNomad
                                                   and CheckV columns (+ deeparg/*/*.mapping.ARG for abundance)
+  05_arg_prediction/contig_level/deeparg/*/*.deeparg.argnorm.tsv   argNorm: DeepARG hits mapped to CARD
+  05_arg_prediction/contig_level/amrfinderplus/*/*.amrfinderplus.argnorm.tsv   argNorm: AMRFinderPlus AMR rows
+  06_contig_taxonomy/{integronfinder,isescan}/    IntegronFinder and ISEScan results (--integronfinder_prediction,
+                                                  --isescan_prediction)
+  05_arg_prediction/contig_level/summary/Contig_metal_biocide_{genes,identity_bands}.tsv   metal / biocide genes on
+                                                  the contigs (--metal_biocide_contigs)
+  05_arg_prediction/bin_level/metal_biocide/Mag_metal_biocide_genes.tsv   and per MAG (--metal_biocide_mags)
   05_arg_prediction/bin_level/clustering/Arg_cluster_*_cluster.tsv   MAG ARG clusters (MMseqs2)
   07_functional_annotation/summary/{function_abundance,annotated_fraction,gene_abundance}.tsv   contig-level
                                                   functional profile (AGGREGATE_FUNCTIONS)
@@ -39,9 +51,10 @@ The docstring of each summary_*.py module names the exact files it reads. Each s
 are absent; README.md and LLM_GUIDE.md list every pipeline stage and whether it ran.
 
 Units: Reads_report.csv counts single reads (both mates); the counts here are in read
-pairs (= reads / 2), the unit K-MARVEL and sylph use, except the columns the data dictionary
-marks 'mates counted separately' (RGI mapped reads, functional reads, reads on contigs and
-genes) and ARGs-OAP's read_count and ppm. Functional profiles are in CPGE, reads per kb per
+pairs (= reads / 2), the unit K-MARVEL and sylph use, except the columns the README's units
+list names under "read pairs" (single-read counts such as RGI mapped reads, functional
+reads, ARGs-OAP's read_count, ppm and read hits, the metal / biocide read hits; two
+detection limits on that scale; mOTUs' counts). Functional profiles are in CPGE, reads per kb per
 genome equivalent (genome equivalents from MicrobeCensus; a single-copy gene is about 1000 / read
 length, not 1).
 ARG abundance is normalised to the
@@ -148,6 +161,25 @@ def with_meta(df, samples, meta_cols, order, sort_cols, ascending=None, lead=())
     df = df.sort_values(["_o"] + list(sort_cols), ascending=asc, kind="stable").drop(columns="_o")
     first = ["sample", "batch"] + meta_cols + list(lead)
     return df[first + [c for c in df.columns if c not in first]]
+
+
+# Count columns of samples_qc (and sequencing_depth's clean_pairs): a blank in one sample makes pandas hold the column
+# as floats, written 3.0; whole_counts() writes them as integers again (roadmap Phase 38a, RW5; review W5-05)
+COUNT_COLUMNS = ("raw_pairs", "qc_pass_pairs", "clean_pairs", "acquired_genes", "n_genes_kmarvel", "n_genes_rgi",
+                 "n_genes_all_methods", "sarg_n_subtypes", "func_reads_assigned")
+COUNT_PREFIXES = ("n_species", "n_arg_calls_tier")
+
+
+def whole_counts(df):
+    """df with each count column that is float only because of blanks (every value a whole number) as Int64."""
+    for c in df.columns:
+        if c in COUNT_COLUMNS or str(c).startswith(COUNT_PREFIXES):
+            col = df[c]
+            if pd.api.types.is_float_dtype(col) and col.isna().any():
+                vals = col.dropna()
+                if (vals == vals.round()).all():
+                    df[c] = col.astype("Int64")
+    return df
 
 
 def load_reads_report(root):
@@ -892,7 +924,9 @@ def main(argv=None):
         samples["pct_removed_qc"] = (1 - samples["qc_pass_pairs"] / samples["raw_pairs"]) * 100
         samples["pct_removed_decontam"] = (samples["qc_pass_pairs"] - samples["clean_pairs"]) / samples["raw_pairs"] * 100
         samples["pct_clean"] = samples["clean_pairs"] / samples["raw_pairs"] * 100
-        samples["low_depth"] = samples["clean_pairs"] < args.min_clean_pairs
+        # blank, not False, for a sample without a read count (roadmap Phase 38a, RW5; review W5-09)
+        samples["low_depth"] = ((samples["clean_pairs"] < args.min_clean_pairs).astype(object)
+                                .where(samples["clean_pairs"].notna()))
         samples["depth_class"] = depth_classes(samples["clean_pairs"], [args.min_clean_pairs] + depth_marks)
     else:
         warn("no Reads_report.csv: depth flags and ARG normalisation are unavailable")
@@ -1234,6 +1268,13 @@ def main(argv=None):
         samples["clean_pairs"].to_dict() if "clean_pairs" in samples else {},
         samples["mean_read_length"].to_dict() if "mean_read_length" in samples else {},
         args.rgi_min_coverage, args.kmarvel_min_coverage, args.args_oap_min_hits)
+    summary["args_oap_ran"] = bool(sarg_ran)
+    if sarg_ran and "arg_richness_args_oap" not in arg_depth:
+        # ARGs-OAP ran and no results directory has an argNorm table (its samples found no SARG hit, or the directory
+        # was made before argNorm): its columns are there, blank, never 0 (roadmap Phase 38a, RW2)
+        arg_depth["arg_richness_args_oap"] = pd.Series(pd.NA, index=arg_depth.index, dtype="Int64")
+        arg_depth["arg_saturation_args_oap"] = np.nan
+        arg_depth["arg_detection_reads_args_oap"] = np.nan
     div = pd.concat([d for d in diversity_parts + [arg_div] if not d.empty], ignore_index=True) \
         if any(not d.empty for d in diversity_parts + [arg_div]) else None
     depth_tables = {}
@@ -1243,10 +1284,10 @@ def main(argv=None):
         div = div.rename(columns=summary_depth.DIVERSITY_PUBLIC)
         depth_tables["diversity"] = (with_meta(div, samples, meta_cols, order, ["_k", "_s"])
                                      .drop(columns=["_k", "_s"]), False)
-    if depth_ran or npar is not None:
+    if depth_ran or npar is not None or sarg_ran:
         dcols = [c for c in ("clean_pairs", "nonpareil_coverage", "nonpareil_diversity", "nonpareil_depth_95pct")
                  if c in samples.columns]
-        sdepth = samples.loc[order, ["batch"] + meta_cols + dcols].join(arg_depth)
+        sdepth = whole_counts(samples.loc[order, ["batch"] + meta_cols + dcols].join(arg_depth))
         depth_tables["sequencing_depth"] = (sdepth.reset_index(), False)
     if depth_ran:
         depth_tables["arg_rarefaction"] = (with_meta(arg_curves.rename(columns=summary_depth.RAREFACTION_PUBLIC),
@@ -1485,7 +1526,7 @@ def main(argv=None):
                                            named=summary["attention_samples"])
 
     qc_lead = ["batch"] + meta_cols
-    qc = samples[qc_lead + [c for c in samples.columns if c not in qc_lead]]
+    qc = whole_counts(samples[qc_lead + [c for c in samples.columns if c not in qc_lead]].copy())
     tables = {"samples_qc": (qc.reset_index(), False), **depth_tables, **tables}
     # mOTUs as the primary profiler: its classified fraction is a share of marker-gene inserts, so the read
     # fate has no '% classified' panel (owner decision 2026-12-13)

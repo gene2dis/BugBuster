@@ -169,18 +169,51 @@ check "genes: the best hit is the one with the highest bit score" \
     "t('${GT}')[0]['panres_id'] == 'PAN1' and t('${GT}')[0]['panres_identity'] == '92.0' and t('${GT}')[0]['panres_coverage'] == '95.0'"
 check "genes: class and compound of each source; AMRFinderPlus's class in PanRes's spelling is not repeated" \
     "[(r['class'], r['compound'], r['also_drug']) for r in t('${GT}')] == [('metal', 'Mercury', '0'), ('biocide', 'Quaternary_Ammonium_Compounds_(Qacs);Quinolone', '1'), ('metal', 'Copper;Silver', ''), ('metal', 'Arsenic', '')]"
-check "genes: identity is PanRes's when it found the gene, else AMRFinderPlus's; both kept in their columns" \
-    "[(r['identity'], r['amrfinderplus_identity']) for r in t('${GT}')] == [('92.0', ''), ('95.5', '100.00'), ('97.00', '97.00'), ('92.31', '92.31')]"
+check "genes: identity is PanRes's when it found the gene, else AMRFinderPlus's (one decimal); both kept in their columns" \
+    "[(r['identity'], r['amrfinderplus_identity']) for r in t('${GT}')] == [('92.0', ''), ('95.5', '100.00'), ('97.0', '97.00'), ('92.3', '92.31')]"
 check "genes: coordinates from the Pyrodigal gene, or the call's own without a gene; subtype and subclass kept" \
     "[(r['contig_name'], r['start'], r['stop'], r['amrfinderplus_subtype'], r['amrfinderplus_subclass']) for r in t('${GT}')][2:] == [('c3', '100', '400', 'METAL', 'COPPER/SILVER'), ('c3', '2000', '2300', 'METAL', 'ARSENITE')]"
 check "genes: identity bands of the best hits at the coverage cutoff, per class" \
     "[(r['class'], r['identity_band'], r['genes']) for r in t('${G}/sampleM.metal_biocide_identity_bands.tsv')] == [('metal', '50-70', '1'), ('metal', '70-90', '1'), ('metal', '>=90', '1'), ('biocide', '50-70', '1'), ('biocide', '70-90', '0'), ('biocide', '>=90', '1')]"
+# the bands are fixed and count every hit at the coverage cutoff whatever the identity cutoff, which the table now
+# states (roadmap Phase 38a, RW3; review W6-01): at 70 the 75 % gene c2_3 is reported and still in band 70-90, at 95
+# the 92 % gene c1_1 is not reported and still in band >=90
+for cut in 70 90 95; do
+    mkdir -p "${G}/cut${cut}" && cp "${G}"/{labels.tsv,sampleM.panres.blastp.tsv,sampleM.amrfinderplus.tsv,sampleM.gff.gz} "${G}/cut${cut}/"
+    passes "genes: identity cutoff ${cut}" "${G}/cut${cut}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity "${cut}"
+    check "genes: at cutoff ${cut} the same six band counts, with the cutoffs as columns" \
+        "[(r['class'], r['identity_band'], r['genes'], r['min_coverage'], r['min_identity']) for r in t('${G}/cut${cut}/sampleM.metal_biocide_identity_bands.tsv')] == [(c, b, n, '80', '${cut}') for c, b, n in [('metal', '50-70', '1'), ('metal', '70-90', '1'), ('metal', '>=90', '1'), ('biocide', '50-70', '1'), ('biocide', '70-90', '0'), ('biocide', '>=90', '1')]]"
+done
+check "genes: the reported genes follow the identity cutoff, the bands do not" \
+    "'c2_3' in [r['gene_id'] for r in t('${G}/cut70/sampleM.metal_biocide_genes.tsv')] and 'c2_3' not in [r['gene_id'] for r in t('${G}/cut90/sampleM.metal_biocide_genes.tsv')] and 'c1_1' in [r['gene_id'] for r in t('${G}/cut90/sampleM.metal_biocide_genes.tsv')] and 'c1_1' not in [r['gene_id'] for r in t('${G}/cut95/sampleM.metal_biocide_genes.tsv')]"
 passes "genes: lower cutoffs" "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity 60 --min-coverage 50
 check "genes: lower cutoffs keep the genes below the defaults" \
     "[r['gene_id'] for r in t('${GT}')] == ['c1_1', 'c1_2', 'c2_1', 'c2_2', 'c2_3', 'c3_1', '']"
 check "genes: a metal+biocide PanRes protein gives one row in both classes" \
     "[r['class'] for r in t('${GT}') if r['gene_id'] == 'c2_1'] == ['metal+biocide']"
 fails "genes: a cutoff outside 0-100 fails" "ERROR: --min-identity must be between 0 and 100" "${G}" metal_biocide_genes.py sampleM sampleM.panres.blastp.tsv labels.tsv --min-identity 120
+# one gene with a METAL and a BIOCIDE row (a fusion protein) keeps both, and an HMM-only call's NA identity is blank
+# (roadmap Phase 38a, RW5; review W6-04, W6-05)
+F="${WORK}/fusion"; mkdir -p "${F}"
+cp "${G}/labels.tsv" "${F}/" && printf '%s\n' "${DH}" > "${F}/sampleF.panres.blastp.tsv"
+{
+    printf '%s\n' "${AH}"
+    printf 'f1_1\tf1\t10\t900\t+\tqacE\tquaternary ammonium efflux\tplus\tSTRESS\tBIOCIDE\tQUATERNARY AMMONIUM\tQUATERNARY AMMONIUM\tBLASTP\t300\t300\t90.00\t95.00\t300\tWP_7\tx\tNA\tNA\n'
+    printf 'f1_1\tf1\t10\t900\t+\tmerT\tmercuric transport protein\tplus\tSTRESS\tMETAL\tMERCURY\tMERCURY\tEXACTP\t300\t300\t100.00\t100.00\t300\tWP_8\tx\tNA\tNA\n'
+    printf 'f1_2\tf1\t1000\t1300\t+\tarsR\tarsenical resistance regulator\tplus\tSTRESS\tMETAL\tARSENIC\tARSENIC\tHMM\t100\tNA\tNA\tNA\t100\tNA\tNA\tPF01022\tx\n'
+    # f1_3: the BIOCIDE row ranks first (EXACTP), so it comes first in every joined column, compound included
+    printf 'f1_3\tf1\t1400\t1700\t+\tmerA\tmercury(II) reductase\tplus\tSTRESS\tMETAL\tMERCURY\tMERCURY\tBLASTP\t100\t100\t80.00\t90.00\t100\tWP_9\tx\tNA\tNA\n'
+    printf 'f1_3\tf1\t1400\t1700\t+\tqacF\tquaternary ammonium efflux\tplus\tSTRESS\tBIOCIDE\tQUATERNARY AMMONIUM\tQUATERNARY AMMONIUM\tEXACTP\t100\t100\t100.00\t100.00\t100\tWP_10\tx\tNA\tNA\n'
+} > "${F}/sampleF.amrfinderplus.tsv"
+gff "${F}/sampleF.gff.gz" f1:1:10:900 f1:2:1000:1300 f1:3:1400:1700
+passes "genes: a gene with a METAL and a BIOCIDE row" "${F}" metal_biocide_genes.py sampleF sampleF.panres.blastp.tsv labels.tsv
+FT="${F}/sampleF.metal_biocide_genes.tsv"
+check "genes: both rows of one gene kept: metal+biocide, both compounds, the better-ranked row first" \
+    "[(r['gene_id'], r['gene'], r['class'], r['compound'], r['amrfinderplus_subtype'], r['identity']) for r in t('${FT}')][0] == ('f1_1', 'merT;qacE', 'metal+biocide', 'Mercury;Quaternary_Ammonium_Compounds_(Qacs)', 'METAL;BIOCIDE', '100.0')"
+check "genes: the better-ranked BIOCIDE row first in the joined columns and the compounds" \
+    "[(r['gene'], r['amrfinderplus_class'], r['compound'], r['identity']) for r in t('${FT}')][2] == ('qacF;merA', 'QUATERNARY AMMONIUM;MERCURY', 'Quaternary_Ammonium_Compounds_(Qacs);Mercury', '100.0')"
+check "genes: an identity AMRFinderPlus gives as NA is blank" \
+    "[(r['gene_id'], r['identity'], r['amrfinderplus_identity']) for r in t('${FT}')][1] == ('f1_2', '', 'NA')"
 E="${WORK}/empty"; mkdir -p "${E}"
 cp "${G}/labels.tsv" "${E}/" && printf '%s\n' "${DH}" > "${E}/sampleE.panres.blastp.tsv" && : > "${E}/sampleE.amrfinderplus.tsv"
 passes "genes: no hit and an empty AMRFinderPlus table (no GFF needed)" "${E}" metal_biocide_genes.py sampleE sampleE.panres.blastp.tsv labels.tsv
@@ -209,6 +242,13 @@ check "report: the ARG gene of the contig (AMRFinderPlus's AMR row) is another g
     "[(r['gene_id'], r['is_arg'], r['contig_other_arg_genes'], r['contig_other_args'], r['arg_tools']) for r in t('${RT}')][:2] == [('c1_1', '0', '1', 'blaTEM-1', 'amrfinderplus'), ('c1_2', '0', '1', 'blaTEM-1', 'amrfinderplus')]"
 check "report: identity bands of every assembly in one table" \
     "len(t('${R}/alone/Contig_metal_biocide_identity_bands.tsv')) == 6"
+check "report: the bands table carries the run's cutoffs" \
+    "header('${R}/alone/Contig_metal_biocide_identity_bands.tsv') == ['Sample', 'class', 'identity_band', 'genes', 'min_coverage', 'min_identity'] and {r['min_identity'] for r in t('${R}/alone/Contig_metal_biocide_identity_bands.tsv')} == {'90'}"
+mkdir -p "${R}/old" && cp "${R}"/alone/sampleM.{metal_biocide_genes.tsv,amrfinderplus.tsv,gff.gz} "${R}/old/"
+cut -f1-5 "${R}/alone/sampleM.metal_biocide_identity_bands.tsv" > "${R}/old/sampleM.metal_biocide_identity_bands.tsv"
+passes "report: a bands table made before the identity column" "${R}/old" metal_biocide_contig_report.py
+check "report: without the column in its input, the bands table has none" \
+    "header('${R}/old/Contig_metal_biocide_identity_bands.tsv') == ['Sample', 'class', 'identity_band', 'genes', 'min_coverage']"
 
 # every tool: a second assembly, sampleI, is the public class 1 integron of tests/data/integronfinder, with the
 # gene of its 3' conserved segment (OQ116833.1_5, 3779-4126, inside integron_01) as a biocide gene
@@ -348,6 +388,14 @@ mkdir -p "${R}/empty"
 passes "read report: no sample with a hit" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir empty sampleB_metal_biocide_args_oap sampleC_metal_biocide_args_oap
 [ "$(wc -l < "${R}/empty/metal_biocide_read_genes.tsv")" -eq 1 ] && [ "$(wc -l < "${R}/empty/metal_biocide_read_cells.tsv")" -eq 3 ] \
     && ok "read report: header-only genes table, every sample in the cells table" || ko "read report without hits: $(cat "${R}/empty/metal_biocide_read_genes.tsv")"
+# a zero-byte hits file is no hits, as a missing one: no traceback (roadmap Phase 38a, RW7; review W6-03)
+d="${R}/sampleZ_metal_biocide_args_oap"; mkdir -p "${d}"
+printf 'sample\tnRead\tn16S\tnCell\nsampleZ_tmp_reads\t500\t2.0\t1.0\n' > "${d}/metadata.txt"; echo no_hit > "${d}/stage_two_status.txt"
+: > "${d}/blastout.filtered.txt"
+mkdir -p "${R}/zero"
+passes "read report: a zero-byte hits file" "${R}" metal_biocide_read_report.py --labels labels.tsv --outdir zero sampleZ_metal_biocide_args_oap
+check "read report: a zero-byte hits file gives no gene row and a no_hit sample" \
+    "t('${R}/zero/metal_biocide_read_genes.tsv') == [] and [(r['sample'], r['hits'], r['status']) for r in t('${R}/zero/metal_biocide_read_cells.tsv')] == [('sampleZ', '0', 'no_hit')]"
 d="${R}/sampleD_metal_biocide_args_oap"; mkdir -p "${d}"
 printf 'sample\tnRead\tn16S\tnCell\nsampleD_tmp_reads\t500\t2.0\t1.0\n' > "${d}/metadata.txt"; echo ok > "${d}/stage_two_status.txt"
 { printf "${HITS}"; hit sampleD_tmp_reads PAN99 0.2; } > "${d}/blastout.filtered.txt"

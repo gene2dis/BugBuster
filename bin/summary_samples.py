@@ -123,6 +123,19 @@ def rarefaction_svg(curves):
             f'<p class="legend">{"".join(legend)}</p>')
 
 
+def uncounted(method, qc_row):
+    """What a blank arg_richness_<method> means on a sample page. K-MARVEL and RGI: the method did not run on the
+    sample. ARGs-OAP (roadmap Phase 38a, RW2): its genes are counted from argNorm's per-hit table, so the richness
+    is blank in three cases told apart by samples_qc (args_oap_n16S is blank only where ARGs-OAP did not run,
+    sarg_copies_per_cell also where it could not normalise): not run; ran, not normalised; ran with no argNorm
+    table (no SARG hit, or a results directory made before argNorm)."""
+    if method != "args_oap" or "args_oap_n16S" not in qc_row.index or num(qc_row["args_oap_n16S"]) is None:
+        return "not run"
+    if "sarg_copies_per_cell" in qc_row.index and num(qc_row["sarg_copies_per_cell"]) is None:
+        return "ran; not normalised (no 16S or cell estimate), so no gene count"
+    return "ran; no argNorm table for this sample, so no SARG gene counted"
+
+
 def by_sample(df):
     """{sample: its rows}, with the table's own empty frame for a sample without a row; grouped once, so building
     the pages stays linear in the number of samples."""
@@ -213,9 +226,9 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                         continue
                     m = next((m for m in METHODS if c.endswith(f"_{m}") and c.startswith("arg_")), None)
                     if m and num(row[f"arg_richness_{m}"]) is None:
-                        # the method did not run on this sample: one line, not three blanks
+                        # no count for this sample: one line, not three blanks
                         if c == f"arg_richness_{m}":
-                            rows.append([c, "not run"])
+                            rows.append([c, uncounted(m, r)])
                         continue
                     rows.append([c, fmt(row[c])])
             if rare is not None:
@@ -267,8 +280,8 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
         # resistance genes: K-MARVEL and RGI calls, tier 1 first
         if arg is not None:
             a = arg(sample)
-            # K-MARVEL or RGI ran on the sample: sequencing_depth's richness is blank only where a method did not
-            # run (arg_status speaks for the primary method alone)
+            # K-MARVEL or RGI ran on the sample: their sequencing_depth richness is blank only where the method did
+            # not run (ARGs-OAP's can be blank where it ran, uncounted(); arg_status speaks for the primary method)
             depth_row = sd(sample) if sd is not None else []
             ran = len(a) > 0 or (any(num(depth_row.iloc[0].get(f"arg_richness_{m}")) is not None
                                      for m in ("kmarvel", "rgi")) if len(depth_row)

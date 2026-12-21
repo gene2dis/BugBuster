@@ -101,13 +101,13 @@ class TestData {
     }
 
     // What a stub run published compared with a tests/data/stub_paths/
-    // list (assembly_dev, coassembly_dev: a stub run of dev with a test's
-    // settings) plus the paths the test adds: [missing: [...], unexpected:
+    // list (assembly_dev, coassembly_dev, taxonomy_dev, read_level_dev: a
+    // stub run of dev with a test's settings) plus the paths the test adds: [missing: [...], unexpected:
     // [...]], both empty when they agree (assert on the map, so a failure
     // names the paths). One helper for every list test (roadmap Phase 25,
     // RV26; review R8-07).
     // Regenerating a list after a change that publishes or drops a file:
-    //   BUGBUSTER_UPDATE_STUB_PATHS=1 nf-test test tests/nonpareil.nf.test tests/coassembly_groups.nf.test
+    //   BUGBUSTER_UPDATE_STUB_PATHS=1 nf-test test tests/nonpareil.nf.test tests/coassembly_groups.nf.test tests/stub_path_lists.nf.test
     // rewrites each list from the run (its published paths minus the test's
     // added ones); review the git diff of tests/data/stub_paths/ before
     // committing it, then run the other list tests (mag_virus_quality,

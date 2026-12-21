@@ -1,0 +1,78 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Published paths of a taxonomy run and of a read-level run (roadmap Phase 38a, RW1;
+    review finding W8-04)
+
+    The lists of tests/data/stub_paths/ that the other list tests use cover the assembly
+    side only. These two pin the rest, as a stub run of dev a6b1d44 published it:
+    - taxonomy_dev: two profilers, sylph first and kraken2 second, so the list holds the
+      primary profiler's paths and the _<profiler> names of a further one;
+    - read_level_dev: ARGs-OAP (with its argNorm mapping), RGI, K-MARVEL, the read-level
+      metal / biocide stage and one read functional backend (Woltka).
+    A change that adds, renames or drops a published file of these stages fails here.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_pipeline {
+
+    name "Stub path lists: taxonomy and read-level runs"
+    script "../main.nf"
+
+    test("Two profilers, sylph first: dev's paths") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "sylph,kraken2"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_kraken_db      = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_phiX_fasta     = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta     = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                results_summary       = true
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert TestData.databaseFolders(outputDir) == []
+            assert TestData.publishedPathsDiff(outputDir, projectDir, 'taxonomy_dev') == [missing: [], unexpected: []]
+        }
+    }
+
+    test("Read-level ARG, metal / biocide and functional stages: dev's paths") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "none"
+                args_oap_prediction   = true
+                rgi_prediction        = true
+                kmarvel_prediction    = true
+                metal_biocide_reads   = true
+                read_level_functional = "woltka"
+                custom_phiX_fasta     = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta     = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                results_summary       = true
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert TestData.databaseFolders(outputDir) == []
+            assert TestData.publishedPathsDiff(outputDir, projectDir, 'read_level_dev') == [missing: [], unexpected: []]
+        }
+    }
+}

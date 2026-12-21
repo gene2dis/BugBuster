@@ -602,7 +602,8 @@ New code comes with a test. No test downloads data: every input is committed und
 - **A change to what a stub run publishes**: five test files compare the published paths
   with the lists in `tests/data/stub_paths/` (`TestData.publishedPathsDiff`). Regenerate
   them with `BUGBUSTER_UPDATE_STUB_PATHS=1 nf-test test tests/nonpareil.nf.test
-  tests/coassembly_groups.nf.test`, review the diff, then run the other list tests
+  tests/coassembly_groups.nf.test tests/stub_path_lists.nf.test` (the last holds the
+  taxonomy and read-level lists), review the diff, then run the other list tests
   (`mag_virus_quality`, `dereplicate`, `multisample`).
 - **A new parameter**: see [Adding a parameter](#adding-a-parameter);
   `tests/bin/test_schema_params.sh` checks the schema against the config.

@@ -20,7 +20,7 @@ with the columns of the tools that ran, found by file name as the ARG contig rep
   arg_tools                 the ARG tools whose tables were read, so an empty ARG column can be told from a tool
                             that did not run
 A tool that did not run leaves its columns out. Also writes Contig_metal_biocide_identity_bands.tsv, the
-assemblies' identity-band counts in one table.
+assemblies' identity-band counts in one table, with the run's coverage and identity cutoffs.
 """
 import glob
 import sys
@@ -181,6 +181,9 @@ def main():
     bands = [read_tsv(p) for p in sorted(glob.glob(f"*{BANDS_SUFFIX}"))]
     bands = [b for b in bands if not b.empty]
     header = ["Sample", "class", "identity_band", "genes", "min_coverage"]
+    # the run's identity cutoff (roadmap Phase 38a, RW3), absent from a per-assembly table made before it
+    if all("min_identity" in b.columns for b in bands):
+        header.append("min_identity")
     (pd.concat(bands, ignore_index=True)[header] if bands else pd.DataFrame(columns=header)).to_csv(
         BANDS_OUTPUT, sep="\t", index=False)
     print(f"{OUTPUT}: {n} metal / biocide genes in {genes['Sample'].nunique()} assemblies; "

@@ -215,7 +215,7 @@ Complete reference for all BugBuster pipeline parameters.
 ### `--metal_biocide_min_identity`
 - **Type**: Number
 - **Default**: `90`
-- **Description**: Lowest % identity of a gene's best PanRes hit for `--metal_biocide_contigs` (0-100). AMRFinderPlus's stress genes keep AMRFinderPlus's own cutoffs. Hits below it are counted in the identity-band table (50-70, 70-90 %) and stay in `<sample>.panres.blastp.tsv`.
+- **Description**: Lowest % identity of a gene's best PanRes hit for `--metal_biocide_contigs` (0-100). AMRFinderPlus's stress genes keep AMRFinderPlus's own cutoffs. The identity-band table counts every hit at the coverage cutoff in fixed bands (50-70, 70-90, >= 90 %) whatever this cutoff, and records the cutoff in its `min_identity` column: with a value other than 90 a band holds reported and unreported genes. Hits below it stay in `<sample>.panres.blastp.tsv`.
 - **Example**: `--metal_biocide_min_identity 80`
 
 ### `--metal_biocide_min_coverage`
@@ -314,8 +314,8 @@ Complete reference for all BugBuster pipeline parameters.
 
 ### `--motus_db`
 - **Type**: String
-- **Default**: `4.1`
-- **Options**: `4.1`
+- **Default**: `v4.1`
+- **Options**: `v4.1` (mOTUs database release 4.1; a key that reads as a number would fail the launch check)
 - **Description**: mOTUs marker gene database, used when `--taxonomic_profiler` lists `motus`: `db_mOTU.tar.gz` of Zenodo record 20322482 (size and md5 checked), extracted into `<databases_dir>/motus/<key>/motus_db/db_mOTU/`. 124,295 mOTUs with GTDB R226 lineages; CC BY 4.0
 - **Size**: 5.6 GB download, 9.1 GB stored
 - **Example**: `--motus_db v4.1`

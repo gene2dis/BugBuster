@@ -66,7 +66,7 @@ def per_sample(path, labels):
     cells = {c: float(pd.to_numeric(meta[c]).sum()) for c in ("nRead", "n16S", "nCell")}
     cells["nRead"] = int(cells["nRead"])
     hits_file = path / "blastout.filtered.txt"
-    if hits_file.exists():
+    if hits_file.exists() and hits_file.stat().st_size:  # a zero-byte hits file is no hits (RW7; review W6-03)
         hits = pd.read_csv(hits_file, sep="\t", dtype={"sseqid": str})
     else:
         hits = pd.DataFrame(columns=sorted(HIT_COLUMNS))

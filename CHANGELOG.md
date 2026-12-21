@@ -1688,6 +1688,48 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- `READS_REPORT` (`report_unify.py`) fails on a per-sample fastp or decontamination report it cannot read,
+  or one without its sample row, naming the file. It left the sample out of `Reads_report.csv` (or wrote
+  0 reads for the step) with a warning and exit status 0. `ARGS_OAP_REPORT` and
+  `METAL_BIOCIDE_READ_REPORT` read a zero-byte `blastout.filtered.txt` as no hits instead of stopping with
+  a traceback.
+- Summary and report text: the "counts are read pairs, except ..." sentences (README and LLM guide units
+  and pitfalls, the report's methods and caveats) are built from one list and name every column that is
+  not read pairs, including `read_hits`, `args_oap_read_hits`, the metal / biocide `hits`, `motus_count`
+  and the RGI / ARGs-OAP detection limits; the depth section's ARG load pointer names only the columns
+  and tables the run has; the report and dictionary no longer quote error bounds measured on unnamed
+  samples; K-MARVEL's detection limit is given in supporting read pairs and RGI's in mapped reads (both
+  were "reads"); LLM_GUIDE.md says that in a merged summary a blank metal / biocide context column can
+  mean the tool did not run for that batch; `results_summary.py --help` lists the inputs added since
+  argNorm, and the usage texts of `taxonomy_report.py` and `taxonomy_phyloseq.py` name mOTUs.
+- Summary `samples_qc`: count columns (`raw_pairs`, `qc_pass_pairs`, `clean_pairs`, `n_species*`,
+  `n_arg_calls_tier*`, `acquired_genes`, `n_genes_*`, `sarg_n_subtypes`) and `sequencing_depth`
+  `clean_pairs` are written as integers when a sample has no value (they were `3.0`); `low_depth` is blank,
+  not `False`, for a sample without a read count.
+- Metal / biocide genes on the contigs: a gene with a METAL and a BIOCIDE row from AMRFinderPlus keeps
+  both (class `metal+biocide`, both compounds, the `amrfinderplus_*` values joined with `;`); it kept one.
+  The `identity` column has one format, a number with one decimal (AMRFinderPlus's own value was copied:
+  `97.00`, or `NA` for an HMM-only call, now blank).
+- ARG blob plots (`--contig_tax_and_arg`): a contig with an AMRFinderPlus AMR call and no DeepARG hit is
+  drawn, as the group "AMRFinderPlus call only" (an assembly with only such contigs got the placeholder
+  "no ARG-carrying contigs"); a contig only RGI calls stays out, as from the ARG-bearing contig set.
+- Metal / biocide identity bands (`--metal_biocide_contigs`): the texts no longer tie the fixed bands
+  (50-70, 70-90, >= 90 %) to `--metal_biocide_min_identity`. The bands count every hit at the coverage
+  cutoff whatever the identity cutoff; the bands tables (`<sample>.metal_biocide_identity_bands.tsv`,
+  `Contig_metal_biocide_identity_bands.tsv`, the summary's `metal_biocide_contig_identity`) gain a
+  `min_identity` column with the run's cutoff, and the report states it (per results directory in a
+  merge; "not recorded" for results made before). With a cutoff other than 90 the parameter reference,
+  the data dictionary and the report said that the band >= 90 held the reported genes.
+- Summary: a sample ARGs-OAP ran on is no longer shown as "not run" when argNorm gave it no gene count.
+  `sequencing_depth` has the ARGs-OAP columns whenever ARGs-OAP ran (blank, never 0, for a sample
+  without a count; they were missing when no results directory had an argNorm table); the sample page
+  says "ran; not normalised" or "ran; no argNorm table" instead of "not run"; LLM_GUIDE.md no longer says
+  ARGs-OAP did not run when it ran without an argNorm count. A `no_sarg_hit` sample beside argNorm tables
+  keeps its 0. Results directories made before argNorm carry no CARD mapping (manual).
+- `docs/parameters.md` and `docs/WORKFLOW_DIAGRAM.md` give `--motus_db`'s default and only
+  option as `v4.1`, the registry key; they said `4.1`, which the launch rejects.
+  `tests/bin/test_schema_db_enums.sh` now checks the keys these two files give for every
+  database parameter.
 - `pipeline_info/software_versions.yml` is valid YAML when a version holds YAML syntax:
   with HUMAnN, the `humann_db` line (the database's `DB_VERSION`, `<key>: <provenance>` for
   every pipeline-built HUMAnN database) made the whole file unreadable to a YAML parser.

@@ -18,7 +18,7 @@ Whether a sample was sequenced deeply enough depends on the question: its commun
 
   #bullets(s.lists.methods)
 
-  How far to trust it. #f.trust The ratio describes the genes a method reports under its own cutoff, not the genes present. ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell) and the `arg_*_rpkg` tables.
+  How far to trust it. #f.trust The ratio describes the genes a method reports under its own cutoff, not the genes present. #f.load
 
   #fig(s, "arg_rarefaction_curves")
 ]

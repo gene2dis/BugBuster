@@ -189,6 +189,27 @@ NEXT_WORKDIR="${RU_NONE}"
 expect_pass "report_unify: none mode with count report" report_unify.py none
 check_grep "report_unify: none-mode report row" "Reads_report.csv" "^s1,1000$"
 
+# an unreadable per-sample report stops the task (roadmap Phase 38a, RW7; review W6-02): it was skipped with a
+# warning and exit 0, which dropped the sample (fastp report) or wrote 0 reads for its step (decontamination report)
+for bad in fastp contaminants_decontamination; do
+    RU_BAD="${WORK}/report_unify_bad_${bad}"
+    mkdir -p "${RU_BAD}"
+    for s in s1 s2; do
+        printf 'Id\tRaw reads\tFastp\n%s\t1000\t900\n' "$s" > "${RU_BAD}/${s}_fastp_report.tsv"
+        printf 'Id\tClean reads (contaminants removed)\n%s\t850\n' "$s" > "${RU_BAD}/${s}_contaminants_decontamination_report.tsv"
+    done
+    : > "${RU_BAD}/s2_${bad}_report.tsv"
+    NEXT_WORKDIR="${RU_BAD}"
+    expect_err "report_unify: a zero-byte ${bad} report fails" "ERROR: s2_${bad}_report.tsv cannot be read as a per-sample read report" \
+        report_unify.py contaminants
+done
+RU_HDR="${WORK}/report_unify_header_only"
+mkdir -p "${RU_HDR}"
+printf 'Id\tRaw reads\ns1\t1000\n' > "${RU_HDR}/s1_fastp_report.tsv"
+printf 'Id\tRaw reads\n' > "${RU_HDR}/s2_fastp_report.tsv"
+NEXT_WORKDIR="${RU_HDR}"
+expect_err "report_unify: a report without its sample row fails" "ERROR: s2_fastp_report.tsv has no Id column or no sample row" report_unify.py none
+
 # Roadmap Phase 20, RV2 (R6-01): one report per sample, so pandas inferred each
 # file's Id on its own: 001 was written as 1, NA as 0, and an all-numeric run
 # stopped in melt. Ids are read as text now
@@ -525,6 +546,21 @@ check_grep "args_oap_report: marker overrides the summed counts" "args_oap_cells
 echo maybe > "${AO_MARK}/sampleF_args_oap/stage_two_status.txt"
 NEXT_WORKDIR="${AO_MARK}"
 expect_err "args_oap_report: an unknown stage two status fails" "stage_two_status.txt: unknown status 'maybe'" args_oap_report.py sampleF_args_oap
+# a zero-byte blastout.filtered.txt is no hits, as a missing one: no traceback (roadmap Phase 38a, RW7; review W6-03)
+AO_ZERO="${WORK}/args_oap_report_zero"
+mkdir -p "${AO_ZERO}/sampleG_args_oap"
+cp "${REPO_DIR}/tests/data/args_oap/sampleB_args_oap/metadata.txt" "${AO_ZERO}/sampleG_args_oap/"
+sed -i 's/^sampleB/sampleG/' "${AO_ZERO}/sampleG_args_oap/metadata.txt"
+: > "${AO_ZERO}/sampleG_args_oap/blastout.filtered.txt"
+echo no_sarg_hit > "${AO_ZERO}/sampleG_args_oap/stage_two_status.txt"
+NEXT_WORKDIR="${AO_ZERO}"
+expect_pass "args_oap_report: a zero-byte hits file is no hits" args_oap_report.py sampleG_args_oap
+check_grep "args_oap_report: zero-byte hits file, sample no_sarg_hit" "args_oap_cells.tsv" "	no_sarg_hit$"
+if [ "$(wc -l < "${AO_ZERO}/args_oap_long.tsv")" -eq 1 ]; then
+    echo "✓ args_oap_report: zero-byte hits file, header-only long table"; PASS=$((PASS + 1))
+else
+    echo "✗ args_oap_report: zero-byte hits file, header-only long table"; FAIL=$((FAIL + 1))
+fi
 AO_BAD="${WORK}/args_oap_report_bad"
 mkdir -p "${AO_BAD}/sampleD_args_oap" "${AO_BAD}/sampleE_out"
 NEXT_WORKDIR="${AO_BAD}"
@@ -571,6 +607,35 @@ check_grep "arg_blobplot: one point per ARG-carrying contig, a two-class contig 
     "test_sample1_ARG_blob_plot: 7 ARG-carrying contigs, classes shown: multidrug, aminoglycoside, beta-lactam, fosmidomycin, tetracycline, multiple classes$"
 check_grep "arg_blobplot: the two classes of the contig in the source data" "test_sample1_ARG_blob_plot.csv" \
     "^k141_29,.*,MLS;beta-lactam,multiple classes,test_sample1$"
+# a contig with an AMRFinderPlus AMR call and no DeepARG hit is ARG-carrying too, as in the ARG-bearing contig set;
+# one only RGI calls is not (roadmap Phase 38a, RW5; review W6-10; Phase 34b decision)
+ABP_AMR="${WORK}/arg_blobplot_amr"
+mkdir -p "${ABP_AMR}"
+python3 - "${REPO_DIR}/tests/data/reports/Contig_tax_and_arg_prediction.tsv" "${ABP_AMR}/Contig_tax_and_arg_prediction.tsv" <<'PYEOF'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1]), delimiter="\t"))
+cols = list(rows[0]) + ["amrfinderplus_symbol", "amrfinderplus_class", "rgi_best_hit_aro"]
+for r in rows:
+    r.update(amrfinderplus_symbol="", amrfinderplus_class="", rgi_best_hit_aro="")
+    if (r["Sample"], r["contig_name"]) == ("test_sample2", "k141_0"):  # AMRFinderPlus only
+        r.update(amrfinderplus_symbol="blaTEM-1", amrfinderplus_class="BETA-LACTAM")
+    if (r["Sample"], r["contig_name"]) == ("test_sample2", "k141_820"):  # RGI only: not drawn
+        r.update(rgi_best_hit_aro="TEM-1")
+    if (r["Sample"], r["contig_name"]) == ("test_sample1", "k141_29"):  # both: DeepARG's class
+        r.update(amrfinderplus_symbol="blaTEM-1", amrfinderplus_class="BETA-LACTAM")
+with open(sys.argv[2], "w", newline="") as fh:
+    w = csv.DictWriter(fh, cols, delimiter="\t", lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+PYEOF
+NEXT_WORKDIR="${ABP_AMR}"
+expect_pass "arg_blobplot: a table with AMRFinderPlus and RGI columns" arg_blobplot.py
+check_grep "arg_blobplot: DeepARG's contigs and classes as without AMRFinderPlus" "../arg_blobplot_amr.log" \
+    "test_sample1_ARG_blob_plot: 7 ARG-carrying contigs, classes shown: beta-lactam, multidrug, aminoglycoside, fosmidomycin, tetracycline$"
+check_grep "arg_blobplot: an AMRFinderPlus-only contig is drawn, an RGI-only one is not" "../arg_blobplot_amr.log" \
+    "test_sample2_ARG_blob_plot: 1 ARG-carrying contigs, classes shown: AMRFinderPlus call only$"
+check_grep "arg_blobplot: the AMRFinderPlus gene and class in the source data" "test_sample2_ARG_blob_plot.csv" \
+    "^k141_0,.*,blaTEM-1,BETA-LACTAM,AMRFinderPlus call only,test_sample2$"
 
 #
 # arg_contig_level_report.py: the contig table is written tab-separated, as
