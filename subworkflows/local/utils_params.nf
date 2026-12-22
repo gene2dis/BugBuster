@@ -20,12 +20,43 @@ def flagOn(value) {
     return value.toString().toBoolean()
 }
 
+// A free-text or path parameter as text, null when it is not set. A value made
+// of digits (a folder 2024, a column 1) arrives as a number from the command
+// line on Nextflow 25.10 and from a params file on any version, and file(),
+// channel.fromPath() and a comparison with a String need text (roadmap Phase
+// 38b, RW12). Interpolating the param into a string needs no conversion
+def textOf(value) {
+    return value == null ? null : value.toString()
+}
+
+// The launch error of the free-text parameters that also accept a number
+// (type ["string", "number"] in the schema), or null. The schema's pattern does
+// not apply to a number, so it is applied to the text here; and the number 0 is
+// false in Groovy: every "is it set" test, the config files' included, would
+// drop the option without a message
+def textParamsError(schema_file) {
+    def groups = new groovy.json.JsonSlurper().parseText(file(schema_file).text)['$defs'].values()
+    return groups.collectMany { group -> group.properties.entrySet() as List }
+        .findAll { entry -> entry.value.type instanceof List && 'string' in entry.value.type && 'number' in entry.value.type }
+        .findResult { entry -> textParamError(entry.key, params[entry.key], entry.value.pattern) }
+}
+
+def textParamError(name, value, pattern) {
+    if (value instanceof Number && value == 0) {
+        return "--${name} 0 is read as the number zero, which counts as not set: use a name that is not just 0 (for a file or folder, ./0)".toString()
+    }
+    if (value != null && pattern && !(value.toString() =~ pattern).find()) {
+        return "--${name} ${value}: the value does not match the pattern ${pattern}".toString()
+    }
+    return null
+}
+
 // Label of the sylph database in output file names, the Sylph DB column of
 // Reads_report.csv, plots and the run summary: the --sylph_db registry key,
 // or a custom database's file name without extension (gtdb-r232-c200-dbv2),
 // so a custom release is never shown as the registry default
 def sylphDbLabel() {
-    return params.custom_sylph_db ? file(params.custom_sylph_db).baseName : params.sylph_db
+    return params.custom_sylph_db ? file(textOf(params.custom_sylph_db)).baseName : params.sylph_db
 }
 
 // Labels of a custom Kraken2 or sourmash database, as sylphDbLabel() does for
@@ -36,13 +67,13 @@ def sylphDbLabel() {
 // dated name keeps its dots). sourmash's is a [k-mer file, lineages] list: the
 // k-mer file's name without its extension (gtdb-reps-rs226-k31.dna)
 def kraken2DbLabel() {
-    return params.custom_kraken_db ? file(params.custom_kraken_db).name : params.kraken2_db
+    return params.custom_kraken_db ? file(textOf(params.custom_kraken_db)).name : params.kraken2_db
 }
 
 // mOTUs' database is a directory (the parent of db_mOTU/): the --motus_db
 // registry key, or the custom directory's whole name (4.1 keeps its dot)
 def motusDbLabel() {
-    return params.custom_motus_db ? file(params.custom_motus_db).name : params.motus_db
+    return params.custom_motus_db ? file(textOf(params.custom_motus_db)).name : params.motus_db
 }
 
 def sourmashDbLabel() {
@@ -151,7 +182,7 @@ def taxonomyDatabaseError(profilers) {
     // without the empty marker file "motus downloadMGDB" writes: a tarball
     // extracted by hand has none, and the task would fail after staging
     if ('motus' in profilers && params.custom_motus_db) {
-        def motus_dir = file(params.custom_motus_db)
+        def motus_dir = file(textOf(params.custom_motus_db))
         if (!motus_dir.resolve('db_mOTU').isDirectory()) {
             return "--custom_motus_db ${params.custom_motus_db} holds no db_mOTU/ directory: give the directory that contains db_mOTU/ (what motus profile takes as -db), not db_mOTU itself".toString()
         }
@@ -240,7 +271,7 @@ def metalBiocideError() {
         return "--${bad} must be a number between 0 and 100 (a percentage), got '${params[bad]}'".toString()
     }
     if (params.custom_panres_db) {
-        def panres_dir = file(params.custom_panres_db)
+        def panres_dir = file(textOf(params.custom_panres_db))
         def missing = ['panres_proteins.faa', 'PanGenes.tsv', 'PanProteins.tsv'].findAll { name -> !panres_dir.resolve(name).exists() }
         if (missing) {
             return "--custom_panres_db ${params.custom_panres_db} lacks ${missing.join(', ')}: give the directory of the PanRes files as Zenodo provides them (panres_proteins.faa, PanGenes.tsv, PanProteins.tsv, version.txt)".toString()
@@ -306,7 +337,7 @@ def decontaminationIndexError(aligner, index_path) {
     if ( rule == null ) {
         return "--read_aligner ${aligner} has no decontamination index check (known: ${rules.keySet().join(', ')})".toString()
     }
-    def index_dir = file(index_path, checkIfExists: true)
+    def index_dir = file(textOf(index_path), checkIfExists: true)
     def index_files = index_dir.isDirectory() ? index_dir.listFiles().collect { f -> f.name } : []
     if ( index_files.any { name -> rule.expected(name) } ) {
         return null

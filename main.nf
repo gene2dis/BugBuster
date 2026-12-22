@@ -199,7 +199,7 @@ include { COVERM_GENOME            } from './modules/local/coverm_genome/main'
 include { CHECKV_ENDTOEND          } from './modules/local/checkv_endtoend/main'
 include { BIN_ARG_SPLIT            } from './modules/local/bin_arg_split/main'
 include { CLUSTERING               } from './modules/local/clustering/main'
-include { contigAmrfinderplusOn; metalBiocideError; flagOn; taxonomicProfilers; taxonomicProfilersError; removeStaleProfilersFile; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
+include { contigAmrfinderplusOn; metalBiocideError; flagOn; textOf; textParamsError; taxonomicProfilers; taxonomicProfilersError; removeStaleProfilersFile; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
 include { coassemblyGroups; multisampleGroups } from './subworkflows/local/utils_coassembly'
 include { ARG_BLOBPLOT             } from './modules/local/arg_blobplot/main'
 
@@ -281,6 +281,10 @@ workflow {
     // and patterns (taxonomic_profiler). Cross-parameter rules the schema cannot express
     // are checked by hand below.
     validateParameters()
+    def text_params_error = textParamsError("${projectDir}/nextflow_schema.json")
+    if (text_params_error) {
+        error(text_params_error)
+    }
 
     // Print logo
     log.info pipelineLogo()
@@ -1284,9 +1288,9 @@ workflow {
             ch_summary_rgi_kmer.toSortedList { a, b -> a.name <=> b.name },
             ch_software_versions,
             params.sample_metadata ? file(params.sample_metadata, checkIfExists: true) : [],
-            params.card_prevalence ? file(params.card_prevalence, checkIfExists: true) : [],
-            file(params.arg_priority_table, checkIfExists: true),
-            file(params.summary_watchlist, checkIfExists: true),
+            params.card_prevalence ? file(textOf(params.card_prevalence), checkIfExists: true) : [],
+            file(textOf(params.arg_priority_table), checkIfExists: true),
+            file(textOf(params.summary_watchlist), checkIfExists: true),
             [report_assets, report_assets_hash],
             ch_summary_reports.toSortedList { a, b -> a.name <=> b.name },
             ch_summary_tax_other.toSortedList { a, b -> a.toString() <=> b.toString() }

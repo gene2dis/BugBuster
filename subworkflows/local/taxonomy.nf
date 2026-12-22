@@ -36,7 +36,7 @@ include { MOTUS_PROFILE        } from '../../modules/local/motus/main'
 include { TAXONOMY_REPORT      } from '../../modules/local/taxonomy_report/main'
 include { TAXONOMY_PHYLOSEQ    } from '../../modules/local/taxonomy_phyloseq/main'
 include { PHYLOSEQ_CONVERTER   } from '../../modules/local/phyloseq_converter/main'
-include { flagOn; taxonomicProfilers; taxonomyDbLabels } from './utils_params'
+include { flagOn; textOf; taxonomicProfilers; taxonomyDbLabels } from './utils_params'
 
 workflow TAXONOMY {
     take:
@@ -196,7 +196,7 @@ workflow TAXONOMY {
         // Phyloseq-compatible tables and plots, one task per profiler
         TAXONOMY_PHYLOSEQ(
             ch_phyloseq_in,
-            params.taxonomy_plot_levels ?: 'Phylum,Family,Genus,Species',
+            textOf(params.taxonomy_plot_levels) ?: 'Phylum,Family,Genus,Species',
             params.taxonomy_top_n_taxa ?: 10
         )
         ch_versions = ch_versions.mix(TAXONOMY_PHYLOSEQ.out.versions.first())

@@ -28,6 +28,25 @@ Complete reference for all BugBuster pipeline parameters.
 
 ---
 
+**Text values made of digits.** Names, labels and paths may be digits only: `--output 2024`,
+`--summary_group_by 1` (a column named `1`), `--slurm_account 12345`. Leading and trailing zeros
+depend on how the value is given:
+
+| Given as | Nextflow 25.10 | Nextflow 26.04 |
+|---|---|---|
+| `--summary_batch_label 01` on the command line | `1` | `01` |
+| `--summary_batch_label 1.10` on the command line | `1.1` | `1.10` |
+| `summary_batch_label: "01"` in a `-params-file` | `01` | `01` |
+| `summary_batch_label: 01` in a `-params-file`, no quotes | `1` | `1` |
+| `summary_batch_label: 0110` in a `-params-file`, no quotes | `72` (read as octal) | `72` |
+
+So write such a value in quotes in a `-params-file`; quotes on the command line make no difference.
+The number `0` stops the run at launch, because it would count as not set.
+`--max_memory`, `--max_time`, `--taxonomic_profiler`, `--input` and `--sample_metadata` do not accept a
+bare number.
+
+---
+
 ## Input/Output Parameters
 
 ### `--input`
