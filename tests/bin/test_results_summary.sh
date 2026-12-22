@@ -91,8 +91,28 @@ check() {
         FAIL=$((FAIL + 1))
     fi
 }
+# For a command without a message to check (test -e, grep)
 fails() {
     ! "$@" > /dev/null 2>&1
+}
+# stops_with <message> <command...>: a nonzero exit with <message> in the
+# output and no traceback, so a crash for another reason is not a pass
+# (roadmap Phase 38d, RW22)
+stops_with() {
+    local msg="$1" log
+    shift
+    if log=$("$@" 2>&1); then
+        echo "  exit 0, expected a failure with: ${msg}"
+        return 1
+    fi
+    if ! grep -qF -- "${msg}" <<< "${log}"; then
+        echo "  failed without: ${msg}"; tail -3 <<< "${log}" | sed 's/^/  | /'
+        return 1
+    fi
+    if grep -qF 'Traceback (most recent call last)' <<< "${log}"; then
+        echo "  a traceback beside: ${msg}"
+        return 1
+    fi
 }
 
 # make_results <dir> <samples...>: a BugBuster results directory for the samples
@@ -1589,7 +1609,8 @@ assert not os.path.exists("rgi1/tables/arg_method_comparison.tsv")
 assert "Antimicrobial resistance genes (RGI)" in "".join(open(p).read() for p in sorted(__import__("glob").glob("rgi1/report/*.html")))
 PYEOF
 check "--arg-primary kmarvel without K-MARVEL output fails" \
-    fails py "${SUMMARY}" --results rgionly/results --outdir bad --arg-primary kmarvel --no-excel
+    stops_with "--arg-primary kmarvel: no K-MARVEL output in the results directories" \
+        py "${SUMMARY}" --results rgionly/results --outdir bad --arg-primary kmarvel --no-excel
 
 # Two results directories; sampleB's has no taxonomy tables
 make_results batchA/results sampleA
@@ -1618,9 +1639,11 @@ qc = pd.read_csv("labelled/tables/samples_qc.tsv", sep="\t").set_index("sample")
 assert qc.at["sampleA", "batch"] == "b1" and qc.at["sampleB", "batch"] == "b2"
 PYEOF
 check "--batch-labels with fewer labels than directories fails" \
-    fails py "${SUMMARY}" --results batchA/results batchB/results --batch-labels b1 --outdir bad --no-excel
+    stops_with "--batch-labels has 1 labels for 2 --results directories" \
+        py "${SUMMARY}" --results batchA/results batchB/results --batch-labels b1 --outdir bad --no-excel
 check "duplicate --batch-labels fail" \
-    fails py "${SUMMARY}" --results batchA/results batchB/results --batch-labels b1 b1 --outdir bad --no-excel
+    stops_with "--batch-labels: b1 given more than once" \
+        py "${SUMMARY}" --results batchA/results batchB/results --batch-labels b1 b1 --outdir bad --no-excel
 check "K-MARVEL ran but found no ARG in any sample" \
     py "${SUMMARY}" --results batchB/results --outdir noarg --min-clean-pairs 100 --no-excel
 check "no-ARG run: zero calls reported, no ARG matrices" py - <<'PYEOF'
@@ -1631,9 +1654,11 @@ assert qc.at["sampleB", "arg_status"] == "ok" and qc.at["sampleB", "n_arg_calls_
 assert not os.path.exists("noarg/tables/arg_long.tsv")
 PYEOF
 check "a sample in two results directories fails" \
-    fails py "${SUMMARY}" --results run1/results batchA/results --outdir dup --no-excel
+    stops_with "sample sampleA is in both" \
+        py "${SUMMARY}" --results run1/results batchA/results --outdir dup --no-excel
 check "an unknown --group-by column fails" \
-    fails py "${SUMMARY}" --results run1/results --outdir bad --metadata "${FIX}/metadata.tsv" --group-by patient --no-excel
+    stops_with "--group-by/--order-by column 'patient' is not in the metadata" \
+        py "${SUMMARY}" --results run1/results --outdir bad --metadata "${FIX}/metadata.tsv" --group-by patient --no-excel
 
 # QC only: taxonomy and ARG sections are skipped
 mkdir -p qconly/results/01_quality_control/summary
@@ -1851,9 +1876,8 @@ bad.to_csv("tiers_bad.tsv", sep="\t", index=False)
 rules.drop(columns="note").to_csv("tiers_nonote.tsv", sep="\t", index=False)
 PYEOF
 check "a tier 5 rule fails" \
-    fails py "${SUMMARY}" --results run1/results --outdir tier5 --arg-priority tiers_bad.tsv --no-excel
-py "${SUMMARY}" --results run1/results --outdir tier5 --arg-priority tiers_bad.tsv --no-excel > tier5.log 2>&1 || true
-check "the tier 5 error names the tier" grep -q "tier must be 1, 2, 3 or 4" tier5.log
+    stops_with "tier must be 1, 2, 3 or 4" \
+        py "${SUMMARY}" --results run1/results --outdir tier5 --arg-priority tiers_bad.tsv --no-excel
 check "a rule table without a note column" \
     py "${SUMMARY}" --results run1/results --outdir nonote --arg-priority tiers_nonote.tsv --no-excel
 check "its tier table still lists the rule categories" grep -q "intrinsic_glycopeptide" nonote/README.md
@@ -2081,9 +2105,8 @@ check "argNorm without CARD metadata: no tier, ARGs-OAP left out of the comparis
      cut -f\$(head -1 an_nocard_out/tables/arg_sarg_card.tsv | tr '\t' '\n' | grep -nx tier | cut -d: -f1) \
          an_nocard_out/tables/arg_sarg_card.tsv | tail -n +2 | sort -u | grep -qx NA_no_card_metadata"
 check "argNorm: --args-oap-min-hits 0 is refused" \
-    fails py "${SUMMARY}" --results an/results --outdir an_bad_out --no-excel --args-oap-min-hits 0
-py "${SUMMARY}" --results an/results --outdir an_bad_out --no-excel --args-oap-min-hits 0 > an_bad.log 2>&1 || true
-check "argNorm: the refusal says why" grep -q 'must be at least 1' an_bad.log
+    stops_with "must be at least 1" \
+        py "${SUMMARY}" --results an/results --outdir an_bad_out --no-excel --args-oap-min-hits 0
 # a not_normalised sample has no hit table either: it stays NA_not_run in the comparison
 mkdir -p an_nn && cp -r an/results an_nn/results
 sed -i 's/\tno_sarg_hit$/\tnot_normalised/' an_nn/results/05_arg_prediction/read_level/args_oap_summary/args_oap_cells.tsv
@@ -3396,7 +3419,8 @@ cp -r two/results two_dup
 cp two_dup/02_taxonomy/tables/kraken2_std8_otu_table.tsv two_dup/02_taxonomy/tables/kraken2_other_otu_table.tsv
 cp two_dup/02_taxonomy/tables/kraken2_std8_tax_table.tsv two_dup/02_taxonomy/tables/kraken2_other_tax_table.tsv
 check "two databases of one profiler in a results directory stop the summary" \
-    fails py "${SUMMARY}" --results two_dup --outdir bad_dup --no-excel --no-pdf
+    stops_with "holds more than one *_otu_table.tsv of kraken2" \
+        py "${SUMMARY}" --results two_dup --outdir bad_dup --no-excel --no-pdf
 # merging: a further profiler in one batch only covers that batch's samples
 make_results mergeA/results sampleA
 add_kraken2 mergeA/results std8 sampleA

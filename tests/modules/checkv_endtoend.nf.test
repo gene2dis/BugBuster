@@ -58,6 +58,8 @@ nextflow_process {
 
         then {
             assert process.failed
+            // gzip's own error
+            assert (process.stdout + process.stderr).any { line -> line.contains("unexpected end of file") }
         }
     }
 
