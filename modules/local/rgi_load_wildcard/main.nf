@@ -136,7 +136,7 @@ process RGI_LOAD_WILDCARD {
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
             rgi: 6.0.8
-            card: 3.2.9
+            card: stub
         END_VERSIONS
         """
 }

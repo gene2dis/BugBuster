@@ -5,8 +5,8 @@
     On Nextflow >= 26.04 a CLI parameter arrives as a String, even an explicit
     boolean: `--include_binning false` is the String "false", which is truthy
     in Groovy, so `if (params.include_binning)` would run the branch
-    (Nextflow 25.10 still converts it to a Boolean). nf-schema validates the
-    value but does not convert it, and a CLI value overrides any conversion
+    (Nextflow 25.10 still converts it to a Boolean). nf-schema casts
+    the value for its validation only, not in params, and a CLI value overrides any conversion
     written in nextflow.config, so every boolean parameter is read through
     flagOn() at the point of use (design doc Q13). Modules and config files,
     which cannot include this file, use the same expression inline:

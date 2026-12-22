@@ -29,7 +29,9 @@ import sys
 
 import pandas as pd
 
-from arg_contig_level_report import (AMRFINDERPLUS_SUFFIX, amrfinderplus_tables, gene_coordinates,
+# write no __pycache__ into the pipeline's bin/
+sys.dont_write_bytecode = True
+from arg_contig_level_report import (AMRFINDERPLUS_SUFFIX, amrfinderplus_tables, gene_coordinates,  # noqa: E402
                                      _gff_coordinates, method_rank, to_float)
 
 DIAMOND_COLUMNS = ["qseqid", "sseqid", "pident", "length", "qlen", "slen", "qstart", "qend", "sstart", "send",

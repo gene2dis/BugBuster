@@ -36,7 +36,8 @@ process METAL_BIOCIDE_MAG_REPORT {
 
     stub:
     """
-    touch Mag_metal_biocide_genes.tsv Mag_metal_biocide_counts.tsv
+    printf 'Sample\\tbin\\tcontig_name\\tgene_id\\tstart\\tstop\\tgene\\tclass\\talso_drug\\tcompound\\tfound_by\\tidentity\\tpanres_id\\tpanres_gene\\tpanres_identity\\tpanres_coverage\\tpanres_ecoli_homolog\\tpanres_source\\tamrfinderplus_symbol\\tamrfinderplus_name\\tamrfinderplus_subtype\\tamrfinderplus_class\\tamrfinderplus_subclass\\tamrfinderplus_method\\tamrfinderplus_identity\\tamrfinderplus_coverage\\n' > Mag_metal_biocide_genes.tsv
+    printf 'Sample\\tbin\\tgenes\\tmetal_genes\\tbiocide_genes\\n' > Mag_metal_biocide_counts.tsv
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         python: 3.13.18

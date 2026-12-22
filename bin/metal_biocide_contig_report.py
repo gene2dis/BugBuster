@@ -27,7 +27,9 @@ import sys
 
 import pandas as pd
 
-from arg_contig_level_report import (GENOMAD_SUFFIX, INTEGRON_COLS, IS_COLS, amrfinderplus_tables, gap,
+# write no __pycache__ into the pipeline's bin/
+sys.dont_write_bytecode = True
+from arg_contig_level_report import (GENOMAD_SUFFIX, INTEGRON_COLS, IS_COLS, amrfinderplus_tables, gap,  # noqa: E402
                                      genomad_tables, integron_tables, is_tables, read_tsv, rgi_tables)
 
 GENES_SUFFIX = ".metal_biocide_genes.tsv"

@@ -375,7 +375,7 @@ bare number.
 - **Type**: String
 - **Default**: `2026-10-29.1`
 - **Options**: `2026-10-29.1`, `2025-12-03.1`
-- **Description**: AMRFinderPlus database version for `--amrfinderplus_prediction`: NCBI's folder of that version (`database/4.2/<version>/`), downloaded file by file and indexed with the image's `amrfinder_index`; `amrfinder_update` would fetch whatever version is current. NCBI publishes no checksum: the version in `version.txt` is checked and the database must load in `amrfinder` as that version. AMRFinderPlus 4.2.7 reads database format 4.2
+- **Description**: AMRFinderPlus database version for `--amrfinderplus_prediction` and `--metal_biocide_contigs`: NCBI's folder of that version (`database/4.2/<version>/`), downloaded file by file and indexed with the image's `amrfinder_index`; `amrfinder_update` would fetch whatever version is current. NCBI publishes no checksum: each file's size is checked against the registry's, the version in `version.txt` is checked and the database must load in `amrfinder` as that version. AMRFinderPlus 4.2.7 reads database format 4.2
 - **Size**: about 127 MB download, 245 MB indexed
 - **Example**: `--amrfinderplus_db 2026-10-29.1`
 

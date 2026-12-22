@@ -21,6 +21,12 @@
 # database; the KMARVEL module links that index, and builds one per task only
 # for a --custom_kmarvel_db that has none.
 #
+# Pinned: both base images (digest), K-MARVEL (commit), its crates (Cargo.lock)
+# and BLAST+ (md5). Not pinned: the Debian packages, and the checksum of
+# Bitbucket's commit archive, whose compression may change for the same commit.
+# So a later rebuild can differ from the published image; the pipeline pins
+# that image by digest.
+#
 # Built and pushed to ghcr.io/gene2dis/bugbuster-kmarvel by
 # .github/workflows/kmarvel-image.yml.
 

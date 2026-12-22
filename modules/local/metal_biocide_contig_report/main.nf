@@ -38,7 +38,8 @@ process METAL_BIOCIDE_CONTIG_REPORT {
 
     stub:
     """
-    touch Contig_metal_biocide_genes.tsv Contig_metal_biocide_identity_bands.tsv
+    printf 'Sample\\tcontig_name\\tgene_id\\tstart\\tstop\\tgene\\tclass\\talso_drug\\tcompound\\tfound_by\\tidentity\\tpanres_id\\tpanres_gene\\tpanres_identity\\tpanres_coverage\\tpanres_ecoli_homolog\\tpanres_source\\tamrfinderplus_symbol\\tamrfinderplus_name\\tamrfinderplus_subtype\\tamrfinderplus_class\\tamrfinderplus_subclass\\tamrfinderplus_method\\tamrfinderplus_identity\\tamrfinderplus_coverage\\n' > Contig_metal_biocide_genes.tsv
+    printf 'Sample\\tclass\\tidentity_band\\tgenes\\tmin_coverage\\tmin_identity\\n' > Contig_metal_biocide_identity_bands.tsv
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         python: 3.13.18

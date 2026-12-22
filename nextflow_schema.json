@@ -102,7 +102,7 @@
                 "contig_tax_and_arg": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Enable contig-level taxonomy and ARG prediction using BlobTools and DeepARG.",
+                    "description": "Enable contig-level taxonomy and ARG prediction: Metabuli classifies the contigs, BlobTools makes the contig tables and plots, DeepARG predicts the ARGs.",
                     "fa_icon": "fas fa-microscope"
                 },
                 "contig_level_functional": {
@@ -511,7 +511,7 @@
                     "type": "string",
                     "default": "2026-10-29.1",
                     "enum": ["2025-12-03.1", "2026-10-29.1"],
-                    "description": "AMRFinderPlus database version for --amrfinderplus_prediction (see config/databases.config): NCBI's versioned folder, about 127 MB download, 245 MB indexed.",
+                    "description": "AMRFinderPlus database version for --amrfinderplus_prediction and --metal_biocide_contigs (see config/databases.config): NCBI's versioned folder, about 127 MB download, 245 MB indexed.",
                     "fa_icon": "fas fa-database"
                 },
                 "panres_db": {
