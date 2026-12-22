@@ -439,8 +439,9 @@ Wire the process into `main.nf` or its stage's subworkflow under the parameter t
 it, mix `.out.versions` into `ch_versions`, and add it to `docs/WORKFLOW_DIAGRAM.md`
 ([Workflow diagrams](#workflow-diagrams)).
 Nextflow 25.10 compiles the source of `main.nf`'s entry `workflow {}` block into one
-string, which may not exceed 65,535 characters ("String too long" at compile time; later
-versions have no such limit, so a run on 26.x does not catch it). A new stage of more than a
+string, which may not exceed 65,535 characters or UTF-8 bytes ("String too long" at compile
+time; later versions have no such limit, so a run on 26.x does not catch it).
+`tests/bin/test_entry_workflow_size.sh` (CI lint job) prints the size and fails above 63,000. A new stage of more than a
 few calls goes in a subworkflow (`subworkflows/local/contig_amr_mobile.nf` is the model),
 not inline in the entry workflow.
 
