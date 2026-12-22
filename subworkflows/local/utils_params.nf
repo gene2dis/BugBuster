@@ -30,23 +30,26 @@ def textOf(value) {
 }
 
 // The launch error of the free-text parameters that also accept a number
-// (type ["string", "number"] in the schema), or null. The schema's pattern does
-// not apply to a number, so it is applied to the text here; and the number 0 is
-// false in Groovy: every "is it set" test, the config files' included, would
-// drop the option without a message
+// (type ["string", "number"] in the schema), or null. The schema's pattern and
+// exists do not apply to a number, so they are applied to the text here; and
+// the number 0 is false in Groovy: every "is it set" test, the config files'
+// included, would drop the option without a message
 def textParamsError(schema_file) {
     def groups = new groovy.json.JsonSlurper().parseText(file(schema_file).text)['$defs'].values()
     return groups.collectMany { group -> group.properties.entrySet() as List }
         .findAll { entry -> entry.value.type instanceof List && 'string' in entry.value.type && 'number' in entry.value.type }
-        .findResult { entry -> textParamError(entry.key, params[entry.key], entry.value.pattern) }
+        .findResult { entry -> textParamError(entry.key, params[entry.key], entry.value) }
 }
 
-def textParamError(name, value, pattern) {
+def textParamError(name, value, schema) {
     if (value instanceof Number && value == 0) {
         return "--${name} 0 is read as the number zero, which counts as not set: use a name that is not just 0 (for a file or folder, ./0)".toString()
     }
-    if (value != null && pattern && !(value.toString() =~ pattern).find()) {
-        return "--${name} ${value}: the value does not match the pattern ${pattern}".toString()
+    if (value != null && schema.pattern && !(value.toString() =~ schema.pattern).find()) {
+        return "--${name} ${value}: the value does not match the pattern ${schema.pattern}".toString()
+    }
+    if (schema.exists && value.toString().isNumber() && !file(value.toString()).exists()) {
+        return "--${name} ${value}: the file or directory '${value}' does not exist".toString()
     }
     return null
 }

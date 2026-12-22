@@ -58,6 +58,7 @@ add "params file, unquoted digits"       ok "--output out -params-file ${TMP_DIR
 add "--summary_depth_marks 4.1"          "does not match" "--output out --summary_depth_marks 4.1"
 add "--summary_batch_label=-5"           "does not match" "--output out --summary_batch_label=-5"
 add "params file, the number 0"          "counts as not set" "--output out -params-file ${TMP_DIR}/zero.yaml"
+add "--summary_watchlist 2024, no such file" "the file or directory '2024' does not exist" "--output out --summary_watchlist 2024"
 add "--max_time 24 (needs a unit)"       "Validation of pipeline parameters failed" "--output out --max_time 24"
 # launch checks of the same phase (RW14)
 cat > "${TMP_DIR}/mouse.config" <<'EOF'
