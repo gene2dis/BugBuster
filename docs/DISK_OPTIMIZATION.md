@@ -138,7 +138,8 @@ Peak usage is in the work directory, so:
    elsewhere.
 2. **Run fewer tasks at once.** Fewer concurrent tasks means fewer task directories at
    their largest at the same time. With the local executor, lower `--max_cpus` (it is also
-   the executor's CPU pool); on a cluster, lower the executor's `queueSize` in a `-c` config.
+   the executor's CPU pool); on a cluster, lower the executor's `queueSize` in a `-c` config
+   (`executor { queueSize = 20 }`; 100 on the cloud and SLURM profiles, where SLURM also has `--slurm_queue_size`).
 3. **Split large studies** into batches of samples (each batch its own run and work dir).
    Co-assembly needs all samples in one run.
 4. **Free space between runs**: once a run's results are final, delete its work directory.

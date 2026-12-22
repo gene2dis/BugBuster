@@ -1371,7 +1371,7 @@ These parameters are read by the execution profiles in `conf/` (`-profile aws`, 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `--slurm_queue` | `normal` | Default partition |
-| `--slurm_queue_short` / `--slurm_queue_long` | — | Partitions for the short jobs (`process_single`, `process_low`) and the long ones (`process_high`); time limits come from the resource labels (4, 8, 24 and 72 h, times the attempt) |
+| `--slurm_queue_short` / `--slurm_queue_long` | — | Partitions for the short jobs (`process_single`, `process_low`) and the long ones (`process_high`); time limits come from the resource labels (4, 8, 24 and 72 h, times the attempt). Exception: IntegronFinder is a `process_low` job that asks for 24 h, so it goes to `--slurm_queue` |
 | `--slurm_account` | — | Account for job submission |
 | `--slurm_queue_size` | `100` | Executor queue size (jobs queued or running at once) |
 | `--singularity_cache` | — | Singularity/Apptainer image cache directory |

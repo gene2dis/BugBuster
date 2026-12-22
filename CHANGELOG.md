@@ -1566,7 +1566,8 @@ bold label names the full entry below (search for it).
 - **`SOURMASH` no longer caps itself at 24 parallel tasks** (`maxForks 24`
   removed): the local executor's CPU and memory pool already limits
   concurrency; on a cluster or cloud profile the executor's `queueSize`
-  does (set it in a `-c` config to bound parallel jobs)
+  does (100; `--slurm_queue_size` on SLURM, or `executor { queueSize = N }`
+  in a `-c` config)
 
 - **`RGI_REPORT` adds coverage-filtered counts**: `rgi bwt` lists every gene
   with at least one mapped read (38-548 per sample in a 32-sample run), so
@@ -1688,6 +1689,20 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **Cloud profiles submit up to 100 tasks at once** (roadmap Phase 38b): `aws`, `gcp` and `azure` inherited the
+  local executor's `queueSize`, which is `--max_cpus`, so a cloud run had at most 16 tasks submitted at a time by
+  default. Each now sets its own `queueSize = 100`, as `slurm` does; change it with
+  `executor { queueSize = N }` in a `-c` file.
+- **Tool options set in a `-c` file reach their tool** (roadmap Phase 38b): the options of fastp, Kraken2, Bracken,
+  both decontamination aligners, the assembly alignment filter, MetaBAT2, DeepARG, Metabuli and K-MARVEL were read
+  before a `-c` file, so the tool ran with the default while the run's parameter record showed the new value. The
+  same held for `store_clean_reads` and for the copy of an index or taxonomy built from `custom_host_fasta`,
+  `custom_phiX_fasta` or `custom_sourmash_db`: set in a `-c` file, the index was built in every run and kept
+  nowhere. Values from the command line, a `-params-file` or a profile always worked, and remain the documented
+  place for parameters (manual, section 11.1); `publish_dir_mode` still has no effect from a `-c` file. A
+  `--summary_group_by` / `--summary_order_by` column name may now contain a single quote.
+- **IntegronFinder on SLURM goes to `--slurm_queue`**, not to `--slurm_queue_short`: it asks for 24 hours, which a
+  short partition refuses (roadmap Phase 38b).
 - `READS_REPORT` (`report_unify.py`) fails on a per-sample fastp or decontamination report it cannot read,
   or one without its sample row, naming the file. It left the sample out of `Reads_report.csv` (or wrote
   0 reads for the step) with a warning and exit status 0. `ARGS_OAP_REPORT` and

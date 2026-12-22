@@ -83,7 +83,7 @@ Apptainer): the pipeline passes `--env` to some tasks.
 
 ### Creating an Institutional Profile
 
-`conf/institutional.config` is a **template only** — no `institutional` profile is defined in `nextflow.config`, so it must be either registered as a profile (steps below) or passed directly with `-c conf/my_institution.config`.
+`conf/institutional.config` is a **template only** — no `institutional` profile is defined in `nextflow.config`, so it must be either registered as a profile (steps below) or passed directly with `-c conf/my_institution.config`. As a `-c` file it is for process, executor and engine settings: move its `params` block to a `-params-file` ([manual, section 11.1](manual.md#111-custom-configuration-file)).
 
 1. Copy the template:
    ```bash
@@ -116,6 +116,10 @@ Apptainer): the pipeline passes `--env` to some tasks.
 1. **AWS CLI configured** with credentials
 2. **S3 bucket** for work directory and results
 3. **AWS Batch** compute environment and job queue configured
+
+The `aws`, `gcp` and `azure` profiles submit up to 100 tasks at once (`executor.queueSize`).
+To change it, pass a config file with `executor { queueSize = 500 }` with `-c`. `--max_cpus`
+caps one task's CPUs and does not limit how many run together.
 
 ### Environment Variables
 
