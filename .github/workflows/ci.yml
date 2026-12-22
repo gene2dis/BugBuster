@@ -159,8 +159,10 @@ jobs:
 
       # The plugins once per job, so no test waits for the plugin registry
       # (eight launches stalled there together, roadmap Phase 38d, RW20): one
-      # launch per profile the tests use. The aws one ends in the pipeline's
-      # own launch error (no --aws_workdir), after its plugins are installed
+      # launch per profile whose plugins the tests use (nf-schema; nf-amazon and
+      # nf-google for the s3:// and gs:// paths of cloud_workdir.nf.test). The
+      # cloud ones end in the pipeline's own launch error (no --aws_workdir /
+      # --gcp_workdir), after their plugin is installed
       - name: Install the Nextflow plugins the tests use
         run: |
           cd "${RUNNER_TEMP}"
@@ -168,8 +170,13 @@ jobs:
             "${GITHUB_WORKSPACE}/tests/data/reads/test_sample1_R1.fastq.gz" \
             "${GITHUB_WORKSPACE}/tests/data/reads/test_sample1_R2.fastq.gz" > plugins_samplesheet.csv
           nextflow run "${GITHUB_WORKSPACE}" -profile docker -preview --input plugins_samplesheet.csv --output plugins_out --taxonomic_profiler none --assembly_mode none
-          nextflow run "${GITHUB_WORKSPACE}" -profile aws -preview --input plugins_samplesheet.csv --output plugins_out > aws.log 2>&1 || true
-          grep -q -- '--aws_workdir' aws.log || { cat aws.log; exit 1; }
+          for cloud in aws gcp; do
+            nextflow run "${GITHUB_WORKSPACE}" -profile "${cloud}" -preview --input plugins_samplesheet.csv --output plugins_out > "${cloud}.log" 2>&1 || true
+            grep -q -- "--${cloud}_workdir" "${cloud}.log" || { cat "${cloud}.log"; exit 1; }
+          done
+          for plugin in nf-schema nf-amazon nf-google; do
+            compgen -G "${HOME}/.nextflow/plugins/${plugin}-*" > /dev/null || { echo "ERROR: ${plugin} was not installed"; exit 1; }
+          done
           ls "${HOME}/.nextflow/plugins"
 
       # Below the job's limit, so a hung test leaves time for the next step
