@@ -124,8 +124,8 @@ jobs:
   nf-test:
     name: Run nf-test suite
     runs-on: ubuntu-latest
-    # 25.10.7 ran the suite in 3 h 12 min locally (roadmap Phase 22); the
-    # newest Nextflow in ~75 min on CI
+    # the suite takes 1 h 50 min to 2 h 45 min with either Nextflow (December
+    # 2026); the step limit below is what stops a hung run
     timeout-minutes: 240
     strategy:
       # the minimum supported Nextflow and the newest (roadmap Phase 25, RV27;
@@ -157,16 +157,34 @@ jobs:
           sudo mv nf-test /usr/local/bin/
           nf-test version
 
+      # The plugins once per job, so no test waits for the plugin registry
+      # (eight launches stalled there together, roadmap Phase 38d, RW20): one
+      # launch per profile the tests use. The aws one ends in the pipeline's
+      # own launch error (no --aws_workdir), after its plugins are installed
+      - name: Install the Nextflow plugins the tests use
+        run: |
+          cd "${RUNNER_TEMP}"
+          printf 'sample,r1,r2,s\ntest_sample1,%s,%s,\n' \
+            "${GITHUB_WORKSPACE}/tests/data/reads/test_sample1_R1.fastq.gz" \
+            "${GITHUB_WORKSPACE}/tests/data/reads/test_sample1_R2.fastq.gz" > plugins_samplesheet.csv
+          nextflow run "${GITHUB_WORKSPACE}" -profile docker -preview --input plugins_samplesheet.csv --output plugins_out --taxonomic_profiler none --assembly_mode none
+          nextflow run "${GITHUB_WORKSPACE}" -profile aws -preview --input plugins_samplesheet.csv --output plugins_out > aws.log 2>&1 || true
+          grep -q -- '--aws_workdir' aws.log || { cat aws.log; exit 1; }
+          ls "${HOME}/.nextflow/plugins"
+
       # Below the job's limit, so a hung test leaves time for the next step
-      # (the suite takes about 1 h 45 min on CI with either Nextflow)
       - name: Run nf-test
         timeout-minutes: 180
+        env:
+          NXF_OFFLINE: "true"
         run: |
           nf-test test
 
       # A hung or failed run: each test's Nextflow log and trace, and for every
       # task that started without an exit code its .command.* files, plus the
-      # containers, processes and a thread dump of every JVM still running
+      # containers, processes, a thread dump of every JVM still running and the
+      # local executor's free CPU / memory counters of a hung Nextflow (from a
+      # heap dump, which is not kept)
       - name: Collect the logs of the nf-test runs
         if: failure()
         run: |
@@ -177,6 +195,9 @@ jobs:
           { df -h; free -m; } > "${out}/resources.txt" 2>&1 || true
           for pid in $(pgrep java || true); do
             jstack "${pid}" > "${out}/jstack_${pid}.txt" 2>&1 || true
+            jcmd "${pid}" GC.heap_dump -gz=1 "${RUNNER_TEMP}/${pid}.hprof.gz" > /dev/null 2>&1 || true
+            tests/bin/local_executor_counters.py "${RUNNER_TEMP}/${pid}.hprof.gz" > "${out}/executor_counters_${pid}.txt" 2>&1 || true
+            rm -f "${RUNNER_TEMP}/${pid}.hprof.gz"
           done
           for meta in .nf-test/tests/*/meta; do
             test_dir=$(dirname "${meta}")
