@@ -425,6 +425,22 @@ process {
 
 Lowering memory does not help here: the CPUs are what a 16-CPU task waits for.
 
+### A local run stops making progress: no task runs, none is submitted, no error
+
+**Symptom:** with the local executor, the console and `.nextflow.log` show no new task for
+a long time, no task process or container is running, tasks are still pending, and there
+is no error.
+
+**Cause:** a defect of Nextflow's local executor, seen on 25.10 and 26.04 and not on 26.10
+(36 test runs): its count of free CPUs and memory can end up wrong, and a task that asks
+for the whole pool then waits for ever.
+
+**Solution:** stop the run (Ctrl-C, or `kill` the Nextflow process) and start the same
+command again with `-resume`. Nothing is lost: finished tasks are taken from the cache.
+
+A run in which other tasks are still running is not stuck: a large task may be waiting for
+its CPUs (previous entry).
+
 ---
 
 ## Container Issues
@@ -659,6 +675,55 @@ because K-MARVEL 1.0.0 exits 0 even when its blastp step fails.
   `--kmarvel_min_read_length` (100 bp), so heavily trimmed short reads can leave
   little to assemble. Lowering `--kmarvel_min_coverage` / `--kmarvel_min_identity`
   (90 % each) admits partial or more divergent genes.
+
+### RGI_MAIN fails: "rgi main logged an exception while reading the alignments"
+
+**Symptom:** with `--rgi_contig_prediction`, `RGI_MAIN` fails with
+`ERROR: rgi main logged an exception while reading the alignments; its table may lack hits`,
+followed by the end of RGI's log.
+
+**Cause:** the BLAST that `rgi main` starts was killed or cut short, for example for memory.
+RGI ignores BLAST's exit status: it would finish normally and write a table without the
+missing hits, so the pipeline stops the task instead.
+
+**Solution:** run again with `-resume`. If it fails again, give the task more memory in a
+`-c` file (it requests 8 GB; 1.7 GB was the peak on a 166 Mbp assembly) and check that the
+disk of the work directory is not full:
+
+```groovy
+process {
+    withName: 'RGI_MAIN' { memory = 16.GB }
+}
+```
+
+### IntegronFinder or ISEScan finds nothing, or `--isescan_prediction` is rejected at launch
+
+**Symptom (a):** `06_contig_taxonomy/integronfinder/<sample>/` holds an `.integrons` file
+that says `No Integron found`, `contig_integrons.tsv` counts 0, or the files in
+`06_contig_taxonomy/isescan/<sample>/` are empty. This is a result, not a failure: the
+six test assemblies of 3.8-166 Mbp held no integron either. ISEScan reads only the contigs that carry
+an ARG gene (with `--metal_biocide_contigs`, also a metal / biocide gene), and an assembly
+without such a contig is skipped, so it has no ISEScan folder.
+
+**Symptom (b):** the launch stops with *--isescan_prediction runs ISEScan on the contigs
+that carry an ARG gene (or a metal / biocide gene), so it needs a gene tool on the contigs*.
+Add one of `--contig_tax_and_arg`, `--arg_bin_clustering`, `--amrfinderplus_prediction` or
+`--metal_biocide_contigs`. `--rgi_contig_prediction` alone is not enough: RGI's hits do not
+select contigs for ISEScan.
+
+### ARGs-OAP or metal / biocide read values are blank for a sample
+
+**Symptom:** a sample has no value in the `sarg_*` columns of `samples_qc.tsv`, or in
+`metal_copies_per_cell` and `biocide_copies_per_cell`, while other samples have one.
+
+**Cause:** blank is not 0. ARGs-OAP divides by the number of cells it estimates from the
+reads, and a sample in which it finds no 16S rRNA gene or no cell marker (few reads, or
+almost no bacterial DNA) cannot be normalised. For `--metal_biocide_reads`,
+`metal_biocide_read_status` says which case it is: `ok`, `no_hit` (the totals are 0),
+`not_normalised` (blank), or blank when the stage did not run on the sample.
+
+**Solution:** nothing to rerun. Look at the sample's clean read count; leave the sample out
+of a comparison of copies per cell.
 
 ---
 
@@ -1028,13 +1093,41 @@ Placeholder files from `-stub` runs are kept apart under
 
 **Symptom:** a database task fails with
 `ERROR: md5 mismatch for <file> (...) - corrupt or truncated download`, or `md5sum -c`
-reports the file as `FAILED` (geNomad, GUNC, K-MARVEL's CARD tarball).
+reports the file as `FAILED` (geNomad, GUNC, PanRes, K-MARVEL's CARD tarball).
 
 **Solution:**
 1. Re-run with `-resume`: the task downloads the file again (a failed task stores nothing
    in `--databases_dir`)
 2. If it fails again, download the file yourself, check its checksum against the
    database's release page, and pass it with the `--custom_*` option
+
+### PanRes or AMRFinderPlus database: a launch or version error
+
+These databases serve `--amrfinderplus_prediction`, `--metal_biocide_contigs` and
+`--metal_biocide_reads`. The messages, and what to do:
+
+- **"--custom_panres_db ... lacks ..."** (at launch): the directory must hold
+  `panres_proteins.faa`, `PanGenes.tsv`, `PanProteins.tsv` and `version.txt`, with the names
+  they have in the Zenodo record. Download the ones the message names
+  ([Manual Database Download](manual.md#manual-database-download)).
+- **"PanRes 3.0.0: N metal / biocide proteins, expected 748"** (`PANRES_METAL_BIOCIDE`): the
+  tables are incomplete or belong to another release than `version.txt` says. Download the
+  files again, all from one release.
+- **"md5 mismatch for ..."** or **"PanRes version.txt says ..., expected version ..."**
+  (`FORMAT_PANRES_DB`): the download was cut short or is another release. The task is
+  retried; if it keeps failing, download the files yourself and pass `--custom_panres_db`.
+- **"amrfinderplus_db/<file> is N bytes, the release has M"** (`FORMAT_AMRFINDERPLUS_DB`): a
+  truncated download, or NCBI changed a file of that version. This one is not retried
+  (exit status 65). Run again with `-resume`; if the numbers are the same, pass a copy with
+  `--custom_amrfinderplus_db`.
+- **"AMRFinderPlus database version ..., expected ..."** or **"amrfinder does not load the
+  database as ..."** (`FORMAT_AMRFINDERPLUS_DB`): the downloaded folder is not the version
+  of `--amrfinderplus_db`, or it cannot be read. Use one of the listed versions, or
+  `--custom_amrfinderplus_db`.
+- **An AMRFinderPlus task fails with your own `--custom_amrfinderplus_db`:** the directory
+  must be the version folder itself, indexed (`AMRProt.fa` with its BLAST files, `AMR.LIB`
+  with its HMMER files, `version.txt`), and of format 4.2, the one AMRFinderPlus 4.2.7
+  reads (`database_format_version.txt`).
 
 ### GTDB-TK is killed or runs out of memory
 
@@ -1104,7 +1197,9 @@ directory* or *db_mOTU/ has no db_mOTU.downloaded file*. `motus profile` takes
 the directory that contains `db_mOTU/`, not `db_mOTU/` itself, and refuses a
 database without the empty marker file that `motus downloadMGDB` writes. Give
 the parent directory; for a tarball extracted by hand,
-`touch /path/to/motus/4.1/db_mOTU/db_mOTU.downloaded`.
+`touch /path/to/motus/4.1/db_mOTU/db_mOTU.downloaded`. For the copy an earlier run stored
+that is `<databases_dir>/motus/v4.1/motus_db`, not `motus/v4.1`; outputs then carry the
+label `motus_db`.
 
 **Symptom (b):** a sample has few species, 20 % or more "unassigned" in the
 `motus_assigned_marker_inserts` plot, and a profile unlike another profiler's.

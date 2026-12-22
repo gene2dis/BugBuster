@@ -239,6 +239,9 @@ nextflow run main.nf \
 `--rgi_include_wildcard` (default `true`) also adds `--include_wildcard` to
 `rgi bwt`, so set it to `false` for a CARD-only database.
 
+RGI on the contigs (`--rgi_contig_prediction`) reads CARD only: with it and without
+`--rgi_prediction`, a CARD-only database is enough and `--rgi_include_wildcard` has no effect.
+
 ## Troubleshooting
 
 RGI problems are in [`troubleshooting.md`](troubleshooting.md#arg-prediction-issues):
@@ -310,6 +313,9 @@ rgi database --version --local   # verify
 ```
 
 ### Step 4: Add WildCARD (optional but recommended)
+
+Only the read-level stage (`--rgi_prediction`) uses WildCARD and the k-mers. For
+`--rgi_contig_prediction` alone, skip this step.
 
 ```bash
 wget -O wildcard_data.tar.bz2 https://card.mcmaster.ca/latest/variants
