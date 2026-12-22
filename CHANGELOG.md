@@ -1693,8 +1693,9 @@ bold label names the full entry below (search for it).
   processes import other modules of `bin/`, which Nextflow does not follow, so after an update that changed only
   such a module `-resume` kept the old tables and report. Each script now names the modules it imports, and the
   summary also reruns when the pipeline version changes. **One-time effect:** the first `-resume` with this release
-  repeats those report tasks (short ones; no assembly, binning or database search), and with
-  `--isescan_prediction` and `--metal_biocide_contigs` together also ISEScan.
+  repeats those report tasks (short ones; no assembly or binning), with `--isescan_prediction` and
+  `--metal_biocide_contigs` together also ISEScan, and with `--read_level_functional superfocus` also SUPER-FOCUS
+  (its exit status fix, below).
 - **Launch checks and files of an earlier run** (roadmap Phase 38b):
   - `--isescan_prediction` with `--metal_biocide_contigs` as the only gene tool was accepted but the messages and
     docs said it needs an ARG tool; they now name every tool that counts.
