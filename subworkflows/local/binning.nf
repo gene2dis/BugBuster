@@ -61,7 +61,7 @@ workflow BINNING {
     checkm2_db      // channel: path(checkm2_db)
     gtdbtk_db       // channel: path(gtdbtk_db)
     sample_bams     // channel: [ val(meta), path(bam) ] - per sample vs the co-assembly; used only under co-assembly
-    multisample_depth // channel: [ val(sample id), path(depth) ] - --multisample_binning only
+    multisample_depth // channel: [ val(sample id), path(depth) or [] ] - --multisample_binning only
 
     main:
     ch_versions = channel.empty()
@@ -119,9 +119,10 @@ workflow BINNING {
             .mix(
                 CALCULATE_DEPTH.out.depth
                     .filter { meta, _contigs, _depth -> shared.containsKey(meta.id) }
-                    .map { meta, contigs, _depth -> [meta.id, meta, contigs] }
+                    .map { meta, contigs, own_depth -> [meta.id, meta, contigs, own_depth] }
                     .join(multisample_depth)
-                    .map { _id, meta, contigs, depth -> [meta, contigs, depth] }
+                    // [] : QC left the group with this sample only
+                    .map { _id, meta, contigs, own_depth, depth -> [meta, contigs, depth == [] ? own_depth : depth] }
             )
     }
 

@@ -207,8 +207,8 @@
                 "isescan_prediction": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Find IS elements on the contigs that carry an ARG gene with ISEScan (needs an ARG tool on the contigs).",
-                    "help_text": "ISEScan 1.7.3 (nf-core isescan) on each assembly's contigs with a DeepARG hit or an AMRFinderPlus AMR row (ARG_CONTIG_SUBSET), so it needs --contig_tax_and_arg, --arg_bin_clustering or --amrfinderplus_prediction (rejected at launch otherwise); whole assemblies would cost about 26 h per Gbp at 8 CPUs. Results in 06_contig_taxonomy/isescan/<sample>/, and 00_summary gains arg_contig_is_elements (IS elements on the ARG-bearing contigs per family). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains is_nearest_family, is_nearest_type and is_distance_bp for each ARG gene, and arg_contig_mobile counts the ARG genes within 5 kb of an IS element.",
+                    "description": "Find IS elements with ISEScan on the contigs that carry an ARG gene or, with --metal_biocide_contigs, a metal / biocide resistance gene (needs a gene tool on the contigs).",
+                    "help_text": "ISEScan 1.7.3 (nf-core isescan) on each assembly's contigs with a DeepARG hit or an AMRFinderPlus AMR row (ARG_CONTIG_SUBSET), and with --metal_biocide_contigs also those with a metal / biocide resistance gene (ISESCAN_CONTIG_SUBSET), so it needs --contig_tax_and_arg, --arg_bin_clustering, --amrfinderplus_prediction or --metal_biocide_contigs (rejected at launch otherwise); whole assemblies would cost about 26 h per Gbp at 8 CPUs. Results in 06_contig_taxonomy/isescan/<sample>/, and 00_summary gains arg_contig_is_elements (IS elements on the ARG-bearing contigs per family). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains is_nearest_family, is_nearest_type and is_distance_bp for each ARG gene, and arg_contig_mobile counts the ARG genes within 5 kb of an IS element.",
                     "fa_icon": "fas fa-arrows-alt-h"
                 },
                 "gunc_prediction": {
@@ -246,21 +246,15 @@
             "description": "Options for reference databases. Use automatic downloads or provide custom paths.",
             "properties": {
                 "phiX_index": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "phiX174",
-                    "enum": [
-                        "phiX174"
-                    ],
-                    "description": "PhiX genome index selection for automatic download.",
+                    "description": "PhiX genome selection for automatic download: a key of the registry (built in: phiX174; a -c file can add one), checked at launch.",
                     "fa_icon": "fas fa-virus"
                 },
                 "host_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "human",
-                    "enum": [
-                        "human"
-                    ],
-                    "description": "Host genome database for read filtering.",
+                    "description": "Host genome for read filtering: a key of the registry (built in: human; a -c file can add one), checked at launch.",
                     "fa_icon": "fas fa-user"
                 },
                 "kraken2_db": {
@@ -828,7 +822,8 @@
                 "metabat_minContig": {
                     "type": "integer",
                     "default": 2500,
-                    "description": "Minimum contig length for MetaBAT2.",
+                    "minimum": 1500,
+                    "description": "Minimum contig length for MetaBAT2 (MetaBAT2 accepts 1500 or more).",
                     "fa_icon": "fas fa-ruler"
                 },
                 "metabat_maxP": {

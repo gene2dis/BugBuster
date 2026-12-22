@@ -54,11 +54,18 @@ nextflow_pipeline {
             // gene calling, contig taxonomy / ARG or functional task
             def contig_stages = ["BWAMEM3_INDEX", "BWAMEM3_SAMTOOLS", "CALCULATE_DEPTH", "METABAT2", "SEMIBIN",
                                  "BINETTE", "PYRODIGAL", "DEEPARG_CONTIGS", "METABULI_CLASSIFY", "BLOBTOOLS",
-                                 "GENOMAD", "EGGNOG_MAPPER", "FEATURECOUNTS", "MULTISAMPLE_BWAMEM3_SAMTOOLS"]
+                                 "GENOMAD", "EGGNOG_MAPPER", "FEATURECOUNTS"]
             contig_stages.each { stage ->
                 assert !tasks.any { t -> t.contains(stage) && t.contains("(test_sample2)") }, stage
                 assert tasks.any { t -> t.contains(stage) }, stage
             }
+            // the multi-sample group is left with test_sample1: binned as without
+            // --multisample_binning, on its own depth (roadmap Phase 38b, RW14)
+            assert !tasks.any { t -> t.contains("MULTISAMPLE_") }
+            def metabat = new File("${outputDir}/../work").listFiles().collectMany { a ->
+                (a.listFiles() ?: []).findAll { d -> (d.list() ?: []).any { n -> n.endsWith('_metabat_bins') } }
+            }
+            assert metabat.collect { d -> d.list().find { n -> n.endsWith('depth.txt') } }.findAll { n -> n != null } == ['test_sample1_depth.txt']
             assert tasks.any { t -> t.contains("BBMAP (test_sample2)") }
             // ... and keeps its QC and read-level results
             assert tasks.any { t -> t.contains("ARGS_OAP (test_sample2)") }

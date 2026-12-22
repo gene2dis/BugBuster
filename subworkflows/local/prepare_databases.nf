@@ -179,13 +179,13 @@ workflow PREPARE_DATABASES {
             // Collect FASTA file paths into lists
             def phix_files = params.custom_phiX_fasta ? 
                 [textOf(params.custom_phiX_fasta)] : 
-                phixRefDb()[params.phiX_index]["url"]
+                phixRefDb()[textOf(params.phiX_index)]["url"]
             
             // --custom_host_fasta takes one FASTA or a comma-separated list
             // (several host genomes go into the one combined index)
             def host_files = params.custom_host_fasta ?
                 params.custom_host_fasta.toString().tokenize(',')*.trim().findAll { f -> f } :
-                hostRefDb()[params.host_db]["url"]
+                hostRefDb()[textOf(params.host_db)]["url"]
             
             // Combine lists and create single channel
             def all_fasta_files = phix_files + host_files

@@ -1,0 +1,77 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    pipeline_info/ files an earlier run left in the same --output
+    (removeStaleRunFiles(), roadmap Phase 38b, RW14; review W1-09, W3-01, W3-02)
+
+    - A run that writes no group table removes the earlier run's: the summary
+      and the functional tables would read the old groups.
+    - A run that stops on its samplesheet leaves the earlier results alone.
+    The profiler list and the empty-assembly list have their own tests
+    (main.nf.test, empty_assembly.nf.test).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_pipeline {
+
+    name "Files of an earlier run in pipeline_info"
+    script "../main.nf"
+
+    test("A run without groups removes the earlier run's group tables") {
+        options "-stub"
+
+        setup {
+            def info = new File("${outputDir}/pipeline_info")
+            info.mkdirs()
+            ["coassembly_groups.tsv", "multisample_groups.tsv"].each { f -> new File(info, f).text = "sample\tgroup\nold\tlake\n" }
+        }
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                custom_phiX_fasta  = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta  = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                results_summary    = false
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !path("${outputDir}/pipeline_info/coassembly_groups.tsv").exists()
+            assert !path("${outputDir}/pipeline_info/multisample_groups.tsv").exists()
+        }
+    }
+
+    test("A run that stops on its samplesheet keeps them") {
+        options "-stub"
+
+        setup {
+            def info = new File("${outputDir}/pipeline_info")
+            info.mkdirs()
+            ["coassembly_groups.tsv", "multisample_groups.tsv", "taxonomic_profilers.tsv", "empty_assemblies.tsv"].each { f ->
+                new File(info, f).text = "old\n"
+            }
+        }
+
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['sampleX', 'sampleX'])
+                output = "${outputDir}"
+                assembly_mode      = "assembly"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("Duplicate sample IDs found in samplesheet: sampleX")
+            ["coassembly_groups.tsv", "multisample_groups.tsv", "taxonomic_profilers.tsv", "empty_assemblies.tsv"].each { f ->
+                assert path("${outputDir}/pipeline_info/${f}").exists(), f
+            }
+        }
+    }
+}

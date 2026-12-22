@@ -98,6 +98,9 @@ for line in open(f"{src}/panres_proteins.faa"):
 with open(f"{out}/panres_proteins.faa", "w") as fh:
     for p in rows:
         fh.writelines(seqs[p["PanProtein"]])
+# its own release name: 3.0.0 is checked for its 748 proteins
+with open(f"{out}/version.txt", "w") as fh:
+    fh.write("# PanRes – version 3.0.0-mini\n")
 print("panres_mini:", ", ".join(f"{p['PanProtein']} ({by_gene[p['translates_from_PanGene']]['display_name']})" for p in rows))
 PYEOF
 echo "Wrote ${OUT_DIR}"

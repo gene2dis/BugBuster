@@ -252,7 +252,7 @@ bare number.
 ### `--isescan_prediction`
 - **Type**: Boolean
 - **Default**: `false`
-- **Description**: Find insertion sequence (IS) elements with ISEScan 1.7.3 (nf-core `isescan`; it ships its models, so no database) on the contigs of each assembly that carry an ARG gene: a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`). So it needs an ARG tool on the contigs, `--contig_tax_and_arg` or `--arg_bin_clustering` (DeepARG) or `--amrfinderplus_prediction`, and an assembly (rejected at launch otherwise); an assembly without an ARG-bearing contig is skipped. On whole assemblies ISEScan costs about 26 h per Gbp at 8 CPUs; the ARG-bearing contigs were 7-8 % of the bases on the test assemblies (15-32 min). Results in `06_contig_taxonomy/isescan/<sample>/` (`<sample>.isescan.tsv`, `.sum`, `.gff`, the IS and ORF sequences; empty files when no element is found), and `00_summary/tables/arg_contig_is_elements.tsv` counts the elements on those contigs per family, complete and partial. With `--contig_tax_and_arg` too, every ARG gene on a contig with an element gets `is_nearest_family`, `is_nearest_type` and `is_distance_bp` (0 = overlapping) in the contig table, and `arg_contig_mobile.tsv` counts the ARG genes within 5 kb of one (`arg_genes_near_is`). The set of contigs, and so the near-cutoff calls, depend on which ARG tools ran ([manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv))
+- **Description**: Find insertion sequence (IS) elements with ISEScan 1.7.3 (nf-core `isescan`; it ships its models, so no database) on the contigs of each assembly that carry an ARG gene: a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`); with `--metal_biocide_contigs`, also on those with a metal / biocide resistance gene (`ISESCAN_CONTIG_SUBSET`). So it needs a gene tool on the contigs, `--contig_tax_and_arg` or `--arg_bin_clustering` (DeepARG), `--amrfinderplus_prediction` or `--metal_biocide_contigs`, and an assembly (rejected at launch otherwise); an assembly without such a contig is skipped. On whole assemblies ISEScan costs about 26 h per Gbp at 8 CPUs; the ARG-bearing contigs were 7-8 % of the bases on the test assemblies (15-32 min). Results in `06_contig_taxonomy/isescan/<sample>/` (`<sample>.isescan.tsv`, `.sum`, `.gff`, the IS and ORF sequences; empty files when no element is found), and `00_summary/tables/arg_contig_is_elements.tsv` counts the elements on those contigs per family, complete and partial. With `--contig_tax_and_arg` too, every ARG gene on a contig with an element gets `is_nearest_family`, `is_nearest_type` and `is_distance_bp` (0 = overlapping) in the contig table, and `arg_contig_mobile.tsv` counts the ARG genes within 5 kb of one (`arg_genes_near_is`). The set of contigs, and so the near-cutoff calls, depend on which gene tools ran ([manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv))
 - **Example**: `--contig_tax_and_arg true --amrfinderplus_prediction true --isescan_prediction true`
 
 ### `--contig_level_functional`
@@ -295,7 +295,7 @@ bare number.
 ### `--phiX_index`
 - **Type**: String
 - **Default**: `phiX174`
-- **Options**: `phiX174` (the only built-in entry; use `--custom_phiX_fasta` for another genome)
+- **Options**: `phiX174` (the only built-in entry; a `-c` file can add one to the phix_ref_db registry; use `--custom_phiX_fasta` for another genome). Checked against the registry at launch
 - **Description**: PhiX genome selection for automatic download (genome FASTA; the pipeline builds the decontamination index for `--read_aligner`)
 - **Size**: 5.4 kB
 - **Example**: `--phiX_index phiX174`
@@ -303,7 +303,7 @@ bare number.
 ### `--host_db`
 - **Type**: String
 - **Default**: `human`
-- **Options**: `human` (T2T-CHM13v2.0, the only built-in entry; other hosts are passed with `--custom_host_fasta`)
+- **Options**: `human` (T2T-CHM13v2.0, the only built-in entry; a `-c` file can add one to the host_ref_db registry; other hosts are passed with `--custom_host_fasta`). Checked against the registry at launch
 - **Description**: Host genome for read filtering (genome FASTA; the pipeline builds the decontamination index for `--read_aligner`)
 - **Size**: 940 MB (T2T-CHM13v2.0)
 - **Example**: `--host_db human`
@@ -390,7 +390,7 @@ bare number.
 ### `--custom_panres_db`
 - **Type**: String (path)
 - **Default**: `null`
-- **Description**: A directory of the PanRes files as Zenodo provides them, in place of the download: it must hold `panres_proteins.faa`, `PanGenes.tsv` and `PanProteins.tsv` (checked at launch), and `version.txt` when present names the release. The metal / biocide subset is built from it in each run.
+- **Description**: A directory of the PanRes files as Zenodo provides them, in place of the download: it must hold `panres_proteins.faa`, `PanGenes.tsv`, `PanProteins.tsv` and `version.txt`, which names the release. The metal / biocide subset is built from it in each run.
 - **Example**: `--custom_panres_db /shared/databases/panres/3.0.0`
 
 ### `--checkm2_db`
@@ -930,7 +930,7 @@ The switches are under [Pipeline Execution Parameters](#pipeline-execution-param
 #### `--metabat_minContig`
 - **Type**: Integer
 - **Default**: `2500`
-- **Description**: Minimum contig length for MetaBAT2 binning
+- **Description**: Minimum contig length for MetaBAT2 binning; 1500 or more, MetaBAT2's own lowest value (rejected at launch below it)
 - **Example**: `--metabat_minContig 3000`
 
 #### `--bin_min_completeness`

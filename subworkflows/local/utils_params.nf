@@ -119,15 +119,24 @@ def taxonomicProfilers(value) {
     return entries == ['none'] ? [] : entries
 }
 
-// Removes pipeline_info/taxonomic_profilers.tsv of an earlier run into the
-// same --output when this run lists fewer than two profilers (the file is
-// written only with two or more, and names the primary for the summary).
-// Called from main.nf for every value, 'none' included, and not under -preview
-def removeStaleProfilersFile(profilers) {
-    def profilers_file = file("${params.output}/pipeline_info/taxonomic_profilers.tsv")
-    if (profilers.size() < 2 && profilers_file.exists()) {
-        profilers_file.delete()
+// Removes the pipeline_info/ files of an earlier run into the same --output
+// that this run would not write, and that would describe it wrongly: the
+// profiler list (written only with two or more; it names the primary for the
+// summary), the co-assembly and multi-sample groups (only with a grouping
+// column; the summary finds a co-assembly's results by them) and, with an
+// assembly, the list of empty assemblies (only when there is one). Called from
+// main.nf once the launch checks and the samplesheet's have passed, so a run
+// that stops at launch leaves the earlier results as they are (roadmap Phase
+// 38b, RW14), and never under -preview
+def removeStaleRunFiles(profilers) {
+    def stale = ['coassembly_groups.tsv', 'multisample_groups.tsv']
+    if (profilers.size() < 2) {
+        stale << 'taxonomic_profilers.tsv'
     }
+    if (params.assembly_mode != 'none') {
+        stale << 'empty_assemblies.tsv'
+    }
+    stale.collect { name -> file("${params.output}/pipeline_info/${name}") }.findAll { f -> f.exists() }.each { f -> f.delete() }
 }
 
 // The launch error for a --taxonomic_profiler list the schema pattern lets
@@ -272,7 +281,7 @@ def metalBiocideError() {
     }
     if (params.custom_panres_db) {
         def panres_dir = file(textOf(params.custom_panres_db))
-        def missing = ['panres_proteins.faa', 'PanGenes.tsv', 'PanProteins.tsv'].findAll { name -> !panres_dir.resolve(name).exists() }
+        def missing = ['panres_proteins.faa', 'PanGenes.tsv', 'PanProteins.tsv', 'version.txt'].findAll { name -> !panres_dir.resolve(name).exists() }
         if (missing) {
             return "--custom_panres_db ${params.custom_panres_db} lacks ${missing.join(', ')}: give the directory of the PanRes files as Zenodo provides them (panres_proteins.faa, PanGenes.tsv, PanProteins.tsv, version.txt)".toString()
         }
@@ -308,6 +317,17 @@ def hostRefDb() {
 
 def phixRefDb() {
     return (params.bowtie_ref_genomes_for_build ?: [:]) + (params.phix_ref_db ?: [:])
+}
+
+// The launch error for a --host_db / --phiX_index that is no registry key, or
+// null. Checked here and not by a schema enum: a -c file can add an entry, and
+// an enum of the built-in keys would refuse it (roadmap Phase 38b, RW14)
+def decontaminationDbError() {
+    return [host_db: hostRefDb(), phiX_index: phixRefDb()]
+        .findResult { name, registry ->
+            params[name].toString() in registry.keySet()*.toString() ? null :
+                "--${name} ${params[name]} is not in the registry (config/databases.config): valid values are ${registry.keySet().join(', ')}. For another genome use ${name == 'host_db' ? '--custom_host_fasta' : '--custom_phiX_fasta'}".toString()
+        }
 }
 
 // The launch error for a --custom_decontamination_index that does not hold an

@@ -316,7 +316,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--metal_biocide_mags` | `false` | `true`, `false` | The contig-level metal and biocide resistance genes per refined bin (needs `--include_binning` and `--metal_biocide_contigs`; no search of its own); see 5.8 |
 | `--metal_biocide_reads` | `false` | `true`, `false` | Metal and biocide resistance genes in the reads: ARGs-OAP with PanRes's metal / biocide proteins as its database (needs no assembly); see 5.4 |
 | `--integronfinder_prediction` | `false` | `true`, `false` | Integrons on the contigs with IntegronFinder (needs an assembly); see 5.8 |
-| `--isescan_prediction` | `false` | `true`, `false` | IS elements on the ARG-bearing contigs with ISEScan (needs an ARG tool on the contigs); see 5.8 |
+| `--isescan_prediction` | `false` | `true`, `false` | IS elements with ISEScan on the contigs that carry an ARG gene or, with `--metal_biocide_contigs`, a metal / biocide resistance gene (needs a gene tool on the contigs: `--contig_tax_and_arg`, `--arg_bin_clustering`, `--amrfinderplus_prediction` or `--metal_biocide_contigs`); see 5.8 |
 | `--contig_level_functional` | `false` | `true`, `false` | Contig functional annotation (Pyrodigal + eggNOG-mapper v3 + run_dbcan CAZy + featureCounts gene abundance + TPM/CPGE summary tables); see engine note below |
 | `--microbecensus` | `true` | `true`, `false` | MicrobeCensus average genome size for CPGE normalization (with the contig or read functional branch; failure is non-fatal — affected samples get no CPGE: TPM-only in the contig tables, native read counts only in the read tables) |
 | `--functional_cazy` | `true` | `true`, `false` | run_dbcan v5 CAZy annotation of the predicted proteins (only with the functional branch; reported separately from the eggNOG CAZy calls, never merged) |
@@ -726,6 +726,9 @@ each sample's group; in the run summary the `assembly` column holds the label.
 A one-sample group is allowed: it is that sample's assembly, binned like a
 co-assembly (SemiBin2's `--semibin_coassembly_env_model`). Without
 `--coassembly_group_by` nothing changes: one co-assembly called `coassembly`.
+Use a new `--output` when you change the assembly design (per sample, one co-assembly,
+groups): the group table is replaced, but the folders of the earlier design stay beside
+the new ones.
 To keep per-sample assemblies but bin them with every sample of a group's
 coverage, see *Multi-sample binning* in 5.7.
 
@@ -1019,8 +1022,10 @@ reads to another. To add it: `process { withName: 'NFCORE_INTEGRONFINDER' { ext.
 
 **IS elements near the ARGs (ISEScan).** `--isescan_prediction` runs ISEScan 1.7.3
 (nf-core `isescan`; it ships its models) on the contigs of each assembly that carry an
-ARG gene, a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`), so it needs
-`--contig_tax_and_arg`, `--arg_bin_clustering` or `--amrfinderplus_prediction`. On whole
+ARG gene, a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`); with
+`--metal_biocide_contigs`, also on those with a metal / biocide resistance gene. So it needs
+`--contig_tax_and_arg`, `--arg_bin_clustering`, `--amrfinderplus_prediction` or
+`--metal_biocide_contigs` (which turns AMRFinderPlus on). On whole
 assemblies ISEScan took longer than any other contig-branch task (about 26 h per Gbp at
 8 CPUs); the contig table and the summary only use the distance from an ARG gene to the
 nearest IS element on the same contig, which the subset keeps (on six test assemblies:

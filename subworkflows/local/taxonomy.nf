@@ -223,7 +223,7 @@ workflow TAXONOMY {
         // pipeline_info/taxonomic_profilers.tsv: the list and the primary, only
         // with two or more profilers (a one-profiler run publishes what it did
         // before the option took a list; main.nf removes a file left by an
-        // earlier run, removeStaleProfilersFile())
+        // earlier run, removeStaleRunFiles())
         if ( profilers.size() > 1 ) {
             ch_profilers_tsv = channel
                 .of("profiler\tdatabase\tprimary\n" + profilers.collect { p -> "${p}\t${db_labels[p]}\t${p == primary}\n" }.join(''))

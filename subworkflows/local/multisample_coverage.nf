@@ -24,7 +24,8 @@
         contigs: [meta, contigs] - each sample's filtered contigs
 
     OUTPUTS:
-        depth:    [sample id, <sample>_multisample_depth.txt]
+        depth:    [sample id, <sample>_multisample_depth.txt], or [sample id, []] for the
+                  sample of a group QC left with one: BINNING then uses its own depth
         versions: Tool version information
 
     A group's concatenation starts once all its samplesheet samples are
@@ -62,8 +63,15 @@ workflow MULTISAMPLE_COVERAGE {
             def members = [ids, files].transpose().sort { a, b -> a[0] <=> b[0] }
             [[id: key.getGroupTarget(), samples: members.collect { m -> m[0] }], members.collect { m -> m[1] }]
         }
+        // a group left with one sample gains nothing from a concatenation: binned
+        // as without the option, like a one-sample group of the samplesheet
+        // (roadmap Phase 38b, RW14)
+        .branch { gmeta, _files ->
+            shared: gmeta.samples.size() > 1
+            single: true
+        }
 
-    MULTISAMPLE_CONCAT(ch_group_contigs)
+    MULTISAMPLE_CONCAT(ch_group_contigs.shared)
     ch_versions = ch_versions.mix(MULTISAMPLE_CONCAT.out.versions.first())
 
     MULTISAMPLE_BWAMEM3_INDEX(MULTISAMPLE_CONCAT.out.fasta)
@@ -104,6 +112,7 @@ workflow MULTISAMPLE_COVERAGE {
     ch_versions = ch_versions.mix(MULTISAMPLE_SPLIT_DEPTH.out.versions.first())
 
     emit:
-    depth    = MULTISAMPLE_SPLIT_DEPTH.out.depth.flatten().map { f -> [f.name - '_multisample_depth.txt', f] } // channel: [ val(sample id), path(depth) ]
+    depth    = MULTISAMPLE_SPLIT_DEPTH.out.depth.flatten().map { f -> [f.name - '_multisample_depth.txt', f] }
+        .mix(ch_group_contigs.single.map { gmeta, _files -> [gmeta.samples[0], []] }) // channel: [ val(sample id), path(depth) or [] ]
     versions = ch_versions // channel: path(versions.yml)
 }
