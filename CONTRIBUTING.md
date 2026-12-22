@@ -172,6 +172,13 @@ feat(modules): add DIAMOND module for protein alignment
   The process reads `task.ext.args` (see the template under
   [Process Structure](#process-structure)). A process without a block publishes through
   the default rule of `conf/base.config` (`<output>/<first word of the process name>/`)
+- **A script that imports another `bin/` module needs a resume guard.** Nextflow puts in a task's
+  hash the executable `bin/` files named in the script string, not what they import. So the
+  script string starts with `# bin/ modules imported (resume guard): id_columns.py ...`, naming
+  every module imported directly or through another one, and those modules are executable.
+  `tests/bin/test_import_guards.sh --print` writes the line; without the option it checks all of them.
+  One limit: the cache mode is `lenient`, which compares a file's path and size, so an edit that
+  leaves a script's size unchanged is not seen on `-resume`
 - **nf-core modules are installed, not written or edited**: `modules/nf-core/` and
   `modules.json` are managed with nf-core/tools 3.5.1 (`.nf-core.yml`): `nf-core modules
   install` and `update`, and a local change is kept as a `.diff` patch

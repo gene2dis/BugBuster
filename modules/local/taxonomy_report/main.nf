@@ -27,6 +27,7 @@ process TAXONOMY_REPORT {
     script:
     def args = task.ext.args ?: ''
     """
+    # bin/ modules imported (resume guard): figure_style.py id_columns.py motus_tables.py summary_common.py
     export MPLCONFIGDIR="\$PWD/.mplconfig" XDG_CACHE_HOME="\$PWD/.cache"
     taxonomy_report.py \\
         --profiler ${profiler} \\

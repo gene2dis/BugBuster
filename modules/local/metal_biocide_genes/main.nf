@@ -32,6 +32,7 @@ process METAL_BIOCIDE_GENES {
         error "METAL_BIOCIDE_GENES expects ${meta.id}.amrfinderplus.tsv and ${meta.id}.gff.gz, got ${amrfinderplus.name} and ${gff.name}"
     }
     """
+    # bin/ modules imported (resume guard): arg_contig_level_report.py id_columns.py
     metal_biocide_genes.py '${meta.id}' ${diamond} ${panres_labels} ${args}
 
     cat <<-END_VERSIONS > versions.yml

@@ -26,6 +26,7 @@ process METAL_BIOCIDE_CONTIG_REPORT {
 
     script:
     """
+    # bin/ modules imported (resume guard): arg_contig_level_report.py id_columns.py
     metal_biocide_contig_report.py
 
     cat <<-END_VERSIONS > versions.yml

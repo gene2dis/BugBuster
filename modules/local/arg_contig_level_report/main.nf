@@ -19,6 +19,7 @@ process ARG_CONTIG_LEVEL_REPORT {
 
     script:
     """
+    # bin/ modules imported (resume guard): id_columns.py
     arg_contig_level_report.py
     
     cat <<-END_VERSIONS > versions.yml

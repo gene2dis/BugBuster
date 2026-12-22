@@ -19,6 +19,7 @@ process BIN_SUMMARY {
 
     script:
     """
+    # bin/ modules imported (resume guard): id_columns.py
     bin_summary.py
     
     cat <<-END_VERSIONS > versions.yml

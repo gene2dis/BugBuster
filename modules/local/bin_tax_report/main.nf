@@ -20,6 +20,7 @@ process BIN_TAX_REPORT {
 
     script:
     """
+    # bin/ modules imported (resume guard): figure_style.py
     export MPLCONFIGDIR="\$PWD/.mplconfig" XDG_CACHE_HOME="\$PWD/.cache"
     bin_tax_report.py
     
