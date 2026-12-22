@@ -3,12 +3,17 @@
     ISESCAN Module Test
 
     nf-core isescan (ISEScan 1.7.3, roadmap Phase 32b, CT3), run for real on
-    the integron fixture tests/data/integronfinder/OQ116833.1.fa (4,966 bp),
-    which holds no IS element: ISEScan then writes no result file and the
-    module writes empty ones, so every output is emitted. The contig report and
-    the summary read that as "ran, none found". Its IS element calls on real
-    assemblies were checked in Phase 32a; the report's IS columns are tested
-    on synthetic ISEScan tables (tests/bin/test_report_scripts.sh).
+    two public sequences:
+      - tests/data/isecp1_ctxm/LC335829.1.fa (4,147 bp, ISEcp1-blaCTX-M-15): one
+        IS element, ISEcp1, annotated at 41-1696 with its transposase at
+        227-1489 (roadmap Phase 38d, RW21)
+      - tests/data/integronfinder/OQ116833.1.fa (4,966 bp), without an IS
+        element: ISEScan then writes no result file and the module writes empty
+        ones, so every output is emitted. The contig report and the summary
+        read that as "ran, none found".
+    Its calls on real assemblies were checked in Phase 32a; the report's IS
+    columns are tested on synthetic ISEScan tables
+    (tests/bin/test_report_scripts.sh).
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -17,6 +22,32 @@ nextflow_process {
     name "Test ISESCAN Process"
     script "../../modules/nf-core/isescan/main.nf"
     process "ISESCAN"
+
+    test("a sequence with ISEcp1: the element is reported") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleE' ], file("${projectDir}/tests/data/isecp1_ctxm/LC335829.1.fa", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out.tsv[0][1]).readLines()
+            assert lines.size() == 2
+            def element = [lines[0].split('\t') as List, lines[1].split('\t') as List].transpose().collectEntries()
+            assert element.seqID == 'LC335829.1'
+            assert element.family == 'IS1380'
+            assert element.strand == '+'
+            // the call covers the transposase gene, inside the annotated element
+            assert (element.isBegin as int) in 41..227
+            assert (element.isEnd as int) in 1489..1696
+            assert path(process.out.is_fna[0][1]).readLines()[0].startsWith('>LC335829.1')
+            assert path(process.out.gff[0][1]).text.contains('IS1380')
+            assert path(process.out.sum[0][1]).text.contains('IS1380')
+        }
+    }
 
     test("a sequence without IS elements: every output emitted, empty") {
         when {

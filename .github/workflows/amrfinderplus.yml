@@ -1,0 +1,94 @@
+name: AMRFinderPlus with its database
+
+# Runs the patched nf-core AMRFinderPlus module for real (roadmap Phase 38d,
+# RW21): ci.yml only runs its stub, because the indexed database is 245 MB.
+# The database is the version the pipeline pins (config/databases.config),
+# downloaded and indexed with the pipeline's own script and cached by version
+# and script.
+#
+# Weekly and manual runs test dev. GitHub starts both from the copy of this
+# file on the default branch (main), so they begin with the first release that
+# carries it. A pull request that touches the module, its patch, the database
+# script or the test runs it on the pull request's code.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/amrfinderplus.yml"
+      - "modules/nf-core/amrfinderplus/**"
+      - "bin/amrfinderplus_db_reformat.sh"
+      - "config/databases.config"
+      - "tests_database/**"
+      - "tests/data/isecp1_ctxm/**"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NXF_ANSI_LOG: false
+
+jobs:
+  amrfinderplus:
+    name: Tell two alleles apart with the real database
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # an empty ref is the pull request's merge commit
+      - name: Check out pipeline code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name != 'pull_request' && 'dev' || '' }}
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@v2
+        with:
+          version: "25.10.7"
+
+      - name: Install nf-test 0.9.5
+        run: |
+          curl -fsSL https://get.nf-test.com | bash -s 0.9.5
+          sudo mv nf-test /usr/local/bin/
+
+      - name: Read the pinned database version
+        id: db
+        run: |
+          nextflow config -flat . > config.txt
+          key=$(sed -n "s/^params.amrfinderplus_db = '\(.*\)'$/\1/p" config.txt)
+          value() { sed -n "s/^params.amrfinderplus_ref_db.*${key}[^a-z]*\.$1 = '\(.*\)'$/\1/p" config.txt; }
+          for name in url version bytes; do
+            [ -n "$(value "${name}")" ] || { echo "ERROR: no ${name} for '${key}' in config/databases.config"; exit 1; }
+            echo "${name}=$(value "${name}")" >> "${GITHUB_OUTPUT}"
+          done
+          image=$(grep -o "community.wave.seqera.io/library/ncbi-amrfinderplus:[^']*" modules/nf-core/amrfinderplus/run/main.nf | tail -1)
+          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore the database
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: amrdb
+          key: amrfinderplus-${{ steps.db.outputs.version }}-${{ hashFiles('bin/amrfinderplus_db_reformat.sh', 'modules/nf-core/amrfinderplus/run/main.nf') }}
+
+      - name: Download and index the database as the pipeline does
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          URL: ${{ steps.db.outputs.url }}
+          VERSION: ${{ steps.db.outputs.version }}
+          BYTES: ${{ steps.db.outputs.bytes }}
+        run: |
+          mkdir -p amrdb
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${PWD}/bin:/pipeline_bin:ro" -v "${PWD}/amrdb:/w" -w /w \
+            "${{ steps.db.outputs.image }}" \
+            bash /pipeline_bin/amrfinderplus_db_reformat.sh "${URL}" "${VERSION}" "${BYTES}"
+
+      # nf-test exits 0 when it finds no test, so the pass line is required too
+      - name: Run the module on two alleles one base apart
+        run: |
+          set -o pipefail
+          AMRFINDERPLUS_TEST_DB="${PWD}/amrdb/amrfinderplus_db" \
+            nf-test test tests_database/amrfinderplus.nf.test | tee nf-test.log
+          grep -q "Executed 1 tests" nf-test.log
