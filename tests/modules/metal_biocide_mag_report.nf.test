@@ -61,6 +61,11 @@ nextflow_process {
             assert process.success
             assert file(process.out.genes[0]).name == 'Mag_metal_biocide_genes.tsv'
             assert file(process.out.counts[0]).name == 'Mag_metal_biocide_counts.tsv'
+            // the header-only tables the script writes when no gene is in a bin
+            // (roadmap Phase 38b, RW16: they were 0 bytes, which readers refuse)
+            assert path(process.out.genes[0]).readLines().size() == 1
+            assert path(process.out.genes[0]).text.startsWith('Sample\tbin\tcontig_name\t')
+            assert path(process.out.counts[0]).text == 'Sample\tbin\tgenes\tmetal_genes\tbiocide_genes\n'
         }
     }
 }

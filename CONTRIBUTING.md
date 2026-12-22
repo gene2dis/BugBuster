@@ -163,9 +163,22 @@ feat(modules): add DIAMOND module for protein alignment
 - Add `stub` blocks for dry-run testing
 - **A module's tool flags and publish rules go in `config/modules.config`**, never in the
   process: a `withName: 'TOOL_NAME'` block sets `ext.args` (built from params there) and
-  `publishDir`, and the process reads `task.ext.args` (see the template under
+  `publishDir`. **A value that reads a param is always a closure** (`{ ... }`): a plain value is
+  fixed when the file is parsed, before a `-c` file's params are merged. Two `publishDir` keys
+  cannot be closures: `mode: params.publish_dir_mode` stays as it is (a closure stops the run),
+  and `enabled:` takes `false` only (a closure there publishes nothing, with no error), so a
+  rule that depends on a param uses closures for `path` (`launchDir` when off) and `saveAs`
+  (`null` when off). `tests/bin/test_config_param_reads.sh` checks all three.
+  The process reads `task.ext.args` (see the template under
   [Process Structure](#process-structure)). A process without a block publishes through
   the default rule of `conf/base.config` (`<output>/<first word of the process name>/`)
+- **A script that imports another `bin/` module needs a resume guard.** Nextflow puts in a task's
+  hash the executable `bin/` files named in the script string, not what they import. So the
+  script string starts with `# bin/ modules imported (resume guard): id_columns.py ...`, naming
+  every module imported directly or through another one, and those modules are executable.
+  `tests/bin/test_import_guards.sh --print` writes the line; without the option it checks all of them.
+  One limit: the cache mode is `lenient`, which compares a file's path and size, so an edit that
+  leaves a script's size unchanged is not seen on `-resume`
 - **nf-core modules are installed, not written or edited**: `modules/nf-core/` and
   `modules.json` are managed with nf-core/tools 3.5.1 (`.nf-core.yml`): `nf-core modules
   install` and `update`, and a local change is kept as a `.diff` patch
@@ -439,8 +452,9 @@ Wire the process into `main.nf` or its stage's subworkflow under the parameter t
 it, mix `.out.versions` into `ch_versions`, and add it to `docs/WORKFLOW_DIAGRAM.md`
 ([Workflow diagrams](#workflow-diagrams)).
 Nextflow 25.10 compiles the source of `main.nf`'s entry `workflow {}` block into one
-string, which may not exceed 65,535 characters ("String too long" at compile time; later
-versions have no such limit, so a run on 26.x does not catch it). A new stage of more than a
+string, which may not exceed 65,535 characters or UTF-8 bytes ("String too long" at compile
+time; later versions have no such limit, so a run on 26.x does not catch it).
+`tests/bin/test_entry_workflow_size.sh` (CI lint job) prints the size and fails above 63,000. A new stage of more than a
 few calls goes in a subworkflow (`subworkflows/local/contig_amr_mobile.nf` is the model),
 not inline in the entry workflow.
 

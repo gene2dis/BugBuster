@@ -1566,7 +1566,8 @@ bold label names the full entry below (search for it).
 - **`SOURMASH` no longer caps itself at 24 parallel tasks** (`maxForks 24`
   removed): the local executor's CPU and memory pool already limits
   concurrency; on a cluster or cloud profile the executor's `queueSize`
-  does (set it in a `-c` config to bound parallel jobs)
+  does (100; `--slurm_queue_size` on SLURM, or `executor { queueSize = N }`
+  in a `-c` config)
 
 - **`RGI_REPORT` adds coverage-filtered counts**: `rgi bwt` lists every gene
   with at least one mapped read (38-548 per sample in a 32-sample run), so
@@ -1688,6 +1689,47 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **An updated script module reruns the reports that use it on `-resume`** (roadmap Phase 38b): 13 report
+  processes import other modules of `bin/`, which Nextflow does not follow, so after an update that changed only
+  such a module `-resume` kept the old tables and report. Each script now names the modules it imports, and the
+  summary also reruns when the pipeline version changes. **One-time effect:** the first `-resume` with this release
+  repeats those report tasks (short ones; no assembly or binning), with `--isescan_prediction` and
+  `--metal_biocide_contigs` together also ISEScan, and with `--read_level_functional superfocus` also SUPER-FOCUS
+  (its exit status fix, below).
+- **Launch checks and files of an earlier run** (roadmap Phase 38b):
+  - `--isescan_prediction` with `--metal_biocide_contigs` as the only gene tool was accepted but the messages and
+    docs said it needs an ARG tool; they now name every tool that counts.
+  - `--host_db` and `--phiX_index` accept a genome that a `-c` file adds to the registry.
+  - `--metabat_minContig` below 1500 is refused at launch; MetaBAT2 stopped on it after the assembly.
+  - `--custom_panres_db` must hold `version.txt`, without which the release and its protein count went unchecked.
+  - A run into an existing `--output` removes `pipeline_info/coassembly_groups.tsv` and `multisample_groups.tsv`
+    of an earlier run when it has no groups itself (the summary read the old groups), and removes nothing when it
+    stops on the samplesheet.
+  - `--multisample_binning`: a group that QC or the contig length filter leaves with one sample is binned as
+    without the option, not on a concatenation of one assembly.
+- **Smaller fixes** (roadmap Phase 38b): CARD loading (`--rgi_prediction`) asks for 36 GB and 24 h instead of 2 GB
+  and 4 h; the AMRFinderPlus database download checks every file's size; a SUPER-FOCUS failure keeps its exit
+  status, so an out-of-memory stop is retried with more memory.
+- **Names, labels and paths made of digits are accepted** (roadmap Phase 38b): `--output 2024`,
+  `--summary_group_by 1`, `--slurm_account 12345`, `--summary_depth_marks 5000000` or `--bowtie_mp 6` stopped at
+  launch with "Value is [integer] but should be [string]". 79 text and path parameters now take a number too, and a
+  grouping parameter finds a column named `1`. The number `0` stops with a message instead of counting as not set.
+  Leading zeros (`01`) are kept on Nextflow 26.04 or in a quoted `-params-file` value, not on the 25.10 command
+  line (docs/parameters.md).
+- **Cloud profiles submit up to 100 tasks at once** (roadmap Phase 38b): `aws`, `gcp` and `azure` inherited the
+  local executor's `queueSize`, which is `--max_cpus`, so a cloud run had at most 16 tasks submitted at a time by
+  default. Each now sets its own `queueSize = 100`, as `slurm` does; change it with
+  `executor { queueSize = N }` in a `-c` file.
+- **Tool options set in a `-c` file reach their tool** (roadmap Phase 38b): the options of fastp, Kraken2, Bracken,
+  both decontamination aligners, the assembly alignment filter, MetaBAT2, DeepARG, Metabuli and K-MARVEL were read
+  before a `-c` file, so the tool ran with the default while the run's parameter record showed the new value. The
+  same held for `store_clean_reads` and for the copy of an index or taxonomy built from `custom_host_fasta`,
+  `custom_phiX_fasta` or `custom_sourmash_db`: set in a `-c` file, the index was built in every run and kept
+  nowhere. Values from the command line, a `-params-file` or a profile always worked, and remain the documented
+  place for parameters (manual, section 11.1); `publish_dir_mode` still has no effect from a `-c` file. A
+  `--summary_group_by` / `--summary_order_by` column name may now contain a single quote.
+- **IntegronFinder on SLURM goes to `--slurm_queue`**, not to `--slurm_queue_short`: it asks for 24 hours, which a
+  short partition refuses (roadmap Phase 38b).
 - `READS_REPORT` (`report_unify.py`) fails on a per-sample fastp or decontamination report it cannot read,
   or one without its sample row, naming the file. It left the sample out of `Reads_report.csv` (or wrote
   0 reads for the step) with a warning and exit status 0. `ARGS_OAP_REPORT` and

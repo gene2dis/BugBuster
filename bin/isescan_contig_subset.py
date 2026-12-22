@@ -17,7 +17,9 @@ import argparse
 import csv
 import sys
 
-from arg_contig_subset import amrfinderplus_contigs, deeparg_contigs, open_text
+# write no __pycache__ into the pipeline's bin/
+sys.dont_write_bytecode = True
+from arg_contig_subset import amrfinderplus_contigs, deeparg_contigs, open_text  # noqa: E402
 
 
 def metal_biocide_contigs(path):

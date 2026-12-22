@@ -125,6 +125,32 @@ nextflow_process {
         }
     }
 
+    test("a SUPER-FOCUS failure keeps its exit status") {
+        // 1 for every failure hid an out-of-memory stop (137) from the retry
+        // rule (roadmap Phase 38b, RW16); an unknown option makes argparse exit 2
+        config "./superfocus_bad_option.config"
+
+        when {
+            params {
+                superfocus_aligner = 'diamond'
+            }
+            process {
+                """
+                input[0] = [
+                    [ id: 'badopt' ],
+                    [ file("${projectDir}/tests/data/superfocus/reads/sftest_S.fastq.gz", checkIfExists: true) ],
+                    file("${projectDir}/tests/data/superfocus/sf_db", checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).any { line -> line.contains('terminated with an error exit status (2)') }
+        }
+    }
+
     test("a database without the selected aligner's files fails clearly") {
         when {
             params {

@@ -26,7 +26,7 @@
                     "fa_icon": "fas fa-file-csv"
                 },
                 "output": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
                     "fa_icon": "fas fa-folder-open"
@@ -65,7 +65,7 @@
                     "fa_icon": "fas fa-puzzle-piece"
                 },
                 "coassembly_group_by": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Column of --sample_metadata that groups the samples of a co-assembly: one co-assembly per distinct value (needs --assembly_mode coassembly and --sample_metadata). Without it every sample goes into one co-assembly.",
                     "help_text": "Every sample of the samplesheet needs a row and a value. Each group's outputs go under <stage>/coassembly/<group>/, the label being the value with characters outside A-Z, a-z, 0-9, '.', '_' and '-' replaced by '_'. Keep each group's samples in one run (batch): a group split across runs is co-assembled once per run.",
                     "fa_icon": "fas fa-object-group"
@@ -102,7 +102,7 @@
                 "contig_tax_and_arg": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Enable contig-level taxonomy and ARG prediction using BlobTools and DeepARG.",
+                    "description": "Enable contig-level taxonomy and ARG prediction: Metabuli classifies the contigs, BlobTools makes the contig tables and plots, DeepARG predicts the ARGs.",
                     "fa_icon": "fas fa-microscope"
                 },
                 "contig_level_functional": {
@@ -207,8 +207,8 @@
                 "isescan_prediction": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Find IS elements on the contigs that carry an ARG gene with ISEScan (needs an ARG tool on the contigs).",
-                    "help_text": "ISEScan 1.7.3 (nf-core isescan) on each assembly's contigs with a DeepARG hit or an AMRFinderPlus AMR row (ARG_CONTIG_SUBSET), so it needs --contig_tax_and_arg, --arg_bin_clustering or --amrfinderplus_prediction (rejected at launch otherwise); whole assemblies would cost about 26 h per Gbp at 8 CPUs. Results in 06_contig_taxonomy/isescan/<sample>/, and 00_summary gains arg_contig_is_elements (IS elements on the ARG-bearing contigs per family). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains is_nearest_family, is_nearest_type and is_distance_bp for each ARG gene, and arg_contig_mobile counts the ARG genes within 5 kb of an IS element.",
+                    "description": "Find IS elements with ISEScan on the contigs that carry an ARG gene or, with --metal_biocide_contigs, a metal / biocide resistance gene (needs a gene tool on the contigs).",
+                    "help_text": "ISEScan 1.7.3 (nf-core isescan) on each assembly's contigs with a DeepARG hit or an AMRFinderPlus AMR row (ARG_CONTIG_SUBSET), and with --metal_biocide_contigs also those with a metal / biocide resistance gene (ISESCAN_CONTIG_SUBSET), so it needs --contig_tax_and_arg, --arg_bin_clustering, --amrfinderplus_prediction or --metal_biocide_contigs (rejected at launch otherwise); whole assemblies would cost about 26 h per Gbp at 8 CPUs. Results in 06_contig_taxonomy/isescan/<sample>/, and 00_summary gains arg_contig_is_elements (IS elements on the ARG-bearing contigs per family). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains is_nearest_family, is_nearest_type and is_distance_bp for each ARG gene, and arg_contig_mobile counts the ARG genes within 5 kb of an IS element.",
                     "fa_icon": "fas fa-arrows-alt-h"
                 },
                 "gunc_prediction": {
@@ -246,21 +246,15 @@
             "description": "Options for reference databases. Use automatic downloads or provide custom paths.",
             "properties": {
                 "phiX_index": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "phiX174",
-                    "enum": [
-                        "phiX174"
-                    ],
-                    "description": "PhiX genome index selection for automatic download.",
+                    "description": "PhiX genome selection for automatic download: a key of the registry (built in: phiX174; a -c file can add one), checked at launch.",
                     "fa_icon": "fas fa-virus"
                 },
                 "host_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "human",
-                    "enum": [
-                        "human"
-                    ],
-                    "description": "Host genome database for read filtering.",
+                    "description": "Host genome for read filtering: a key of the registry (built in: human; a -c file can add one), checked at launch.",
                     "fa_icon": "fas fa-user"
                 },
                 "kraken2_db": {
@@ -339,7 +333,7 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_eggnog_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom eggNOG 7 data directory in the emapper-3.0 layout: eggnog.db (plus .fieldpresence.bin and .taxids.bin caches), eggnog.taxa.db (plus .traverse.pkl), eggnog_proteins.dmnd, go-basic.obo.",
                     "fa_icon": "fas fa-folder"
@@ -354,7 +348,7 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_dbcan_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom dbCAN database directory in the run_dbcan v5 layout: CAZy.dmnd, dbCAN.hmm, dbCAN-sub.hmm, fam-substrate-mapping.tsv.",
                     "fa_icon": "fas fa-folder"
@@ -370,7 +364,7 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_bakta_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom Bakta database directory (schema 6 layout: version.json, amrfinderplus-db/, and the Bakta annotation databases).",
                     "fa_icon": "fas fa-folder"
@@ -385,7 +379,7 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_cog_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "description": "Path to a local NCBI COG definitions table (cog-24.def.tab layout: COG id, category letters, ...); skips the download. Must cover the COG ids of the eggNOG database in use (and, with --read_level_functional woltka, of WoLr2's ko-to-cog map).",
                     "fa_icon": "fas fa-file"
@@ -400,7 +394,7 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_woltka_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local WoLr2 mirror in the FTP layout (databases/bowtie2/WoLr2.*.bt2l, proteins/coords.txt.xz and length.map.xz, function/{kegg,metacyc,pfam}/ maps); skips the download.",
                     "fa_icon": "fas fa-folder"
@@ -415,7 +409,7 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_superfocus_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local SUPER-FOCUS database ROOT: the directory CONTAINING db/ (db/database_PKs.txt plus db/static/diamond/90_clusters.db.dmnd or db/static/mmseqs2/90_clusters.db*); skips the download.",
                     "fa_icon": "fas fa-folder"
@@ -428,13 +422,13 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_humann_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local HUMAnN database ROOT containing chocophlan/, uniref/, utility_mapping/ and metaphlan/ (mpa_vOct22_CHOCOPhlAnSGB_202403.pkl plus its .bt2l Bowtie2 index); skips the download.",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_kraken_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom Kraken2 database directory.",
                     "fa_icon": "fas fa-folder"
@@ -449,46 +443,46 @@
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_sylph_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "description": "Path to a local sylph genome database (.syldb or .syl2db); given together with --custom_sylph_taxonomy, skips both downloads.",
                     "help_text": "Any sylph database build works (sylph reconciles its c with the reads' default -c 200). Requires --custom_sylph_taxonomy (the sylph-tax metadata of the same release), so a custom database is never paired with the registry's taxonomy.",
                     "fa_icon": "fas fa-file"
                 },
                 "custom_sylph_taxonomy": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "description": "Path to a local sylph-tax taxonomy metadata file matching --custom_sylph_db (genome accession <TAB> d__...;s__... lineage; .tsv or .tsv.gz, e.g. gtdb_r232_metadata.tsv.gz); the two are given together.",
                     "fa_icon": "fas fa-file"
                 },
                 "custom_motus_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local mOTUs marker gene database: the directory that contains db_mOTU/ (what motus profile takes as -db); skips the download.",
                     "help_text": "db_mOTU/ must hold the empty marker file db_mOTU.downloaded, which 'motus downloadMGDB' writes; for a tarball extracted by hand, create it (touch db_mOTU/db_mOTU.downloaded). The directory's name is the database label in the output file names.",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_checkm2_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "description": "Path to custom CheckM2 database file.",
                     "fa_icon": "fas fa-file"
                 },
                 "custom_gunc_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "description": "Path to a local GUNC DIAMOND database file (.dmnd); skips the download.",
                     "help_text": "Keep GUNC's file name (gunc_db_progenomes2.1.dmnd, gunc_db_gtdb214.dmnd): GUNC reads which reference it is, and so which taxonomy to use, from the file name, and takes any other name for proGenomes 2.1.",
                     "fa_icon": "fas fa-file"
                 },
                 "custom_gtdbtk_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom GTDB-TK database directory.",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_deeparg_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom DeepARG database directory.",
                     "fa_icon": "fas fa-folder"
@@ -511,7 +505,7 @@
                     "type": "string",
                     "default": "2026-10-29.1",
                     "enum": ["2025-12-03.1", "2026-10-29.1"],
-                    "description": "AMRFinderPlus database version for --amrfinderplus_prediction (see config/databases.config): NCBI's versioned folder, about 127 MB download, 245 MB indexed.",
+                    "description": "AMRFinderPlus database version for --amrfinderplus_prediction and --metal_biocide_contigs (see config/databases.config): NCBI's versioned folder, about 127 MB download, 245 MB indexed.",
                     "fa_icon": "fas fa-database"
                 },
                 "panres_db": {
@@ -522,28 +516,28 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_genomad_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local geNomad database directory (genomad_db, genomad_marker_metadata.tsv, version.txt, ...); skips the download.",
                     "help_text": "geNomad 1.10-1.13 take database 1.9; the version in version.txt is recorded in software_versions.yml.",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_checkv_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local CheckV database directory (genome_db/, hmm_db/, README.txt); skips the download.",
                     "help_text": "CheckV checks genome_db/checkv_reps.dmnd, checkv_reps.tsv, checkv_error.tsv, hmm_db/checkv_hmms.tsv and hmm_db/checkv_hmms/ before a run; the release in README.txt is recorded in software_versions.yml.",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_amrfinderplus_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local, indexed AMRFinderPlus database directory (AMRProt.fa and its BLAST files, AMR.LIB, version.txt, ...); skips the download.",
                     "help_text": "A <version>/ folder written by amrfinder_update, or the amrfinderplus-db/<version>/ folder of a Bakta database, both read-only; AMRFinderPlus 4.2.7 takes database format 4.2. The version is recorded in software_versions.yml.",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_panres_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local directory of the PanRes files as Zenodo provides them; skips the download.",
                     "help_text": "The directory must hold panres_proteins.faa, PanGenes.tsv and PanProteins.tsv (checked at launch); version.txt names the release. The metal / biocide proteins and their labels are written from it in each run (PANRES_METAL_BIOCIDE), as from the registry download. The directory is only read.",
@@ -558,38 +552,38 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_metabuli_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local Metabuli database directory (db.parameters, diffIdx, info, taxonomyDB and the taxdump it was built with: nodes.dmp and names.dmp, at most one directory down); skips the download.",
                     "help_text": "BlobTools reads the database's own taxdump, so every taxid Metabuli reports resolves (refseq_standard keeps it in ncbi-taxdump/).",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_decontamination_index": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Path to a pre-built combined phiX + host index directory matching --read_aligner: a bwa-mem3/bwa-mem2 index (*.bwt.2bit.64) under bwamem3 (the default), or a Bowtie2 index (*.bt2) under bowtie2 (skips the local build).",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_phiX_fasta": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Custom phiX FASTA used to build the combined decontamination index.",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_host_fasta": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Custom host genome FASTA (plain or gzipped) used to build the combined decontamination index; several host genomes as a comma-separated list.",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_rgi_card_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Path to a pre-prepared CARD database for RGI.",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_rgi_wildcard": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Path to a WildCARD directory (the variants download, decompressed: no .gz files) to combine with --custom_rgi_card_db.",
                     "format": "directory-path",
                     "fa_icon": "fas fa-folder-open"
@@ -604,7 +598,7 @@
                     "fa_icon": "fas fa-database"
                 },
                 "custom_kmarvel_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local K-MARVEL database directory with CARD_protein_all.fasta, metadata.tsv (CARD aro_index.tsv) and snps.txt (CARD snps.txt); skips the download. A BLAST index is not needed (built per task). An optional DB_VERSION file is recorded in software_versions.yml; without it, the md5 of CARD_protein_all.fasta.",
                     "fa_icon": "fas fa-folder"
@@ -791,7 +785,7 @@
             "description": "Parameters for metagenomic binning.",
             "properties": {
                 "binners": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "semibin",
                     "description": "Comma-separated list of binners to use. Options: comebin, semibin, metabat2. At least one required. If >=2 selected, Binette refines their bins.",
                     "fa_icon": "fas fa-cubes"
@@ -804,7 +798,7 @@
                     "fa_icon": "fas fa-layer-group"
                 },
                 "multisample_group_by": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Column of --sample_metadata that groups the samples of multi-sample binning: each assembly gets the depth columns of its group's samples only (needs --multisample_binning and --sample_metadata). Without it the whole run is one group.",
                     "help_text": "The same rules as --coassembly_group_by: every sample of the samplesheet needs a row and a value; labels are the values with characters outside A-Z, a-z, 0-9, '.', '_' and '-' replaced by '_', and may not be a sample id or 'multisample'. Groups bound the concatenation each sample is aligned to (its index memory, and how many copies of a genome split its reads).",
                     "fa_icon": "fas fa-object-group"
@@ -828,7 +822,8 @@
                 "metabat_minContig": {
                     "type": "integer",
                     "default": 2500,
-                    "description": "Minimum contig length for MetaBAT2.",
+                    "minimum": 1500,
+                    "description": "Minimum contig length for MetaBAT2 (MetaBAT2 accepts 1500 or more).",
                     "fa_icon": "fas fa-ruler"
                 },
                 "metabat_maxP": {
@@ -991,7 +986,7 @@
                     "fa_icon": "fas fa-percentage"
                 },
                 "deeparg_arg_alignment_evalue": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "1e-10",
                     "description": "Maximum E-value for DeepARG alignments.",
                     "fa_icon": "fas fa-calculator"
@@ -1107,13 +1102,13 @@
                     "fa_icon": "fas fa-plus"
                 },
                 "bowtie_mp": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "6,2",
                     "description": "Mismatch penalty for Bowtie2.",
                     "fa_icon": "fas fa-minus"
                 },
                 "bowtie_score_min": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "G,15,6",
                     "description": "Minimum alignment score function for Bowtie2.",
                     "fa_icon": "fas fa-calculator"
@@ -1143,7 +1138,7 @@
                     "fa_icon": "fas fa-redo"
                 },
                 "bowtie_i": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "S,1,0.75",
                     "description": "Interval function for Bowtie2 seeding.",
                     "fa_icon": "fas fa-function"
@@ -1157,7 +1152,7 @@
             "description": "Parameters for taxonomic visualization and output formatting.",
             "properties": {
                 "taxonomy_plot_levels": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "Phylum,Family,Genus,Species",
                     "description": "Comma-separated list of taxonomic levels to plot.",
                     "fa_icon": "fas fa-layer-group"
@@ -1185,7 +1180,7 @@
             "hidden": true,
             "properties": {
                 "databases_dir": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Directory for storing downloaded databases (separate from results output).",
                     "fa_icon": "fas fa-folder"
@@ -1264,31 +1259,31 @@
                     "fa_icon": "fas fa-save"
                 },
                 "trace_report_suffix": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Timestamp suffix for the execution timeline/report/trace/dag file names.",
                     "hidden": true,
                     "fa_icon": "far fa-clock"
                 },
                 "config_profile_name": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile name.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
                 },
                 "config_profile_description": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile description.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
                 },
                 "config_profile_contact": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile contact.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
                 },
                 "config_profile_url": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile URL.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
@@ -1302,7 +1297,7 @@
             "description": "Parameters for RGI AMR prediction with pathogen-of-origin (used when --rgi_prediction).",
             "properties": {
                 "rgi_card_version": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "latest",
                     "description": "CARD version to download: 'latest' or a specific version.",
                     "fa_icon": "fas fa-code-branch"
@@ -1399,17 +1394,17 @@
                     "fa_icon": "fas fa-table"
                 },
                 "summary_group_by": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Metadata column that groups samples in the summary figures and the per-group ARG detection table (e.g. subject, site). Needs --sample_metadata.",
                     "fa_icon": "fas fa-object-group"
                 },
                 "summary_order_by": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Metadata column that orders samples within a group (e.g. visit, day); with --summary_group_by it orders each group's samples and the per-group detection patterns of tier 1 and 2 genes (group_arg_detection). Needs --sample_metadata.",
                     "fa_icon": "fas fa-sort"
                 },
                 "summary_batch_label": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
                     "description": "Label in the 'batch' column of the summary tables (letters, digits, '.', '_', '-'). Defaults to the name of the --output directory, or of its parent when it is called 'results' (as bin/results_summary.py labels a directory); set it when that does not tell the batches of a project apart, so their summaries can be merged.",
                     "fa_icon": "fas fa-tag"
@@ -1452,7 +1447,7 @@
                     "fa_icon": "fas fa-th"
                 },
                 "summary_depth_marks": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "10000000,20000000",
                     "pattern": "^(\\d+(,\\d+)*)?$",
                     "description": "Comma-separated clean read-pair depths drawn as reference lines in the summary QC figure and counted in the report header ('' for none).",
@@ -1466,21 +1461,21 @@
                     "fa_icon": "fas fa-filter"
                 },
                 "card_prevalence": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "exists": true,
                     "description": "WildCARD card_prevalence.txt (in an RGI WildCARD database: wildcard/card_prevalence.txt). Adds, per ARG call, the species of the same sample that CARD lists as carriers of the ARO (co-occurrence, not linkage) and whether CARD finds it on plasmids.",
                     "fa_icon": "fas fa-file"
                 },
                 "arg_priority_table": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "exists": true,
                     "description": "Pipeline-defined ARG reporting tier rules (regular expressions on CARD names and gene families, with an optional basis column per rule); copy and edit the default to change the tiers.",
                     "fa_icon": "fas fa-layer-group"
                 },
                 "summary_watchlist": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
                     "exists": true,
                     "description": "Taxa reported in the summary watchlist (species or genus; GTDB suffixes are ignored when matching).",
@@ -1542,55 +1537,55 @@
             "description": "Parameters consumed by the aws/gcp/azure/slurm profiles (conf/*.config). The *_workdir parameters are required when their profile is active.",
             "properties": {
                 "aws_workdir": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "S3 work directory (required with -profile aws), e.g. s3://my-bucket/work",
                     "hidden": true
                 },
                 "aws_queue": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "AWS Batch job queue",
                     "default": "default",
                     "hidden": true
                 },
                 "aws_region": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "AWS region",
                     "default": "us-east-1",
                     "hidden": true
                 },
                 "aws_cli_path": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Path to the aws CLI on the Batch AMI",
                     "default": "/home/ec2-user/miniconda/bin/aws",
                     "hidden": true
                 },
                 "aws_job_role": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "IAM job role ARN",
                     "hidden": true
                 },
                 "aws_execution_role": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "IAM execution role ARN",
                     "hidden": true
                 },
                 "aws_volumes": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Container volumes for scratch space",
                     "hidden": true
                 },
                 "gcp_workdir": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "GCS work directory (required with -profile gcp), e.g. gs://my-bucket/work",
                     "hidden": true
                 },
                 "gcp_project": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "GCP project id",
                     "hidden": true
                 },
                 "gcp_region": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "GCP location",
                     "default": "us-central1",
                     "hidden": true
@@ -1602,23 +1597,23 @@
                     "hidden": true
                 },
                 "gcp_boot_disk_size": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Boot disk size per VM",
                     "default": "50.GB",
                     "hidden": true
                 },
                 "gcp_service_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Service account email",
                     "hidden": true
                 },
                 "gcp_network": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "VPC network",
                     "hidden": true
                 },
                 "gcp_subnetwork": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "VPC subnetwork",
                     "hidden": true
                 },
@@ -1629,39 +1624,39 @@
                     "hidden": true
                 },
                 "azure_workdir": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure Blob work directory (required with -profile azure), e.g. az://my-container/work",
                     "hidden": true
                 },
                 "azure_pool": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure Batch pool name",
                     "default": "auto",
                     "hidden": true
                 },
                 "azure_region": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure location",
                     "default": "eastus",
                     "hidden": true
                 },
                 "azure_batch_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure Batch account name",
                     "hidden": true
                 },
                 "azure_batch_key": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure Batch account key",
                     "hidden": true
                 },
                 "azure_storage_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure storage account name",
                     "hidden": true
                 },
                 "azure_storage_key": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure storage account key",
                     "hidden": true
                 },
@@ -1672,7 +1667,7 @@
                     "hidden": true
                 },
                 "azure_vm_type": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "VM type for auto pools",
                     "default": "Standard_D4_v3",
                     "hidden": true
@@ -1696,23 +1691,23 @@
                     "hidden": true
                 },
                 "slurm_queue": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Default SLURM partition",
                     "default": "normal",
                     "hidden": true
                 },
                 "slurm_queue_short": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "SLURM partition for short jobs",
                     "hidden": true
                 },
                 "slurm_queue_long": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "SLURM partition for long jobs",
                     "hidden": true
                 },
                 "slurm_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "SLURM account for job submission",
                     "hidden": true
                 },
@@ -1723,12 +1718,12 @@
                     "hidden": true
                 },
                 "singularity_cache": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Singularity image cache directory",
                     "hidden": true
                 },
                 "singularity_run_options": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Extra singularity run options",
                     "hidden": true
                 }

@@ -19,6 +19,7 @@ process ARG_BLOBPLOT {
 
     script:
     """
+    # bin/ modules imported (resume guard): blobplot.py figure_style.py
     export MPLCONFIGDIR="\$PWD/.mplconfig" XDG_CACHE_HOME="\$PWD/.cache"
     arg_blobplot.py
     

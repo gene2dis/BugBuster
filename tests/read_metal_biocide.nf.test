@@ -176,7 +176,7 @@ nextflow_pipeline {
 
         then {
             assert workflow.failed
-            assert (workflow.stdout + workflow.stderr).join('\n').contains("lacks panres_proteins.faa, PanGenes.tsv, PanProteins.tsv: give the directory of the PanRes files as Zenodo provides them")
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("lacks panres_proteins.faa, PanGenes.tsv, PanProteins.tsv, version.txt: give the directory of the PanRes files as Zenodo provides them")
         }
     }
 

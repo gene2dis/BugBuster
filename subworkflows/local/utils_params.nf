@@ -5,8 +5,8 @@
     On Nextflow >= 26.04 a CLI parameter arrives as a String, even an explicit
     boolean: `--include_binning false` is the String "false", which is truthy
     in Groovy, so `if (params.include_binning)` would run the branch
-    (Nextflow 25.10 still converts it to a Boolean). nf-schema validates the
-    value but does not convert it, and a CLI value overrides any conversion
+    (Nextflow 25.10 still converts it to a Boolean). nf-schema casts
+    the value for its validation only, not in params, and a CLI value overrides any conversion
     written in nextflow.config, so every boolean parameter is read through
     flagOn() at the point of use (design doc Q13). Modules and config files,
     which cannot include this file, use the same expression inline:
@@ -20,12 +20,46 @@ def flagOn(value) {
     return value.toString().toBoolean()
 }
 
+// A free-text or path parameter as text, null when it is not set. A value made
+// of digits (a folder 2024, a column 1) arrives as a number from the command
+// line on Nextflow 25.10 and from a params file on any version, and file(),
+// channel.fromPath() and a comparison with a String need text (roadmap Phase
+// 38b, RW12). Interpolating the param into a string needs no conversion
+def textOf(value) {
+    return value == null ? null : value.toString()
+}
+
+// The launch error of the free-text parameters that also accept a number
+// (type ["string", "number"] in the schema), or null. The schema's pattern and
+// exists do not apply to a number, so they are applied to the text here; and
+// the number 0 is false in Groovy: every "is it set" test, the config files'
+// included, would drop the option without a message
+def textParamsError(schema_file) {
+    def groups = new groovy.json.JsonSlurper().parseText(file(schema_file).text)['$defs'].values()
+    return groups.collectMany { group -> group.properties.entrySet() as List }
+        .findAll { entry -> entry.value.type instanceof List && 'string' in entry.value.type && 'number' in entry.value.type }
+        .findResult { entry -> textParamError(entry.key, params[entry.key], entry.value) }
+}
+
+def textParamError(name, value, schema) {
+    if (value instanceof Number && value == 0) {
+        return "--${name} 0 is read as the number zero, which counts as not set: use a name that is not just 0 (for a file or folder, ./0)".toString()
+    }
+    if (value != null && schema.pattern && !(value.toString() =~ schema.pattern).find()) {
+        return "--${name} ${value}: the value does not match the pattern ${schema.pattern}".toString()
+    }
+    if (schema.exists && value.toString().isNumber() && !file(value.toString()).exists()) {
+        return "--${name} ${value}: the file or directory '${value}' does not exist".toString()
+    }
+    return null
+}
+
 // Label of the sylph database in output file names, the Sylph DB column of
 // Reads_report.csv, plots and the run summary: the --sylph_db registry key,
 // or a custom database's file name without extension (gtdb-r232-c200-dbv2),
 // so a custom release is never shown as the registry default
 def sylphDbLabel() {
-    return params.custom_sylph_db ? file(params.custom_sylph_db).baseName : params.sylph_db
+    return params.custom_sylph_db ? file(textOf(params.custom_sylph_db)).baseName : params.sylph_db
 }
 
 // Labels of a custom Kraken2 or sourmash database, as sylphDbLabel() does for
@@ -36,13 +70,13 @@ def sylphDbLabel() {
 // dated name keeps its dots). sourmash's is a [k-mer file, lineages] list: the
 // k-mer file's name without its extension (gtdb-reps-rs226-k31.dna)
 def kraken2DbLabel() {
-    return params.custom_kraken_db ? file(params.custom_kraken_db).name : params.kraken2_db
+    return params.custom_kraken_db ? file(textOf(params.custom_kraken_db)).name : params.kraken2_db
 }
 
 // mOTUs' database is a directory (the parent of db_mOTU/): the --motus_db
 // registry key, or the custom directory's whole name (4.1 keeps its dot)
 def motusDbLabel() {
-    return params.custom_motus_db ? file(params.custom_motus_db).name : params.motus_db
+    return params.custom_motus_db ? file(textOf(params.custom_motus_db)).name : params.motus_db
 }
 
 def sourmashDbLabel() {
@@ -88,15 +122,24 @@ def taxonomicProfilers(value) {
     return entries == ['none'] ? [] : entries
 }
 
-// Removes pipeline_info/taxonomic_profilers.tsv of an earlier run into the
-// same --output when this run lists fewer than two profilers (the file is
-// written only with two or more, and names the primary for the summary).
-// Called from main.nf for every value, 'none' included, and not under -preview
-def removeStaleProfilersFile(profilers) {
-    def profilers_file = file("${params.output}/pipeline_info/taxonomic_profilers.tsv")
-    if (profilers.size() < 2 && profilers_file.exists()) {
-        profilers_file.delete()
+// Removes the pipeline_info/ files of an earlier run into the same --output
+// that this run would not write, and that would describe it wrongly: the
+// profiler list (written only with two or more; it names the primary for the
+// summary), the co-assembly and multi-sample groups (only with a grouping
+// column; the summary finds a co-assembly's results by them) and, with an
+// assembly, the list of empty assemblies (only when there is one). Called from
+// main.nf once the launch checks and the samplesheet's have passed, so a run
+// that stops at launch leaves the earlier results as they are (roadmap Phase
+// 38b, RW14), and never under -preview
+def removeStaleRunFiles(profilers) {
+    def stale = ['coassembly_groups.tsv', 'multisample_groups.tsv']
+    if (profilers.size() < 2) {
+        stale << 'taxonomic_profilers.tsv'
     }
+    if (params.assembly_mode != 'none') {
+        stale << 'empty_assemblies.tsv'
+    }
+    stale.collect { name -> file("${params.output}/pipeline_info/${name}") }.findAll { f -> f.exists() }.each { f -> f.delete() }
 }
 
 // The launch error for a --taxonomic_profiler list the schema pattern lets
@@ -151,7 +194,7 @@ def taxonomyDatabaseError(profilers) {
     // without the empty marker file "motus downloadMGDB" writes: a tarball
     // extracted by hand has none, and the task would fail after staging
     if ('motus' in profilers && params.custom_motus_db) {
-        def motus_dir = file(params.custom_motus_db)
+        def motus_dir = file(textOf(params.custom_motus_db))
         if (!motus_dir.resolve('db_mOTU').isDirectory()) {
             return "--custom_motus_db ${params.custom_motus_db} holds no db_mOTU/ directory: give the directory that contains db_mOTU/ (what motus profile takes as -db), not db_mOTU itself".toString()
         }
@@ -240,8 +283,8 @@ def metalBiocideError() {
         return "--${bad} must be a number between 0 and 100 (a percentage), got '${params[bad]}'".toString()
     }
     if (params.custom_panres_db) {
-        def panres_dir = file(params.custom_panres_db)
-        def missing = ['panres_proteins.faa', 'PanGenes.tsv', 'PanProteins.tsv'].findAll { name -> !panres_dir.resolve(name).exists() }
+        def panres_dir = file(textOf(params.custom_panres_db))
+        def missing = ['panres_proteins.faa', 'PanGenes.tsv', 'PanProteins.tsv', 'version.txt'].findAll { name -> !panres_dir.resolve(name).exists() }
         if (missing) {
             return "--custom_panres_db ${params.custom_panres_db} lacks ${missing.join(', ')}: give the directory of the PanRes files as Zenodo provides them (panres_proteins.faa, PanGenes.tsv, PanProteins.tsv, version.txt)".toString()
         }
@@ -279,6 +322,17 @@ def phixRefDb() {
     return (params.bowtie_ref_genomes_for_build ?: [:]) + (params.phix_ref_db ?: [:])
 }
 
+// The launch error for a --host_db / --phiX_index that is no registry key, or
+// null. Checked here and not by a schema enum: a -c file can add an entry, and
+// an enum of the built-in keys would refuse it (roadmap Phase 38b, RW14)
+def decontaminationDbError() {
+    return [host_db: hostRefDb(), phiX_index: phixRefDb()]
+        .findResult { name, registry ->
+            params[name].toString() in registry.keySet()*.toString() ? null :
+                "--${name} ${params[name]} is not in the registry (config/databases.config): valid values are ${registry.keySet().join(', ')}. For another genome use ${name == 'host_db' ? '--custom_host_fasta' : '--custom_phiX_fasta'}".toString()
+        }
+}
+
 // The launch error for a --custom_decontamination_index that does not hold an
 // index of --read_aligner, or null when it does: a Bowtie2 index cannot serve
 // bwa-mem3 (a bwa-mem2 index can), nor the reverse. One check for both
@@ -306,7 +360,7 @@ def decontaminationIndexError(aligner, index_path) {
     if ( rule == null ) {
         return "--read_aligner ${aligner} has no decontamination index check (known: ${rules.keySet().join(', ')})".toString()
     }
-    def index_dir = file(index_path, checkIfExists: true)
+    def index_dir = file(textOf(index_path), checkIfExists: true)
     def index_files = index_dir.isDirectory() ? index_dir.listFiles().collect { f -> f.name } : []
     if ( index_files.any { name -> rule.expected(name) } ) {
         return null

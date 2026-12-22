@@ -18,6 +18,13 @@
 # The upstream #620 fix is NOT baked in: the pipeline applies it at run time
 # under both engines (bin/emapper_ogs_fix.py, design doc Q23).
 #
+# Pinned: the base image (digest), DIAMOND, MMseqs2, Prodigal and HMMER (sha256),
+# the Python packages (version; --no-deps below, so nothing else is installed)
+# and eggNOG-mapper (commit). Not pinned: the Debian packages, pip's build
+# backend (setuptools), and the checksum of GitHub's commit archive, whose
+# compression may change for the same commit. So a later rebuild can differ
+# from the published image; the pipeline pins that image by digest.
+#
 # Built and pushed to ghcr.io/gene2dis/bugbuster-eggnog-mapper by
 # .github/workflows/eggnog-image.yml. Retire this image when eggNOG-mapper
 # v3.0.0 final reaches bioconda (design doc Q11).
@@ -89,7 +96,8 @@ RUN python3.12 -m pip install --no-cache-dir \
         "https://github.com/eggnogdb/eggnog-mapper/archive/${EMAPPER_COMMIT}.tar.gz" \
     && mkdir -p /opt/emapper-src \
     && tar -xzf /tmp/emapper-src.tar.gz -C /opt/emapper-src --strip-components=1 \
-    && python3.12 -m pip install --no-cache-dir /opt/emapper-src \
+    && python3.12 -m pip install --no-cache-dir --no-deps /opt/emapper-src \
+    && python3.12 -m pip check \
     && rm -rf /opt/emapper-src /tmp/emapper-src.tar.gz
 
 # Upstream's %test smoke checks

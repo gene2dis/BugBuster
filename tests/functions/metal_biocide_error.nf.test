@@ -1,0 +1,44 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    metalBiocideError(): the files --custom_panres_db must hold, version.txt
+    included (roadmap Phase 38b, RW14): without it the release is not known and
+    the protein count of the subset is not checked
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_function {
+
+    name "PanRes directory check"
+    script "subworkflows/local/utils_params.nf"
+    function "metalBiocideError"
+
+    test("a complete directory has no error") {
+        when {
+            params {
+                metal_biocide_reads = true
+                custom_panres_db    = "${projectDir}/tests/data/metal_biocide/panres_mini"
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("a directory without version.txt is refused") {
+        setup {
+            new File("${outputDir}/panres").mkdirs()
+            ["panres_proteins.faa", "PanGenes.tsv", "PanProteins.tsv"].each { f -> new File("${outputDir}/panres/${f}").text = "x\n" }
+        }
+        when {
+            params {
+                metal_biocide_reads = true
+                custom_panres_db    = "${outputDir}/panres"
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.contains("lacks version.txt")
+        }
+    }
+}

@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# Every database-key parameter (--kraken2_db, --bakta_db, ...) has a schema
+# Every database-key parameter (--kraken2_db, --bakta_db, ...; host_db and
+# phiX_index are checked at launch instead) has a schema
 # enum equal to the keys of its registry map in config/databases.config, so a
 # typo such as --bakta_db v6.0-lite is rejected at launch with the valid keys
 # listed, instead of a "Cannot get property 'url' on null object" error from
@@ -76,6 +77,11 @@ PAIRS = {
     "humann_db": "humann_ref_db",
 }
 
+# Checked at launch against the registry instead (decontaminationDbError(),
+# subworkflows/local/utils_params.nf): a -c file can add a genome, which an enum
+# of the built-in keys would refuse (roadmap Phase 38b, RW14)
+LAUNCH_CHECKED = {"phiX_index", "host_db"}
+
 schema = json.load(open(schema_path))
 props = {}
 for group in schema["$defs"].values():
@@ -97,6 +103,14 @@ for param, regmap in PAIRS.items():
         failures.append(f"{param}: not in nextflow_schema.json")
         continue
     enum = props[param].get("enum")
+    if param in LAUNCH_CHECKED:
+        if enum is not None:
+            failures.append(f"{param}: an enum refuses the entries a -c file adds; it is checked at launch")
+        elif params.get(param) not in keys:
+            failures.append(f"{param}: default {params.get(param)!r} is not a registry key")
+        else:
+            print(f"✓ {param}: no enum, checked at launch ({', '.join(keys)})")
+        continue
     if mode == "--write" and enum is None:
         missing[param] = keys
         continue

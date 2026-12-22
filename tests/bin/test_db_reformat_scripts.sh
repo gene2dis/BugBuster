@@ -925,6 +925,10 @@ else
     echo "✗ amrfinderplus: a subfolder was fetched or the listing was left"
     FAIL=$((FAIL + 1))
 fi
+AF_BYTES=$(cd "${FIXTURES}/amrfinderplus/ok" && for f in version.txt AMRProt.fa; do printf '%s:%s ' "${f}" "$(stat -c %s "${f}")"; done)
+expect_pass "amrfinderplus: files of the registry's byte counts" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/ok/" 2026-10-29.1 "${AF_BYTES}"
+expect_code "amrfinderplus: a file of another byte count fails with exit 65 (cut download)" 65 amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/ok/" 2026-10-29.1 "${AF_BYTES} AMRProt.fa:1"
+expect_code "amrfinderplus: a listed file the folder no longer has fails with exit 65" 65 amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/ok/" 2026-10-29.1 "AMR.LIB.gone:10"
 expect_pass "amrfinderplus: URL without the trailing slash" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/ok" 2026-10-29.1
 expect_err "amrfinderplus: another version in version.txt fails" "ERROR: AMRFinderPlus database version 2026-08-07.1, expected 2026-10-29.1" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/old/" 2026-10-29.1
 expect_err "amrfinderplus: a folder without AMRProt.fa fails" "lists no version.txt / AMRProt.fa: not an AMRFinderPlus database folder" amrfinderplus_db_reformat.sh "${BASE_URL}/amrfinderplus/nodb/" 2026-10-29.1

@@ -112,7 +112,7 @@ process SUPERFOCUS {
             -d \\
             -l ${prefix}.superfocus.log \\
             ${args} \\
-            || { cat ${prefix}.superfocus.log >&2; exit 1; }
+            || { rc=\$?; cat ${prefix}.superfocus.log >&2 || true; exit \$rc; }
 
         mv superfocus_out/output_all_levels_and_function.xls ${prefix}.superfocus_all_levels_and_function.xls
         for level in 1 2 3; do

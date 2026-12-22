@@ -64,6 +64,14 @@ jobs:
         run: |
           tests/bin/test_resource_limits.sh
 
+      - name: Check the resume guards of the modules whose scripts import others (roadmap Phase 38b, RW13)
+        run: |
+          tests/bin/test_import_guards.sh
+
+      - name: Launch with digits-only values of the text params (roadmap Phase 38b, RW12)
+        run: |
+          tests/bin/test_text_params.sh
+
       - name: Check each profile's settings in the resolved config (roadmap Phase 22, RV15)
         run: |
           tests/bin/test_profile_config.sh
@@ -87,9 +95,17 @@ jobs:
         run: |
           nextflow lint .
 
+      - name: Check the size of the entry workflow against Nextflow 25.10's source limit (roadmap Phase 38b, RW15)
+        run: |
+          tests/bin/test_entry_workflow_size.sh
+
       - name: Validate nextflow.config
         run: |
           nextflow config -flat ${GITHUB_WORKSPACE} > /dev/null
+
+      - name: Check that a -c file's params reach config/modules.config (roadmap Phase 38b, RW10)
+        run: |
+          tests/bin/test_config_param_reads.sh
 
       - name: Check database-key enums against the registry (roadmap Phase 22, RV16)
         run: |

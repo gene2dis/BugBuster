@@ -357,7 +357,8 @@ process FORMAT_AMRFINDERPLUS_DB {
 
         ${entry["fmtscript"]} \\
             '${entry["url"]}' \\
-            '${entry["version"]}'
+            '${entry["version"]}' \\
+            '${entry["bytes"] ?: ''}'
         """
 
     stub:

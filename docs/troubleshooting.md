@@ -247,7 +247,7 @@ with a `-c` config:
 ```groovy
 process {
     withName: '.*:KRAKEN2' {
-        ext.args = "--confidence ${params.kraken_confidence}"
+        ext.args = { "--confidence ${params.kraken_confidence}" }
     }
 }
 ```

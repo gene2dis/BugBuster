@@ -7,13 +7,18 @@
 # (not the allele_counts_by_year/ and changelogs/ subfolders), then
 # amrfinder_index builds the BLAST and HMMER indexes, as amrfinder_update does.
 # Runs in the AMRFinderPlus image, so the indexes match the amrfinder binary.
-# Usage: amrfinderplus_db_reformat.sh <version-folder-url> <version>
+# Every file named in the optional "<file>:<bytes> ..." list (the registry's
+# bytes) must be there with that size: the files are plain text, so a cut
+# download or a proxy page has no format to fail on, and amrfinder_index would
+# index whatever part arrived.
+# Usage: amrfinderplus_db_reformat.sh <version-folder-url> <version> ["<file>:<bytes> ..."]
 #
 set -euo pipefail
 
-usage="usage: amrfinderplus_db_reformat.sh <version-folder-url> <version>"
+usage='usage: amrfinderplus_db_reformat.sh <version-folder-url> <version> ["<file>:<bytes> ..."]'
 db_url="${1:?${usage}}"
 db_version="${2:?${usage}}"
+bytes="${3:-}"
 db_url="${db_url%/}/"
 
 mkdir amrfinderplus_db
@@ -31,6 +36,17 @@ while read -r f; do
 done < files.txt
 echo "Downloaded $(wc -l < files.txt) files from ${db_url}"
 rm -f files.txt
+
+for pair in ${bytes}; do
+    f="${pair%:*}"
+    want="${pair##*:}"
+    got=$(stat -c %s "amrfinderplus_db/${f}" 2>/dev/null || echo missing)
+    if [ "${got}" != "${want}" ]; then
+        echo "ERROR: amrfinderplus_db/${f} is ${got} bytes, the release has ${want} - a truncated download, or the server now serves another file under this URL (the registry entry pins this release: pass a copy you trust with --custom_amrfinderplus_db, or update config/databases.config with a new key)" >&2
+        # 65: not retried by the download labels (nextflow.config)
+        exit 65
+    fi
+done
 
 found_version=$(head -n 1 amrfinderplus_db/version.txt | tr -d '[:space:]')
 if [ "${found_version}" != "${db_version}" ]; then

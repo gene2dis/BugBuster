@@ -56,6 +56,8 @@ process RESULTS_SUMMARY {
     // per_sample/<sample>/ or coassembly/ for the bin depth tables (ext.assembly_mode: --assembly_mode)
     def bin_depth_dir = task.ext.assembly_mode == 'assembly' ? 'per_sample' : 'coassembly'
     """
+    # bin/ modules imported (resume guard): figure_style.py id_columns.py panres_metal_biocide.py summary_argnorm.py summary_args.py summary_assembly.py summary_bin_args.py summary_catalog.py summary_common.py summary_contigs.py summary_depth.py summary_docs.py summary_figures.py summary_functional.py summary_html.py summary_interactive.py summary_mags.py summary_metal_biocide.py summary_nonpareil.py summary_pdf.py summary_report.py summary_samples.py summary_sarg.py summary_site.py summary_taxonomy.py
+    # pipeline ${workflow.manifest.version}
     mkdir -p ${run_dir}/01_quality_control/summary ${run_dir}/01_quality_control/fastp \\
         ${run_dir}/02_taxonomy/tables ${run_dir}/02_taxonomy/sylph \\
         ${run_dir}/05_arg_prediction/read_level/kmarvel ${run_dir}/pipeline_info \\

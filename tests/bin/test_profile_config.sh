@@ -51,8 +51,7 @@ resolve() {
     local args=()
     [ "$1" != "-" ] && args=(-profile "$1")
     if ! (cd "${TMP_DIR}" && nextflow config "${args[@]}" -flat "${REPO_DIR}" > "${TMP_DIR}/${name}.txt" 2> "${TMP_DIR}/${name}.err"); then
-        fail "nextflow config ${args[*]} failed: $(head -3 "${TMP_DIR}/${name}.err")"
-        return 1
+        touch "${TMP_DIR}/${name}.failed"
     fi
 }
 
@@ -83,8 +82,15 @@ engine_on() {
 PROFILES="- debug conda docker singularity podman apptainer local_docker slurm_singularity test aws gcp azure slurm low_disk slurm,singularity slurm,apptainer aws,docker gcp,docker azure,docker test,docker"
 
 echo "=== Resolved profile config ($(nextflow -version 2>/dev/null | grep -o 'version [0-9.]*' | head -1)) ==="
+# in parallel, eight at a time; a failure is reported from its .err file below
+n=0
 for p in ${PROFILES}; do
-    resolve "${p}" || true
+    resolve "${p}" &
+    n=$((n + 1)); [ $((n % 8)) -ne 0 ] || wait
+done
+wait
+for p in ${PROFILES}; do
+    [ ! -f "${TMP_DIR}/${p//,/+}.failed" ] || fail "nextflow config -profile ${p} failed: $(head -3 "${TMP_DIR}/${p//,/+}.err")"
 done
 
 # --- No profile: the local pool from the max_* defaults, no database storage
@@ -122,15 +128,40 @@ done
 mapfile -t lines < <(engine_on singularity)
 expect slurm_singularity "${lines[@]}" "params.config_profile_name = 'SLURM HPC'"
 
-# --- Cloud executors: their executor and retries
+# --- SLURM partitions by requested time (roadmap Phase 38b, RW11): with a short
+# partition, a process_low job goes there with its 8 h; IntegronFinder, process_low
+# with 24 h, goes to the default one. Read from task-less processes, since
+# `nextflow config` takes no --slurm_queue_short
+cat > "${TMP_DIR}/probe.nf" <<'EOF'
+process NFCORE_INTEGRONFINDER {
+    label 'process_low'
+    input: val(meta)
+    exec: println "PROBE ${task.process} ${task.queue} ${task.time}"
+}
+process SHORT_JOB {
+    label 'process_low'
+    input: val(meta)
+    exec: println "PROBE ${task.process} ${task.queue} ${task.time}"
+}
+workflow { NFCORE_INTEGRONFINDER([id: 's1']); SHORT_JOB([id: 's1']) }
+EOF
+printf "process { withName: '.*' { executor = 'local'; cpus = 1; memory = '1.GB' } }\n" > "${TMP_DIR}/probe.config"
+(cd "${TMP_DIR}" && timeout 200 nextflow -q run probe.nf -c "${REPO_DIR}/nextflow.config" -c probe.config -profile slurm \
+    --slurm_queue main --slurm_queue_short short --output out > probe.log 2>&1) || true
+got=$(grep -a '^PROBE' "${TMP_DIR}/probe.log" | sort | tr '\n' ';' || true)
+if [ "${got}" = "PROBE NFCORE_INTEGRONFINDER main 1d;PROBE SHORT_JOB short 8h;" ]; then
+    pass "slurm: IntegronFinder (24 h) on --slurm_queue, an 8 h process_low job on --slurm_queue_short"
+else fail "slurm partitions: ${got:-$(tail -3 "${TMP_DIR}/probe.log")}"; fi
+
+# --- Cloud executors: their executor, queue size and retries
 for p in aws aws,docker; do
-    expect "${p}" "process.executor = 'awsbatch'" "process.maxRetries = 3" "docker.enabled = true"
+    expect "${p}" "process.executor = 'awsbatch'" "executor.name = 'awsbatch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
 for p in gcp gcp,docker; do
-    expect "${p}" "process.executor = 'google-batch'" "process.maxRetries = 3" "docker.enabled = true"
+    expect "${p}" "process.executor = 'google-batch'" "executor.name = 'google-batch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
 for p in azure azure,docker; do
-    expect "${p}" "process.executor = 'azurebatch'" "process.maxRetries = 3" "docker.enabled = true"
+    expect "${p}" "process.executor = 'azurebatch'" "executor.name = 'azurebatch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
 
 # --- Test profile: its own pool, and databases_dir from its output

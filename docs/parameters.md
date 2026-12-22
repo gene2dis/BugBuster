@@ -28,6 +28,25 @@ Complete reference for all BugBuster pipeline parameters.
 
 ---
 
+**Text values made of digits.** Names, labels and paths may be digits only: `--output 2024`,
+`--summary_group_by 1` (a column named `1`), `--slurm_account 12345`. Leading and trailing zeros
+depend on how the value is given:
+
+| Given as | Nextflow 25.10 | Nextflow 26.04 |
+|---|---|---|
+| `--summary_batch_label 01` on the command line | `1` | `01` |
+| `--summary_batch_label 1.10` on the command line | `1.1` | `1.10` |
+| `summary_batch_label: "01"` in a `-params-file` | `01` | `01` |
+| `summary_batch_label: 01` in a `-params-file`, no quotes | `1` | `1` |
+| `summary_batch_label: 0110` in a `-params-file`, no quotes | `72` (read as octal) | `72` |
+
+So write such a value in quotes in a `-params-file`; quotes on the command line make no difference.
+The number `0` stops the run at launch, because it would count as not set.
+`--max_memory`, `--max_time`, `--taxonomic_profiler`, `--input` and `--sample_metadata` do not accept a
+bare number.
+
+---
+
 ## Input/Output Parameters
 
 ### `--input`
@@ -233,7 +252,7 @@ Complete reference for all BugBuster pipeline parameters.
 ### `--isescan_prediction`
 - **Type**: Boolean
 - **Default**: `false`
-- **Description**: Find insertion sequence (IS) elements with ISEScan 1.7.3 (nf-core `isescan`; it ships its models, so no database) on the contigs of each assembly that carry an ARG gene: a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`). So it needs an ARG tool on the contigs, `--contig_tax_and_arg` or `--arg_bin_clustering` (DeepARG) or `--amrfinderplus_prediction`, and an assembly (rejected at launch otherwise); an assembly without an ARG-bearing contig is skipped. On whole assemblies ISEScan costs about 26 h per Gbp at 8 CPUs; the ARG-bearing contigs were 7-8 % of the bases on the test assemblies (15-32 min). Results in `06_contig_taxonomy/isescan/<sample>/` (`<sample>.isescan.tsv`, `.sum`, `.gff`, the IS and ORF sequences; empty files when no element is found), and `00_summary/tables/arg_contig_is_elements.tsv` counts the elements on those contigs per family, complete and partial. With `--contig_tax_and_arg` too, every ARG gene on a contig with an element gets `is_nearest_family`, `is_nearest_type` and `is_distance_bp` (0 = overlapping) in the contig table, and `arg_contig_mobile.tsv` counts the ARG genes within 5 kb of one (`arg_genes_near_is`). The set of contigs, and so the near-cutoff calls, depend on which ARG tools ran ([manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv))
+- **Description**: Find insertion sequence (IS) elements with ISEScan 1.7.3 (nf-core `isescan`; it ships its models, so no database) on the contigs of each assembly that carry an ARG gene: a DeepARG hit or an AMRFinderPlus AMR row (`ARG_CONTIG_SUBSET`); with `--metal_biocide_contigs`, also on those with a metal / biocide resistance gene (`ISESCAN_CONTIG_SUBSET`). So it needs a gene tool on the contigs, `--contig_tax_and_arg` or `--arg_bin_clustering` (DeepARG), `--amrfinderplus_prediction` or `--metal_biocide_contigs`, and an assembly (rejected at launch otherwise); an assembly without such a contig is skipped. On whole assemblies ISEScan costs about 26 h per Gbp at 8 CPUs; the ARG-bearing contigs were 7-8 % of the bases on the test assemblies (15-32 min). Results in `06_contig_taxonomy/isescan/<sample>/` (`<sample>.isescan.tsv`, `.sum`, `.gff`, the IS and ORF sequences; empty files when no element is found), and `00_summary/tables/arg_contig_is_elements.tsv` counts the elements on those contigs per family, complete and partial. With `--contig_tax_and_arg` too, every ARG gene on a contig with an element gets `is_nearest_family`, `is_nearest_type` and `is_distance_bp` (0 = overlapping) in the contig table, and `arg_contig_mobile.tsv` counts the ARG genes within 5 kb of one (`arg_genes_near_is`). The set of contigs, and so the near-cutoff calls, depend on which gene tools ran ([manual, section 5.8](manual.md#58-contig-taxonomy-deeparg-genomad-and-checkv))
 - **Example**: `--contig_tax_and_arg true --amrfinderplus_prediction true --isescan_prediction true`
 
 ### `--contig_level_functional`
@@ -276,7 +295,7 @@ Complete reference for all BugBuster pipeline parameters.
 ### `--phiX_index`
 - **Type**: String
 - **Default**: `phiX174`
-- **Options**: `phiX174` (the only built-in entry; use `--custom_phiX_fasta` for another genome)
+- **Options**: `phiX174` (the only built-in entry; a `-c` file can add one to the phix_ref_db registry; use `--custom_phiX_fasta` for another genome). Checked against the registry at launch
 - **Description**: PhiX genome selection for automatic download (genome FASTA; the pipeline builds the decontamination index for `--read_aligner`)
 - **Size**: 5.4 kB
 - **Example**: `--phiX_index phiX174`
@@ -284,7 +303,7 @@ Complete reference for all BugBuster pipeline parameters.
 ### `--host_db`
 - **Type**: String
 - **Default**: `human`
-- **Options**: `human` (T2T-CHM13v2.0, the only built-in entry; other hosts are passed with `--custom_host_fasta`)
+- **Options**: `human` (T2T-CHM13v2.0, the only built-in entry; a `-c` file can add one to the host_ref_db registry; other hosts are passed with `--custom_host_fasta`). Checked against the registry at launch
 - **Description**: Host genome for read filtering (genome FASTA; the pipeline builds the decontamination index for `--read_aligner`)
 - **Size**: 940 MB (T2T-CHM13v2.0)
 - **Example**: `--host_db human`
@@ -356,7 +375,7 @@ Complete reference for all BugBuster pipeline parameters.
 - **Type**: String
 - **Default**: `2026-10-29.1`
 - **Options**: `2026-10-29.1`, `2025-12-03.1`
-- **Description**: AMRFinderPlus database version for `--amrfinderplus_prediction`: NCBI's folder of that version (`database/4.2/<version>/`), downloaded file by file and indexed with the image's `amrfinder_index`; `amrfinder_update` would fetch whatever version is current. NCBI publishes no checksum: the version in `version.txt` is checked and the database must load in `amrfinder` as that version. AMRFinderPlus 4.2.7 reads database format 4.2
+- **Description**: AMRFinderPlus database version for `--amrfinderplus_prediction` and `--metal_biocide_contigs`: NCBI's folder of that version (`database/4.2/<version>/`), downloaded file by file and indexed with the image's `amrfinder_index`; `amrfinder_update` would fetch whatever version is current. NCBI publishes no checksum: each file's size is checked against the registry's, the version in `version.txt` is checked and the database must load in `amrfinder` as that version. AMRFinderPlus 4.2.7 reads database format 4.2
 - **Size**: about 127 MB download, 245 MB indexed
 - **Example**: `--amrfinderplus_db 2026-10-29.1`
 
@@ -371,7 +390,7 @@ Complete reference for all BugBuster pipeline parameters.
 ### `--custom_panres_db`
 - **Type**: String (path)
 - **Default**: `null`
-- **Description**: A directory of the PanRes files as Zenodo provides them, in place of the download: it must hold `panres_proteins.faa`, `PanGenes.tsv` and `PanProteins.tsv` (checked at launch), and `version.txt` when present names the release. The metal / biocide subset is built from it in each run.
+- **Description**: A directory of the PanRes files as Zenodo provides them, in place of the download: it must hold `panres_proteins.faa`, `PanGenes.tsv`, `PanProteins.tsv` and `version.txt`, which names the release. The metal / biocide subset is built from it in each run.
 - **Example**: `--custom_panres_db /shared/databases/panres/3.0.0`
 
 ### `--checkm2_db`
@@ -911,7 +930,7 @@ The switches are under [Pipeline Execution Parameters](#pipeline-execution-param
 #### `--metabat_minContig`
 - **Type**: Integer
 - **Default**: `2500`
-- **Description**: Minimum contig length for MetaBAT2 binning
+- **Description**: Minimum contig length for MetaBAT2 binning; 1500 or more, MetaBAT2's own lowest value (rejected at launch below it)
 - **Example**: `--metabat_minContig 3000`
 
 #### `--bin_min_completeness`
@@ -1371,7 +1390,7 @@ These parameters are read by the execution profiles in `conf/` (`-profile aws`, 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `--slurm_queue` | `normal` | Default partition |
-| `--slurm_queue_short` / `--slurm_queue_long` | — | Partitions for the short jobs (`process_single`, `process_low`) and the long ones (`process_high`); time limits come from the resource labels (4, 8, 24 and 72 h, times the attempt) |
+| `--slurm_queue_short` / `--slurm_queue_long` | — | Partitions for the short jobs (`process_single`, `process_low`) and the long ones (`process_high`); time limits come from the resource labels (4, 8, 24 and 72 h, times the attempt). Exception: IntegronFinder is a `process_low` job that asks for 24 h, so it goes to `--slurm_queue` |
 | `--slurm_account` | — | Account for job submission |
 | `--slurm_queue_size` | `100` | Executor queue size (jobs queued or running at once) |
 | `--singularity_cache` | — | Singularity/Apptainer image cache directory |

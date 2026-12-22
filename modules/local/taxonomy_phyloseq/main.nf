@@ -33,6 +33,7 @@ process TAXONOMY_PHYLOSEQ {
     def top_n_arg = top_n ?: 10
     def format_arg = task.ext.format ?: 'both'
     """
+    # bin/ modules imported (resume guard): figure_style.py id_columns.py motus_tables.py summary_common.py
     export MPLCONFIGDIR="\$PWD/.mplconfig" XDG_CACHE_HOME="\$PWD/.cache"
     taxonomy_phyloseq.py \\
         --profiler ${profiler} \\

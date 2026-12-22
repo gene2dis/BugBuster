@@ -36,6 +36,7 @@ process ISESCAN_CONTIG_SUBSET {
     def metal_biocide = tables.findAll { f -> f.name.endsWith('.metal_biocide_genes.tsv') }
     def table_args = (deeparg.collect { f -> "--deeparg ${f}" } + amrfinderplus.collect { f -> "--amrfinderplus ${f}" } + metal_biocide.collect { f -> "--metal-biocide ${f}" }).join(' ')
     """
+    # bin/ modules imported (resume guard): arg_contig_subset.py
     isescan_contig_subset.py ${contigs} ${prefix}_arg_contigs.fa ${table_args} --reasons ${prefix}.isescan_contigs.tsv
 
     cat <<-END_VERSIONS > versions.yml

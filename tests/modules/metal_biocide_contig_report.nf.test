@@ -117,6 +117,9 @@ nextflow_process {
             assert process.success
             assert file(process.out.genes[0]).name == 'Contig_metal_biocide_genes.tsv'
             assert file(process.out.bands[0]).name == 'Contig_metal_biocide_identity_bands.tsv'
+            // header-only, not 0 bytes: METAL_BIOCIDE_MAG_REPORT refuses a table without a header (RW16)
+            assert path(process.out.genes[0]).text.startsWith('Sample\tcontig_name\tgene_id\t')
+            assert path(process.out.bands[0]).readLines() == ['Sample\tclass\tidentity_band\tgenes\tmin_coverage\tmin_identity']
         }
     }
 }

@@ -16,6 +16,13 @@
 #      config value validates against its schema entry (type, enum, pattern).
 #      A param without a schema default has a null or empty config value,
 #      apart from the COMPUTED ones below.
+#   4. Every free-text or path param accepts a number (roadmap Phase 38b, RW12;
+#      review finding W1-01): a value made of digits, such as --output 2024 or
+#      --summary_group_by 1, is read as a number and "type": "string" stops the
+#      launch. The exceptions are in STRING_ONLY with their reason. main.nf and
+#      the subworkflows give such a param to file() / fromPath() as text only
+#      (textOf(), subworkflows/local/utils_params.nf). The launches themselves
+#      are in tests/bin/test_text_params.sh.
 #
 # Requires nextflow and python3 with jsonschema (CI: apt python3-jsonschema).
 #
@@ -33,8 +40,8 @@ echo "=== nextflow_schema.json vs config test suite ==="
     echo "✗ nextflow config -flat failed:"; tail -5 "${TMP_DIR}/flat.err"; exit 1
 }
 
-python3 -I - "${SCHEMA}" "${TMP_DIR}/flat.txt" <<'EOF'
-import ast, json, re, sys
+python3 -I - "${SCHEMA}" "${TMP_DIR}/flat.txt" "${REPO_DIR}" <<'EOF'
+import ast, glob, json, re, sys
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError
@@ -48,6 +55,16 @@ COMPUTED = {
     "arg_priority_table": r".*/assets/arg_priority_tiers\.tsv",
     "summary_watchlist": r".*/assets/summary_watchlist\.tsv",
     "trace_report_suffix": r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}",
+}
+
+# Free-text params for which a bare number is never valid
+STRING_ONLY = {
+    "max_memory": "needs a unit",
+    "max_time": "needs a unit",
+    "taxonomic_profiler": "needs a profiler name",
+    "input": "needs a .csv file name",
+    "sample_metadata": "needs a .tsv, .csv or .txt file name",
+    "custom_sourmash_db": "a list of two files",
 }
 
 passed = failed = 0
@@ -155,6 +172,22 @@ for name in sorted(set(flat) & set(props)):
 check(not bad_default, "schema defaults equal the config defaults", "; ".join(bad_default))
 check(not no_default, "a param without a schema default has no config default either", "; ".join(no_default))
 check(not bad_type, "every config default validates against its schema entry", "; ".join(bad_type))
+
+def types(prop):
+    return [prop["type"]] if isinstance(prop.get("type"), str) else prop.get("type", [])
+text = {n: p for n, p in props.items() if "string" in types(p) and "enum" not in p}
+# integer is enough for megahit_k_list, whose values are whole numbers
+narrow = sorted(n for n, p in text.items() if n not in STRING_ONLY and not {"number", "integer"} & set(types(p)))
+check(len(text) > 50 and not narrow, f"every free-text and path param accepts a number ({len(text) - len(STRING_ONLY)} params, {len(STRING_ONLY)} exceptions)",
+      ", ".join(narrow) + ' : use "type": ["string", "number"]')
+wide = sorted(n for n in STRING_ONLY if {"number", "integer"} & set(types(props.get(n, {}))))
+check(not wide and set(STRING_ONLY) <= set(text), "the exceptions still need text", ", ".join(wide))
+raw = []
+for path in [f"{sys.argv[3]}/main.nf"] + sorted(glob.glob(f"{sys.argv[3]}/subworkflows/local/*.nf")):
+    for n, line in enumerate(open(path), 1):
+        raw += [f"{path.split('/')[-1]}:{n} {name}" for name in re.findall(r"\b(?:file|fromPath)\(params\.(\w+)", line)
+                if name in text and name not in STRING_ONLY]
+check(not raw, "file() and fromPath() get such a param as text (textOf())", ", ".join(raw))
 
 print(f"\n=== Results: {passed} passed, {failed} failed ===")
 sys.exit(1 if failed else 0)

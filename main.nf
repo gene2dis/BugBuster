@@ -84,7 +84,7 @@ def printHelp() {
       --metal_biocide_mags          Metal and biocide resistance genes per refined bin, from the contig hits; needs --include_binning and --metal_biocide_contigs (default: ${params.metal_biocide_mags})
       --metal_biocide_reads         Metal and biocide resistance genes in the reads: ARGs-OAP on PanRes's metal / biocide proteins, copies per cell (default: ${params.metal_biocide_reads})
       --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
-      --isescan_prediction          IS elements on the ARG-bearing contigs with ISEScan; needs an ARG tool on the contigs (default: ${params.isescan_prediction})
+      --isescan_prediction          IS elements with ISEScan on the contigs with an ARG gene or, with --metal_biocide_contigs, a metal / biocide gene; needs a gene tool on the contigs (default: ${params.isescan_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
       --microbecensus               Estimate average genome size for CPGE normalization (contig/read functional branches; default: ${params.microbecensus})
       --functional_cazy             Run run_dbcan CAZy annotation on predicted proteins (functional branch; default: ${params.functional_cazy})
@@ -199,7 +199,7 @@ include { COVERM_GENOME            } from './modules/local/coverm_genome/main'
 include { CHECKV_ENDTOEND          } from './modules/local/checkv_endtoend/main'
 include { BIN_ARG_SPLIT            } from './modules/local/bin_arg_split/main'
 include { CLUSTERING               } from './modules/local/clustering/main'
-include { contigAmrfinderplusOn; metalBiocideError; flagOn; taxonomicProfilers; taxonomicProfilersError; removeStaleProfilersFile; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
+include { contigAmrfinderplusOn; metalBiocideError; flagOn; textOf; textParamsError; taxonomicProfilers; taxonomicProfilersError; removeStaleRunFiles; decontaminationDbError; taxonomyDatabaseError; taxonomyDatabaseWarning; taxonomyBannerText; parseBinners; hasFastaRecord; cloudWorkdirError; argNormCardNeeded; decontaminationIndexError } from './subworkflows/local/utils_params'
 include { coassemblyGroups; multisampleGroups } from './subworkflows/local/utils_coassembly'
 include { ARG_BLOBPLOT             } from './modules/local/arg_blobplot/main'
 
@@ -241,7 +241,7 @@ def printRunConfiguration(binners_list, coassembly_groups, multisample_groups, r
     log.info "  CheckV (viruses)     : ${params.checkv_prediction}"
     log.info "  RGI on the contigs   : ${params.rgi_contig_prediction}"
     log.info "  IntegronFinder       : ${params.integronfinder_prediction}"
-    log.info "  ISEScan (ARG contigs): ${params.isescan_prediction}"
+    log.info "  ISEScan (contigs)    : ${params.isescan_prediction}${flagOn(params.isescan_prediction) ? " (with an ARG${flagOn(params.metal_biocide_contigs) ? ' or metal / biocide' : ''} gene)" : ''}"
     log.info "  AMRFinderPlus contigs: ${contigAmrfinderplusOn()}${contigAmrfinderplusOn() ? " (${params.custom_amrfinderplus_db ? 'custom database' : params.amrfinderplus_db})${flagOn(params.amrfinderplus_prediction) ? '' : ', turned on by --metal_biocide_contigs'}" : ''}"
     log.info "  Metal/biocide contigs: ${params.metal_biocide_contigs}${flagOn(params.metal_biocide_contigs) ? " (PanRes ${params.custom_panres_db ? 'custom directory' : params.panres_db}, identity >= ${params.metal_biocide_min_identity} %, coverage >= ${params.metal_biocide_min_coverage} %)" : ''}"
     log.info "  Metal/biocide MAGs   : ${params.metal_biocide_mags}"
@@ -281,6 +281,10 @@ workflow {
     // and patterns (taxonomic_profiler). Cross-parameter rules the schema cannot express
     // are checked by hand below.
     validateParameters()
+    def text_params_error = textParamsError("${projectDir}/nextflow_schema.json") ?: decontaminationDbError()
+    if (text_params_error) {
+        error(text_params_error)
+    }
 
     // Print logo
     log.info pipelineLogo()
@@ -372,7 +376,7 @@ workflow {
     }
     if (flagOn(params.isescan_prediction)
             && !(flagOn(params.contig_tax_and_arg) || flagOn(params.arg_bin_clustering) || contigAmrfinderplusOn())) {
-        error("--isescan_prediction runs ISEScan on the contigs that carry an ARG gene, so it needs an ARG tool on the contigs: --contig_tax_and_arg or --arg_bin_clustering (DeepARG), or --amrfinderplus_prediction")
+        error("--isescan_prediction runs ISEScan on the contigs that carry an ARG gene (or a metal / biocide gene), so it needs a gene tool on the contigs: --contig_tax_and_arg or --arg_bin_clustering (DeepARG), --amrfinderplus_prediction or --metal_biocide_contigs")
     }
     if (flagOn(params.contig_level_functional) && params.assembly_mode == 'none') {
         error("--contig_level_functional requires an assembly (--assembly_mode assembly or coassembly), but --assembly_mode is 'none'")
@@ -460,9 +464,6 @@ workflow {
     def profilers_error = taxonomicProfilersError(params.taxonomic_profiler) ?: taxonomyDatabaseError(profilers)
     if (profilers_error) {
         error(profilers_error)
-    }
-    if ( !workflow.preview ) {
-        removeStaleProfilersFile(profilers)
     }
     def profilers_warning = taxonomyDatabaseWarning(profilers)
     if (profilers_warning) {
@@ -561,6 +562,9 @@ workflow {
     //
     INPUT_CHECK(file(params.input, checkIfExists: true))
     ch_reads = INPUT_CHECK.out
+    if ( !workflow.preview ) {
+        removeStaleRunFiles(profilers)
+    }
 
     //
     // SUBWORKFLOW: Prepare all databases
@@ -774,12 +778,6 @@ workflow {
         // contig stages for want of contigs (roadmap Phase 21, RV10), written
         // only when there is one. The summary reads the same fact from
         // contig_filtering_summary.txt (contigs_kept 0)
-        // a file left by an earlier run into the same --output would list
-        // assemblies this run kept: remove it before this run writes its own
-        def stale_empty = file("${params.output}/pipeline_info/empty_assemblies.tsv")
-        if ( stale_empty.exists() ) {
-            stale_empty.delete()
-        }
         ASSEMBLY.out.empty_assemblies
             .collectFile(name: 'empty_assemblies.tsv', storeDir: "${params.output}/pipeline_info", sort: true,
                          seed: "assembly\tsamples\tcontigs_before_filter\tmin_length_bp\n")
@@ -1284,9 +1282,9 @@ workflow {
             ch_summary_rgi_kmer.toSortedList { a, b -> a.name <=> b.name },
             ch_software_versions,
             params.sample_metadata ? file(params.sample_metadata, checkIfExists: true) : [],
-            params.card_prevalence ? file(params.card_prevalence, checkIfExists: true) : [],
-            file(params.arg_priority_table, checkIfExists: true),
-            file(params.summary_watchlist, checkIfExists: true),
+            params.card_prevalence ? file(textOf(params.card_prevalence), checkIfExists: true) : [],
+            file(textOf(params.arg_priority_table), checkIfExists: true),
+            file(textOf(params.summary_watchlist), checkIfExists: true),
             [report_assets, report_assets_hash],
             ch_summary_reports.toSortedList { a, b -> a.name <=> b.name },
             ch_summary_tax_other.toSortedList { a, b -> a.toString() <=> b.toString() }
