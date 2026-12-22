@@ -1197,7 +1197,9 @@ directory* or *db_mOTU/ has no db_mOTU.downloaded file*. `motus profile` takes
 the directory that contains `db_mOTU/`, not `db_mOTU/` itself, and refuses a
 database without the empty marker file that `motus downloadMGDB` writes. Give
 the parent directory; for a tarball extracted by hand,
-`touch /path/to/motus/4.1/db_mOTU/db_mOTU.downloaded`.
+`touch /path/to/motus/4.1/db_mOTU/db_mOTU.downloaded`. For the copy an earlier run stored
+that is `<databases_dir>/motus/v4.1/motus_db`, not `motus/v4.1`; outputs then carry the
+label `motus_db`.
 
 **Symptom (b):** a sample has few species, 20 % or more "unassigned" in the
 `motus_assigned_marker_inserts` plot, and a profile unlike another profiler's.

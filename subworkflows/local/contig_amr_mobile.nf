@@ -39,7 +39,9 @@
           ISEScan's stay cached on -resume). METAL_BIOCIDE_CONTIG_REPORT then writes one table
           with each gene's bin, plasmid / virus call, integron, nearest IS
           element and the ARG genes of its contig, from the tools that ran;
-          it needs no contig taxonomy. None of this changes an ARG table.
+          it needs no contig taxonomy. The metal / biocide genes enter no ARG
+          table; AMRFinderPlus, which the flag turns on, adds its AMR rows to
+          the contig table as with --amrfinderplus_prediction.
         Assemblies without contigs are skipped. The nf-core modules report
         their versions on the topic channel.
 

@@ -9,7 +9,8 @@ them. In November 2026 (roadmap Phases 11a and 11b) the taxonomy, contig, binnin
 were checked against reference runs of every branch (a per-sample assembly and a co-assembly of the same subsampled
 real reads, and Kraken2 and sourmash runs on a 3-sample, 2 M-pair fixture); each item now says verified, fixed,
 deferred or dropped, with the evidence. The tools added by roadmap Phases 15-18 (co-assembly groups, GUNC, CheckV, Nonpareil,
-multi-sample binning, dereplication) have their own sections below (Phase 19, November 2026). When a module gets example data:
+multi-sample binning, dereplication) have their own sections below (Phase 19, November 2026), and so do the stages
+added in Phases 32b to 36d. When a module gets example data:
 
 1. Confirm or drop each item.
 2. Fix what is confirmed.
@@ -291,6 +292,40 @@ Computed by the summary itself (`bin/summary_depth.py`) from tables it already r
   coverage: on real subsamples they did not hold for genes counted under a cutoff.
 - **Limits:** the ARGs-OAP curve was within about 8 % of real subsamples; the K-MARVEL / RGI coverage model was off
   by up to 23 % on the one sample tested and reads low for RGI, so only the ARGs-OAP ratio raises the Attention item.
+
+## Contig ARG and mobile-element tools: AMRFinderPlus, IntegronFinder, ISEScan (roadmap Phase 32b)
+
+- **Taken:** `arg_contig_amrfinderplus` (every AMRFinderPlus ARG gene with its argNorm CARD mapping and whether DeepARG
+  calls it too), `arg_contig_method_overlap` (genes per tool and class), `contig_integrons` (complete integrons, In0
+  and CALIN per assembly), `arg_contig_is_elements` (IS elements on the ARG-bearing contigs per family), and in
+  `arg_contig_mobile` the counts `arg_genes_in_integron` and `arg_genes_near_is` (within 5 kb).
+- **Needs:** the AMRFinderPlus tables and the two counts also need `--contig_tax_and_arg`, because they are read from
+  the combined contig table.
+- **Not taken:** AMRFinderPlus's stress and virulence rows, which stay in its own table (the metal and biocide ones
+  have their own stage, below).
+- **Limits:** ISEScan reads the ARG-bearing contigs only, so its counts describe those contigs and not the assembly.
+
+## RGI on the contigs (roadmap Phase 34b)
+
+- **Taken:** `arg_contig_rgi` (every Perfect or Strict hit with its CARD ARO, identity and tier, and whether DeepARG and
+  AMRFinderPlus call the gene) and the RGI values of `arg_contig_method_overlap`, whose `found_by` then names the
+  tools joined by `+`. Needs `--contig_tax_and_arg`.
+- **Limits:** most genes only RGI calls are Strict hits at low identity (distant homologs), and the report says so.
+
+## Several taxonomic profilers (roadmap Phase 34c)
+
+- **Taken:** the first listed profiler keeps `taxonomy_*`, `watchlist` and the `samples_qc` columns; each further one has
+  `taxonomy_<profiler>_*`, `watchlist_<profiler>`, the same columns ending in `_<profiler>` and its own report section.
+- **Rules:** nothing is combined across profilers. A merge of batches stops when the primary profiler or its database
+  differs; a further profiler with differing databases is left out, with an Attention item.
+
+## mOTUs (roadmap Phase 34d)
+
+- **Taken:** mOTUs' own counts (`motus_count` in `taxonomy_long`) in place of estimated read pairs, and
+  `motus_marker_inserts` in `samples_qc`, the number of inserts behind each profile.
+- **Limits:** `classified_fraction` is a share of marker-gene inserts, not of reads, so the read-fate figure has no
+  classified panel when mOTUs is the primary profiler. No threshold marks a profile on few inserts; the number and a
+  sentence do.
 
 ## Metal and biocide resistance (roadmap Phases 36b-36d)
 
