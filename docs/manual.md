@@ -2770,29 +2770,34 @@ nextflow run main.nf \
 
 ### 11.1 Custom Configuration File
 
-Create a custom config file for your environment:
+Two files describe your environment, each for its own kind of setting:
+
+- **Pipeline parameters** (everything written `--name` on the command line) go on the
+  command line or in a `-params-file`.
+- **Process and engine settings** (resources of one process, extra tool flags, cache
+  directories, the executor) go in a config file passed with `-c`.
+
+```yaml
+# my_params.yaml
+max_cpus: 32
+max_memory: "256.GB"
+max_time: "120.h"
+
+# Pre-downloaded databases
+custom_sylph_db: "/shared/db/sylph/gtdb-r232-c200-dbv2.syl2db"
+custom_sylph_taxonomy: "/shared/db/sylph/gtdb_r232_metadata.tsv.gz"
+custom_kraken_db: "/shared/db/kraken2_standard8"   # used when kraken2 is in taxonomic_profiler
+custom_checkm2_db: "/shared/db/checkm2/uniref100.KO.1.dmnd"
+custom_gtdbtk_db: "/shared/db/release232"
+custom_decontamination_index: "/shared/db/bwamem3_index/contaminants_index"
+```
 
 ```groovy
 // my_config.config
-params {
-    max_cpus   = 32
-    max_memory = '256.GB'
-    max_time   = '120.h'
-    
-    // Pre-downloaded databases
-    custom_sylph_db          = '/shared/db/sylph/gtdb-r232-c200-dbv2.syl2db'
-    custom_sylph_taxonomy    = '/shared/db/sylph/gtdb_r232_metadata.tsv.gz'
-    custom_kraken_db         = '/shared/db/kraken2_standard8'   // used with --taxonomic_profiler kraken2
-    custom_checkm2_db        = '/shared/db/checkm2/uniref100.KO.1.dmnd'
-    custom_gtdbtk_db              = '/shared/db/release232'
-    custom_decontamination_index  = '/shared/db/bwamem3_index/contaminants_index'
-}
-
-// The local executor's machine-wide pool is copied from max_cpus/max_memory
-// before a -c file is read, so a -c file that raises them sets the pool too
-executor {
-    cpus   = 32
-    memory = '256.GB'
+process {
+    withName: 'MEGAHIT' {
+        time = '96.h'
+    }
 }
 
 singularity {
@@ -2800,14 +2805,21 @@ singularity {
 }
 ```
 
-Run with custom config:
+Run with both:
 ```bash
 nextflow run main.nf \
     --input samplesheet.csv \
     --output ./results \
+    -params-file my_params.yaml \
     -c my_config.config \
     -profile singularity
 ```
+
+> **A `params {}` block in a `-c` file** is read after the pipeline's own configuration. Tool
+> options and database paths set there do reach their process, but these do not:
+> `max_cpus`/`max_memory` for the local executor's pool (next note), `publish_dir_mode`,
+> `output` for the default `databases_dir`, and the options a profile reads (`slurm_*`,
+> `aws_*`, `gcp_*`, `azure_*`, `singularity_*`). A `-params-file` has none of these exceptions.
 
 > **Raising the resource limits.** `--max_cpus`, `--max_memory` and `--max_time` cap every
 > task, and with the local executor `max_cpus`/`max_memory` are also the run's machine-wide

@@ -95,6 +95,10 @@ jobs:
         run: |
           nextflow config -flat ${GITHUB_WORKSPACE} > /dev/null
 
+      - name: Check that a -c file's params reach config/modules.config (roadmap Phase 38b, RW10)
+        run: |
+          tests/bin/test_config_param_reads.sh
+
       - name: Check database-key enums against the registry (roadmap Phase 22, RV16)
         run: |
           tests/bin/test_schema_db_enums.sh

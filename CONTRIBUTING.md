@@ -163,7 +163,13 @@ feat(modules): add DIAMOND module for protein alignment
 - Add `stub` blocks for dry-run testing
 - **A module's tool flags and publish rules go in `config/modules.config`**, never in the
   process: a `withName: 'TOOL_NAME'` block sets `ext.args` (built from params there) and
-  `publishDir`, and the process reads `task.ext.args` (see the template under
+  `publishDir`. **A value that reads a param is always a closure** (`{ ... }`): a plain value is
+  fixed when the file is parsed, before a `-c` file's params are merged. Two `publishDir` keys
+  cannot be closures: `mode: params.publish_dir_mode` stays as it is (a closure stops the run),
+  and `enabled:` takes `false` only (a closure there publishes nothing, with no error), so a
+  rule that depends on a param uses closures for `path` (`launchDir` when off) and `saveAs`
+  (`null` when off). `tests/bin/test_config_param_reads.sh` checks all three.
+  The process reads `task.ext.args` (see the template under
   [Process Structure](#process-structure)). A process without a block publishes through
   the default rule of `conf/base.config` (`<output>/<first word of the process name>/`)
 - **nf-core modules are installed, not written or edited**: `modules/nf-core/` and
