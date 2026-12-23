@@ -110,8 +110,8 @@ class TestData {
     //   BUGBUSTER_UPDATE_STUB_PATHS=1 nf-test test tests/nonpareil.nf.test tests/coassembly_groups.nf.test tests/stub_path_lists.nf.test
     // rewrites each list from the run (its published paths minus the test's
     // added ones); review the git diff of tests/data/stub_paths/ before
-    // committing it, then run the other list tests (mag_virus_quality,
-    // dereplicate, multisample) without the variable
+    // committing it, then run the other list tests (contig_amr_mobile,
+    // mag_virus_quality, dereplicate, multisample) without the variable
     static Map publishedPathsDiff(outputDir, projectDir, String list, List added = []) {
         def listFile = new File("${projectDir}/tests/data/stub_paths/${list}.txt")
         def published = publishedPaths(outputDir).collect { p -> p.toString() }

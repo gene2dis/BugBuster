@@ -38,7 +38,44 @@ Changes in 'pyrodigal/main.nf':
  }
 
 'modules/nf-core/pyrodigal/environment.yml' is unchanged
-'modules/nf-core/pyrodigal/meta.yml' is unchanged
+Changes in 'pyrodigal/meta.yml':
+--- modules/nf-core/pyrodigal/meta.yml
++++ modules/nf-core/pyrodigal/meta.yml
+@@ -77,27 +77,13 @@
+           description: all potential genes (with scores)
+           pattern: "*.{score.gz}"
+           ontologies: []
+-  versions_pyrodigal:
+-    - - ${task.process}:
+-          type: string
+-          description: The name of the process
+-      - pyrodigal:
+-          type: string
+-          description: The name of the tool
+-      - pyrodigal --version |& sed 's/pyrodigal v//':
+-          type: eval
+-          description: The expression to obtain the version of the tool
+-topics:
+   versions:
+-    - - ${task.process}:
+-          type: string
+-          description: The name of the process
+-      - pyrodigal:
+-          type: string
+-          description: The name of the tool
+-      - pyrodigal --version |& sed 's/pyrodigal v//':
+-          type: eval
+-          description: The expression to obtain the version of the tool
++    - versions.yml:
++        type: file
++        description: File containing software versions
++        pattern: "versions.yml"
++        ontologies:
++          - edam: http://edamontology.org/format_3750
+ authors:
+   - "@louperelo"
+ maintainers:
+
 'modules/nf-core/pyrodigal/tests/main.nf.test' is unchanged
 'modules/nf-core/pyrodigal/tests/main.nf.test.snap' is unchanged
 ************************************************************

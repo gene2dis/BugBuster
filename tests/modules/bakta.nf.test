@@ -8,7 +8,8 @@
     A real annotation run needs the Bakta database (full 31.9 GB / light
     1.3 GB download), which is not CI-feasible; the Section 10.2 acceptance
     checks (GFF3/GBFF/FAA/TSV per bin, only quality-filtered bins annotated)
-    are a manual run against the real database. What IS testable here is the
+    are a manual run against the real database: an accepted gap (roadmap Phase
+    38d, RW21), covered by the release reference runs. What IS testable here is the
     stub contract (CI runs -stub): every declared output for one fanned-out
     bin element, the config-side ext.prefix scheme (<sample>_<bin>.*, which
     keeps files of different bins apart inside mags/<sample>/), and the

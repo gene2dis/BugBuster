@@ -38,7 +38,44 @@ Changes in 'bakta/bakta/main.nf':
  }
 
 'modules/nf-core/bakta/bakta/environment.yml' is unchanged
-'modules/nf-core/bakta/bakta/meta.yml' is unchanged
+Changes in 'bakta/bakta/meta.yml':
+--- modules/nf-core/bakta/bakta/meta.yml
++++ modules/nf-core/bakta/bakta/meta.yml
+@@ -193,27 +193,13 @@
+           pattern: "*.json"
+           ontologies:
+             - edam: http://edamontology.org/format_3475
+-  versions_bakta:
+-    - - ${task.process}:
+-          type: string
+-          description: The name of the process
+-      - bakta:
+-          type: string
+-          description: The name of the tool
+-      - bakta --version 2>&1 | sed 's/.*bakta //':
+-          type: eval
+-          description: The expression to obtain the version of the tool
+-topics:
+   versions:
+-    - - ${task.process}:
+-          type: string
+-          description: The name of the process
+-      - bakta:
+-          type: string
+-          description: The name of the tool
+-      - bakta --version 2>&1 | sed 's/.*bakta //':
+-          type: eval
+-          description: The expression to obtain the version of the tool
++    - versions.yml:
++        type: file
++        description: File containing software versions
++        pattern: "versions.yml"
++        ontologies:
++          - edam: http://edamontology.org/format_3750
+ authors:
+   - "@rpetit3"
+   - "@oschwengers"
+
 'modules/nf-core/bakta/bakta/tests/main.nf.test' is unchanged
 'modules/nf-core/bakta/bakta/tests/main.nf.test.snap' is unchanged
 'modules/nf-core/bakta/bakta/tests/nextflow.config' is unchanged

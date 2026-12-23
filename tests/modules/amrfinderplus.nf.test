@@ -6,10 +6,10 @@
     a proteins and a GFF input; -n contigs -p proteins -g GFF when both are
     given; roadmap Phase 32b, CT1).
 
-    A real run needs an indexed AMRFinderPlus database (245 MB), which CI does
-    not download. The patched script was checked against the unpatched module's
-    combined-mode copy on two real assemblies (Phase 32b, check 1: identical
-    tables) and runs in the Phase 32b real pipeline run. What is testable here
+    A real run needs an indexed AMRFinderPlus database (245 MB), so it has its
+    own test and workflow: tests_database/amrfinderplus.nf.test, run weekly, by
+    hand and on pull requests that touch the module by
+    .github/workflows/amrfinderplus.yml (roadmap Phase 38d, RW21). Tested here
     is the stub contract for both input forms: the combined form (proteins and
     GFF) and the upstream one ([] for both).
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
