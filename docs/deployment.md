@@ -54,26 +54,118 @@ beside them); in a 28-CPU pool the assembly can start hours late, behind the rea
 
 ## HPC Clusters (SLURM)
 
-### Basic SLURM Execution
+Nextflow runs in one long, small job (or a `tmux` session on a login node, where the site
+allows it) and submits every task as its own SLURM job with `sbatch`. The `slurm` profile
+(`conf/slurm.config`) sets the executor, the partitions, the account and the image cache.
+
+CI tests the profile on a one-node SLURM 23.11 with stub tasks (submission, partitions,
+retries of stopped jobs, `TMPDIR`). It has not been run on a production cluster since that
+test was added: try a small samplesheet first.
+
+### Step by step
+
+1. **Check the node software**: Nextflow 25.10.0 or later with Java 17 or later where the run
+   starts, and Singularity 3.6 or later, or Apptainer, on every compute node. The default
+   aligner (bwa-mem3) needs CPUs with AVX2; in a mixed cluster select them
+   (`--slurm_cluster_options='--constraint=avx2'`, with your site's feature name) or use
+   `--read_aligner bowtie2`.
+2. **Use a file system every node sees** for the launch directory, `--output`,
+   `--databases_dir`, the image cache and Nextflow's work directory (`-work-dir`), for example
+   the project's scratch space. A node's own `/tmp` does not work for these.
+3. **Look up the partitions** and their limits: `sinfo -o "%P %l %c %m %a"` lists name, time
+   limit, CPUs and memory (MB) per node.
+4. **Write the site's settings once**, in a params file:
+
+   ```yaml
+   # site.yaml
+   slurm_account: my_allocation        # if the site needs one
+   slurm_queue: general                # up to 24 h; leave out for the cluster's default partition
+   slurm_queue_short: short            # up to 8 h (optional)
+   slurm_queue_long: long              # over 24 h (optional)
+   singularity_cache: /shared/project/containers
+   databases_dir: /shared/project/bugbuster_databases
+   max_cpus: 32                        # the largest node a job may use
+   max_memory: 250.GB
+   max_time: 168.h                     # the longest limit of the partitions above
+   ```
+
+5. **Submit the run**:
+
+   ```bash
+   #!/bin/bash
+   #SBATCH --job-name=bugbuster
+   #SBATCH --partition=long
+   #SBATCH --time=7-00:00:00
+   #SBATCH --cpus-per-task=2
+   #SBATCH --mem=8G
+   #SBATCH --output=bugbuster_%j.log
+
+   # module load nextflow apptainer     # as your site names them
+   export NXF_OPTS='-Xms1g -Xmx6g'
+   export NXF_ANSI_LOG=false
+
+   nextflow run /path/to/BugBuster/main.nf \
+       -profile slurm,singularity \
+       -params-file site.yaml \
+       --input samplesheet.csv \
+       --output /scratch/project/results \
+       -work-dir /scratch/project/work \
+       -resume
+   ```
+
+   This job only submits and watches the others, but it must outlive them: give it the time of
+   the whole run. If it ends early, submit the same script again from the same directory;
+   `-resume` takes up the finished tasks. To stop a run, `scancel --signal=TERM --full <job id>`
+   lets Nextflow cancel the jobs it submitted; check with `squeue -u $USER`.
+
+### Partitions and time limits
+
+Each task asks for the time of its resource label (4, 8, 24 or 72 h; 48 h for the large
+database downloads), times the attempt, and goes to a partition by that time:
+
+| Requested time | Partition |
+|----------------|-----------|
+| up to 8 h | `--slurm_queue_short`, or `--slurm_queue` without it |
+| over 8 h, up to 24 h | `--slurm_queue` |
+| over 24 h | `--slurm_queue_long`, or `--slurm_queue` without it |
+| database downloads | `--slurm_queue_download`, or by time as above without it |
+
+A retried task asks for more time, so it can move to the next partition. With none of these
+set, no partition is named and SLURM uses the cluster's default one. Each option takes a list
+too (`--slurm_queue general,shared`): SLURM then starts the job in the first one free.
+
+**Set `--max_time` to the longest limit of your partitions.** SLURM does not refuse a job that
+asks for more than its partition allows (unless the site sets `EnforcePartLimits`): the job
+stays pending with the reason `PartitionTimeLimit` and the run waits for ever. In the same way
+`--max_cpus` and `--max_memory` must fit the largest node; their defaults are 16 CPUs and
+128 GB.
+
+### Account, QOS and other sbatch options
+
+`--slurm_account` gives the account. `--slurm_cluster_options` is passed to every `sbatch` as it
+is; its value starts with dashes, so on the command line join it with `=`:
 
 ```bash
-nextflow run main.nf \
-    --input samplesheet.csv \
-    --output /scratch/user/results \
-    -profile slurm,singularity
+--slurm_cluster_options='--qos=long --constraint=avx2'
 ```
 
-### With Custom Settings
+Settings for one process, and sites with rules of their own, go in a file passed with `-c`:
 
-```bash
-nextflow run main.nf \
-    --input samplesheet.csv \
-    --output /scratch/user/results \
-    -profile slurm,singularity \
-    --slurm_queue 'general' \
-    --slurm_account 'my_allocation' \
-    --singularity_cache '/shared/containers'
+```groovy
+// site.config
+process {
+    // a high-memory partition for the tasks that need one
+    withName: 'GTDB_TK_BATCH|MEGAHIT' {
+        queue = 'highmem'
+    }
+}
+executor {
+    // sites that refuse --mem and want --mem-per-cpu
+    perCpuMemAllocation = true
+}
 ```
+
+### Containers
 
 With Apptainer, use `-profile slurm,apptainer`, with `slurm` first: `conf/slurm.config` turns the
 singularity engine on, and only an `apptainer` profile applied after it turns that off again
@@ -81,7 +173,38 @@ singularity engine on, and only an `apptainer` profile applied after it turns th
 `--singularity_run_options` apply to Apptainer too. Singularity needs version 3.6 or later (or any
 Apptainer): the pipeline passes `--env` to some tasks.
 
+Nextflow downloads each image once into `--singularity_cache` (default
+`~/.singularity/cache`, often too small a quota: set a shared directory). It does so in the job
+that runs Nextflow, not in the tasks, so that node needs internet access. Building an image
+from Docker Hub or ghcr.io also uses the engine's own cache in your home directory; move it
+with `SINGULARITY_CACHEDIR` or `APPTAINER_CACHEDIR`.
+
+When the site gives jobs a `TMPDIR` of their own (`/scratch/job_123`), the profile mounts it in
+the container. Other directories a task must see are added with
+`--singularity_run_options='-B /data'`.
+
+### Clusters whose compute nodes have no internet access
+
+- **Databases**: name a partition with access (`--slurm_queue_download transfer`), or pass
+  databases you already have with the `--custom_*` parameters
+  ([manual, section 8](manual.md)). Databases are kept in `--databases_dir`, so only the first
+  run downloads them.
+- **Images and the nf-schema plugin**: run the same command once with `-stub` on a node with
+  access, with the same `--singularity_cache` and another `--output`. It runs no analysis but
+  downloads the plugin and every image that set of options uses. Then start the real run with
+  `export NXF_OFFLINE=true`.
+
+### When SLURM stops a job
+
+A task killed for memory, for time, by a preemption or by a node failure is submitted again,
+up to two times, with more memory and time each time (up to `--max_memory` and
+`--max_time`). Any other error lets the running tasks end and stops the run; fix the cause and
+`-resume`. See [troubleshooting](troubleshooting.md#slurm-a-job-fails-or-is-killed-at-its-time-limit).
+
 ### Creating an Institutional Profile
+
+A params file with `-profile slurm,singularity` (above) is enough for most SLURM sites. A profile
+of your own is for settings those parameters do not cover.
 
 `conf/institutional.config` is a **template only** — no `institutional` profile is defined in `nextflow.config`, so it must be either registered as a profile (steps below) or passed directly with `-c conf/my_institution.config`. As a `-c` file it is for process, executor and engine settings: move its `params` block to a `-params-file` ([manual, section 11.1](manual.md#111-custom-configuration-file)).
 

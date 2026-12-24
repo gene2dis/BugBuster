@@ -33,6 +33,12 @@ bold label names the full entry below (search for it).
 
 ### Added
 
+- **`--slurm_queue_download` and `--slurm_cluster_options`** (roadmap Phase 38f): a partition for the database
+  downloads, for clusters where only some nodes reach the internet, and extra `sbatch` options for every job
+  (`--slurm_cluster_options='--qos=long --constraint=avx2'`).
+- **SLURM guide** in `docs/deployment.md` (roadmap Phase 38f): site settings, a job script for the run, partitions
+  and time limits, image cache, clusters without internet access; new SLURM cases in `docs/troubleshooting.md`. CI
+  runs `-profile slurm` on a one-node SLURM (`tests/bin/test_slurm_profile.sh`).
 - **Metal and biocide resistance genes per MAG** (`--metal_biocide_mags`, off by default; needs `--include_binning`
   and `--metal_biocide_contigs`, checked at launch; roadmap Phase 36d). No search of its own: the new process
   `METAL_BIOCIDE_MAG_REPORT` takes the rows of `Contig_metal_biocide_genes.tsv` whose contig is in a refined bin
@@ -804,6 +810,11 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **SLURM partitions** (`-profile slurm`, roadmap Phase 38f): `--slurm_queue` has no default any more (it was
+  `normal`, which many clusters do not have): without it the jobs go to the cluster's own default partition. Pass
+  `--slurm_queue normal` to keep the old one. A task's partition now follows the time it asks for (up to 8 h
+  `--slurm_queue_short`, over 24 h `--slurm_queue_long`), not its resource label, so a retry that asks for more
+  time leaves a partition too short for it; before, SLURM left such a job pending for ever.
 - **`--taxonomic_profiler` is validated by a pattern** instead of a list of four values in
   `nextflow_schema.json`, so that it takes a list; a wrong value is still a launch error that lists
   the accepted values, and a repeated profiler is named. `TAXONOMY_REPORT`, `TAXONOMY_PHYLOSEQ` and `PHYLOSEQ_CONVERTER` take the
@@ -1689,6 +1700,12 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **`-profile slurm`** (roadmap Phase 38f):
+  - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
+    now retried with more memory and time, as the other killed tasks are.
+  - on a cluster that gives jobs their own `TMPDIR`, the directory was not mounted in the container and tools that
+    make temporary files failed (K-MARVEL's `mktemp`); it is mounted now.
+  - `-profile slurm,apptainer` ran the singularity engine on Nextflow 25.10.
 - **An updated script module reruns the reports that use it on `-resume`** (roadmap Phase 38b): 13 report
   processes import other modules of `bin/`, which Nextflow does not follow, so after an update that changed only
   such a module `-resume` kept the old tables and report. Each script now names the modules it imports, and the
