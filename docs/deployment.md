@@ -104,7 +104,7 @@ test was added: try a small samplesheet first.
    export NXF_OPTS='-Xms1g -Xmx6g'
    export NXF_ANSI_LOG=false
 
-   nextflow run /path/to/BugBuster/main.nf \
+   exec nextflow run /path/to/BugBuster/main.nf \
        -profile slurm,singularity \
        -params-file site.yaml \
        --input samplesheet.csv \
@@ -139,6 +139,16 @@ asks for more than its partition allows (unless the site sets `EnforcePartLimits
 stays pending with the reason `PartitionTimeLimit` and the run waits for ever. In the same way
 `--max_cpus` and `--max_memory` must fit the largest node; their defaults are 16 CPUs and
 128 GB.
+
+The download partition must allow 48 h. If its limit is shorter, lower the time of the downloads
+to it in a file passed with `-c`:
+
+```groovy
+process {
+    withLabel: 'process_download_extensive' { time = 24.h }
+    withName:  'RGI_LOAD'                   { time = 24.h }
+}
+```
 
 ### Account, QOS and other sbatch options
 
@@ -189,6 +199,10 @@ the container. Other directories a task must see are added with
   databases you already have with the `--custom_*` parameters
   ([manual, section 8](manual.md)). Databases are kept in `--databases_dir`, so only the first
   run downloads them.
+- **Host and phiX genomes, and the sourmash database**: Nextflow downloads these itself, in the
+  job that runs it, so `--slurm_queue_download` does not help. Run Nextflow on a node with access
+  the first time, or give local copies: `--custom_decontamination_index`, or
+  `--custom_host_fasta` with `--custom_phiX_fasta`, and `--custom_sourmash_db`.
 - **Images and the nf-schema plugin**: run the same command once with `-stub` on a node with
   access, with the same `--singularity_cache` and another `--output`. It runs no analysis but
   downloads the plugin and every image that set of options uses. Then start the real run with
@@ -198,7 +212,8 @@ the container. Other directories a task must see are added with
 
 A task killed for memory, for time, by a preemption or by a node failure is submitted again,
 up to two times, with more memory and time each time (up to `--max_memory` and
-`--max_time`). Any other error lets the running tasks end and stops the run; fix the cause and
+`--max_time`). A few long tasks (GTDB-Tk, eggNOG-mapper, Woltka) are not repeated for memory once they
+are at `--max_memory`, or only once when SLURM leaves no exit status. Any other error lets the running tasks end and stops the run; fix the cause and
 `-resume`. See [troubleshooting](troubleshooting.md#slurm-a-job-fails-or-is-killed-at-its-time-limit).
 
 ### Creating an Institutional Profile
