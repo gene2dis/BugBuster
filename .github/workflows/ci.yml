@@ -76,6 +76,35 @@ jobs:
         run: |
           tests/bin/test_profile_config.sh
 
+  # -profile slurm on a real one-node Slurm (roadmap Phase 38f): no cluster is
+  # needed, and nothing else in CI submits a job
+  slurm:
+    name: Test the slurm profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        NXF_VER:
+          - "25.10.7"
+          - "latest-everything"
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@v4
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@v2
+        with:
+          version: "${{ matrix.NXF_VER }}"
+
+      - name: Set up a one-node Slurm on the runner
+        run: |
+          sudo CI=true tests/bin/setup_slurm_node.sh
+
+      - name: Run the slurm profile tests
+        run: |
+          tests/bin/test_slurm_profile.sh
+
   lint:
     name: Nextflow lint, config and schema checks
     runs-on: ubuntu-latest
