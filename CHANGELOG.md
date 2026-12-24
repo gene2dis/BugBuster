@@ -1716,6 +1716,9 @@ bold label names the full entry below (search for it).
   grouping parameter finds a column named `1`. The number `0` stops with a message instead of counting as not set.
   Leading zeros (`01`) are kept on Nextflow 26.04 or in a quoted `-params-file` value, not on the 25.10 command
   line (docs/parameters.md).
+- **`-profile azure` launches on Nextflow 25.10**: it stopped with "Unknown config attribute
+  `azure.activeDirectory`", because `conf/azure.config` had that block with only comments in it. Nextflow 26.10 was not
+  affected.
 - **Cloud profiles submit up to 100 tasks at once** (roadmap Phase 38b): `aws`, `gcp` and `azure` inherited the
   local executor's `queueSize`, which is `--max_cpus`, so a cloud run had at most 16 tasks submitted at a time by
   default. Each now sets its own `queueSize = 100`, as `slurm` does; change it with

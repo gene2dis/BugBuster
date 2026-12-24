@@ -20,6 +20,7 @@
 #   - every database process stored with storeDir has a publishDir of its own,
 #     so conf/base.config's default rule never copies a database into the
 #     results directory (RV14; review R2-01);
+#   - the cloud profiles launch, up to the missing work directory message;
 # and, from the files, every errorStrategy in conf/ (the institutional template
 # is not a profile) carries the prefix.
 #
@@ -162,6 +163,23 @@ for p in gcp gcp,docker; do
 done
 for p in azure azure,docker; do
     expect "${p}" "process.executor = 'azurebatch'" "executor.name = 'azurebatch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
+done
+
+# --- Cloud profiles launch: `nextflow config` does not build the executor's
+# session, so a config the launch rejects resolves without an error above. With
+# no work directory every launch must end in the pipeline's own message
+printf 'sample,r1,r2,s\ntest_sample1,%s,%s,\n' "${REPO_DIR}/tests/data/reads/test_sample1_R1.fastq.gz" \
+    "${REPO_DIR}/tests/data/reads/test_sample1_R2.fastq.gz" > "${TMP_DIR}/samplesheet.csv"
+for p in aws gcp azure; do
+    mkdir "${TMP_DIR}/launch_${p}"
+    (cd "${TMP_DIR}/launch_${p}" && timeout 300 nextflow run "${REPO_DIR}/main.nf" -profile "${p}" -preview \
+        --input ../samplesheet.csv --output out > launch.log 2>&1 || true) &
+done
+wait
+for p in aws gcp azure; do
+    if grep -qF -- "-profile ${p} requires an object-storage work directory: pass --${p}_workdir" "${TMP_DIR}/launch_${p}/launch.log"; then
+        pass "${p}: the launch reaches the work directory check"
+    else fail "${p}: the launch stops before the work directory check: $(grep -a -m1 ERROR "${TMP_DIR}/launch_${p}/launch.log" || tail -3 "${TMP_DIR}/launch_${p}/launch.log")"; fi
 done
 
 # --- Test profile: its own pool, and databases_dir from its output
