@@ -3,17 +3,16 @@
 # -profile slurm on a real Slurm (roadmap Phase 38f): what the profile submits
 # and what it does when Slurm stops a job. CI makes a one-node Slurm with
 # tests/bin/setup_slurm_node.sh; the same in a container, from the repository
-# root (Java and Nextflow must be in the image or mounted; without SYS_PTRACE
-# slurmd cannot measure the memory of another user's job):
-#   docker run --rm --cap-add SYS_PTRACE -h slurm -v "$PWD:/repo:ro" <image> bash -c \
+# root (Java and Nextflow must be in the image or mounted):
+#   docker run --rm -h slurm -v "$PWD:/repo:ro" <image> bash -c \
 #     '/repo/tests/bin/setup_slurm_node.sh && /repo/tests/bin/test_slurm_profile.sh'
 #
 #   1. A stub run of the pipeline with every --slurm_* option succeeds, and each
 #      job has the account, the extra sbatch options and the partition its
 #      requested time and label call for.
 #   2. Without --slurm_queue no partition is named.
-#   3. A job Slurm kills at its time limit, or over its memory (which leaves no
-#      exit status), is retried and succeeds; a retry whose time outgrows the
+#   3. A job Slurm kills at its time limit, or one that is killed whole and leaves
+#      no exit status (a failed node, a memory kill), is retried and succeeds; a retry whose time outgrows the
 #      short partition leaves it; a job sbatch refuses stops the run.
 #   4. A TMPDIR the site sets is mounted in the container; one the node lacks,
 #      which Slurm replaces by /tmp, is not (checked with a stand-in for singularity
@@ -103,9 +102,20 @@ process TIMEOUT {
     label 'process_low'
     script: "[ ${task.attempt} -gt 1 ] || sleep 300"
 }
-process OOM {
+// kills the job's own shell, slurmstepd's child, before it can write .exitcode
+process LOST {
     label 'process_low'
-    script: "[ ${task.attempt} -gt 1 ] || { python3 -c 'import time; x = bytearray(400000000); time.sleep(60)'; }"
+    script: """
+    if [ ${task.attempt} -eq 1 ]; then
+        p=\$\$
+        while [ \$p -gt 1 ]; do
+            up=\$(ps -o ppid= -p \$p | tr -d ' ')
+            case "\$(ps -o args= -p \$up)" in slurmstepd*) kill -9 \$p ;; esac
+            p=\$up
+        done
+        sleep 60
+    fi
+    """
 }
 process REFUSED {
     label 'process_low'
@@ -114,14 +124,13 @@ process REFUSED {
 workflow {
     if (params.probe == 'plain') { OK() }
     if (params.probe == 'refused') { REFUSED() }
-    if (params.probe == 'stopped') { GROWS(); TIMEOUT(); OOM() }
+    if (params.probe == 'stopped') { GROWS(); TIMEOUT(); LOST() }
 }
 EOF
 cat > probe.config <<'EOF'
 params.probe = 'stopped'
 process {
     withName: 'TIMEOUT' { time = { 1.min * task.attempt } }
-    withName: 'OOM' { memory = { 100.MB * task.attempt } }
     withName: 'REFUSED' { queue = 'no_such_partition' }
 }
 EOF
@@ -139,13 +148,13 @@ else fail "partitions of a job retried with more time: ${got}"; fi
 if probe plain --probe plain && [ -n "$(headers work_plain)" ] && [ -z "$(headers work_plain | awk -F'|' '$2 != ""')" ]; then
     pass "without --slurm_queue no partition is named"
 else fail "run without --slurm_queue: $(headers work_plain; tail -3 plain.log)"; fi
-for p in GROWS TIMEOUT OOM; do
+for p in GROWS TIMEOUT LOST; do
     got=$(awk -F'\t' -v p="${p}" 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; next } $c["name"] ~ "^" p { printf "%s(%s) ", $c["status"], $c["exit"] }' stopped.trace)
     if [[ "${got}" =~ ^FAILED\(.*\)\ COMPLETED\(0\)\ $ ]]; then pass "${p}: retried, ${got}"
     else fail "${p}: ${got:-not in the trace}"; fi
 done
-if grep -qE '^FAILED\(-\)' <<< "${got}"; then pass "OOM: the first attempt left no exit status, the case the slurm rule retries"
-else fail "OOM: an exit status where none was expected: ${got}"; fi
+if grep -qE '^FAILED\(-\)' <<< "${got}"; then pass "LOST: the first attempt left no exit status, the case the slurm rule retries"
+else fail "LOST: an exit status where none was expected: ${got}"; fi
 if probe refused --probe refused; then fail "a job sbatch refuses did not stop the run"
 elif grep -qaiE 'invalid partition' refused.log; then pass "a job sbatch refuses stops the run with sbatch's message"
 else fail "refused job: $(tail -5 refused.log)"; fi

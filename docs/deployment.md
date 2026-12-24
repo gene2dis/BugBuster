@@ -58,7 +58,7 @@ Nextflow runs in one long, small job (or a `tmux` session on a login node, where
 allows it) and submits every task as its own SLURM job with `sbatch`. The `slurm` profile
 (`conf/slurm.config`) sets the executor, the partitions, the account and the image cache.
 
-CI tests the profile on a one-node SLURM 23.11 with stub tasks (submission, partitions,
+CI tests the profile on a one-node SLURM (23.11 and 25.11 were used) with stub tasks (submission, partitions,
 retries of stopped jobs, `TMPDIR`). It has not been run on a production cluster since that
 test was added: try a small samplesheet first.
 

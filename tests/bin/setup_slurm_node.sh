@@ -7,7 +7,7 @@
 # The node declares more CPUs and memory than the machine has, so the
 # pipeline's real requests (16 CPUs, 128 GB) are accepted; the stub tasks use
 # next to nothing. Partitions: main (default, 3 days), short (8 h), long and
-# download (10 days). Jobs over their memory request are killed.
+# download (10 days). Memory limits are not enforced.
 #
 set -euo pipefail
 
@@ -40,9 +40,6 @@ SlurmdParameters=config_overrides
 SelectType=select/cons_tres
 SelectTypeParameters=CR_Core_Memory
 SchedulerParameters=sched_interval=2,bf_interval=2
-JobAcctGatherType=jobacct_gather/linux
-JobAcctGatherFrequency=2
-JobAcctGatherParams=OverMemoryKill
 KillWait=5
 NodeName=${host} CPUs=64 RealMemory=600000 State=UNKNOWN
 PartitionName=main Nodes=${host} Default=YES MaxTime=3-00:00:00 State=UP
@@ -50,7 +47,7 @@ PartitionName=short Nodes=${host} MaxTime=08:00:00 State=UP
 PartitionName=long Nodes=${host} MaxTime=10-00:00:00 State=UP
 PartitionName=download Nodes=${host} MaxTime=10-00:00:00 State=UP
 EOF
-# No cgroup is used (proctrack/linuxproc, jobacct_gather/linux), but slurmd 23.11
+# No cgroup is used (proctrack/linuxproc), but slurmd 23.11
 # loads a cgroup plugin all the same: v2 needs systemd or a writable tree, v1 is
 # only loaded
 echo "CgroupPlugin=cgroup/v1" > /etc/slurm/cgroup.conf
