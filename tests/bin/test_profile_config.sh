@@ -44,7 +44,7 @@ pass() { echo "✓ $1"; PASS=$((PASS + 1)); }
 fail() { echo "✗ $1"; FAIL=$((FAIL + 1)); }
 
 PREFIX="task.exitStatus == Integer.MAX_VALUE && task.executor == 'local' ? 'terminate' :"
-PREEMPT="task.exitStatus == ['google-batch': 14, 'azurebatch': 50001][task.executor]"
+PREEMPT="task.exitStatus == ['google-batch': 14, 'azurebatch': 50001, 'slurm': Integer.MAX_VALUE][task.executor]"
 
 resolve() {
     # resolve <profile|-> : the flat config, in ${TMP_DIR}/<name>.txt
@@ -115,10 +115,7 @@ SLURM_LINES=(
     "executor.queueSize = 100"
     "executor.submitRateLimit = '10 sec'"
     "process.maxRetries = 2"
-    "process.queue = 'normal'"
-    "process.'withLabel:process_single'.queue = 'normal'"
     "process.'withLabel:process_single'.time = { 4.h * task.attempt }"
-    "process.'withLabel:process_high'.queue = 'normal'"
     "process.'withLabel:process_high'.cpus = 16"
     "process.'withLabel:process_high'.memory = { 72.GB * task.attempt }"
     "process.'withLabel:process_high'.time = { 72.h * task.attempt }"
@@ -126,12 +123,18 @@ SLURM_LINES=(
 for p in slurm slurm,singularity slurm,apptainer slurm_singularity; do
     expect "${p}" "${SLURM_LINES[@]}"
 done
+# The engine named after slurm is the one in force: 25.10 applies the profiles in
+# the order of the config file, and ran singularity for slurm,apptainer
+for e in singularity apptainer; do
+    expect "slurm,${e}" "${e}.enabled = true" "$([ ${e} = singularity ] && echo apptainer || echo singularity).enabled = false"
+done
 mapfile -t lines < <(engine_on singularity)
 expect slurm_singularity "${lines[@]}" "params.config_profile_name = 'SLURM HPC'"
 
-# --- SLURM partitions by requested time (roadmap Phase 38b, RW11): with a short
-# partition, a process_low job goes there with its 8 h; IntegronFinder, process_low
-# with 24 h, goes to the default one. Read from task-less processes, since
+# --- SLURM partitions by requested time (roadmap Phases 38b, RW11, and 38f): with a
+# short partition, a process_low job goes there with its 8 h; IntegronFinder,
+# process_low with 24 h, goes to the default one. What sbatch gets is checked by
+# test_slurm_profile.sh. Read from task-less processes, since
 # `nextflow config` takes no --slurm_queue_short
 cat > "${TMP_DIR}/probe.nf" <<'EOF'
 process NFCORE_INTEGRONFINDER {

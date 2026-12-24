@@ -1692,8 +1692,7 @@
                 },
                 "slurm_queue": {
                     "type": ["string", "number"],
-                    "description": "Default SLURM partition",
-                    "default": "normal",
+                    "description": "Default SLURM partition (unset: the cluster's own default partition)",
                     "hidden": true
                 },
                 "slurm_queue_short": {
@@ -1706,9 +1705,19 @@
                     "description": "SLURM partition for long jobs",
                     "hidden": true
                 },
+                "slurm_queue_download": {
+                    "type": ["string", "number"],
+                    "description": "SLURM partition for the database downloads (nodes with internet access)",
+                    "hidden": true
+                },
                 "slurm_account": {
                     "type": ["string", "number"],
                     "description": "SLURM account for job submission",
+                    "hidden": true
+                },
+                "slurm_cluster_options": {
+                    "type": ["string", "number"],
+                    "description": "Extra sbatch options for every job, e.g. --slurm_cluster_options='--qos=long --constraint=avx2'",
                     "hidden": true
                 },
                 "slurm_queue_size": {
