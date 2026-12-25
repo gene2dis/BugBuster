@@ -212,8 +212,9 @@ feat(modules): add DIAMOND module for protein alignment
   or memory than the local executor's pool and can never be scheduled (a task killed while
   running reports its signal status, e.g. 137, instead); with `'finish'`, `'retry'` or
   `'ignore'` instead, the run can hang forever waiting for it. A rule that retries listed
-  exit codes also retries the cloud preemption codes,
-  `task.exitStatus == ['google-batch': 14, 'azurebatch': 50001][task.executor]` (as in
+  exit codes also retries the cloud preemption codes and, on slurm, a job that ended without
+  an exit status,
+  `task.exitStatus == ['google-batch': 14, 'azurebatch': 50001, 'slurm': Integer.MAX_VALUE][task.executor]` (as in
   `nextflow.config`'s default rule): a `withLabel` or `withName` rule replaces the default
   one under every profile, so a profile cannot add them. The slurm and cloud profiles set
   only `maxRetries` and leave the rule to `nextflow.config`
@@ -646,6 +647,8 @@ reverted) before relying on it.
   reads (so CI downloads no test reads), the resource-limit override check
   (`test_resource_limits.sh`) and each profile's resolved config
   (`test_profile_config.sh`).
+- **`-profile slurm` on a one-node SLURM** installed on the runner, on the same two Nextflow
+  versions (`test_slurm_profile.sh`): stub tasks and small probes, no containers.
 - **Lint, config and schema checks**: the commands under [Linting](#linting).
 - **nf-test suite** on Nextflow 25.10.7 and the newest release, offline after one step that
   installs the plugins.

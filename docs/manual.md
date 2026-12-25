@@ -2763,8 +2763,14 @@ nextflow run main.nf \
     --include_binning true \
     --max_cpus 32 \
     --max_memory 256.GB \
+    --max_time 168.h \
+    --slurm_queue general \
+    --slurm_account my_allocation \
     -profile slurm,singularity
 ```
+
+Start it from a job script; the [deployment guide](deployment.md#hpc-clusters-slurm) has one, and
+explains the partitions, the image cache and clusters without internet access.
 
 ### Example 7: AWS Batch Execution
 
@@ -2931,7 +2937,9 @@ nextflow run main.nf \
 
 ### 11.2 Institutional Profile
 
-For shared HPC systems, create a reusable institutional profile:
+On a SLURM cluster, `-profile slurm,singularity` with a params file is usually enough
+([deployment guide](deployment.md#hpc-clusters-slurm)). For other shared HPC systems, or settings
+the `--slurm_*` parameters do not cover, create a reusable institutional profile:
 
 ```groovy
 // conf/my_institution.config

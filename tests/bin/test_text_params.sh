@@ -51,6 +51,7 @@ add "--summary_depth_marks 5000000"      ok "--output out --summary_depth_marks 
 add "--summary_batch_label 2024"         ok "--output out --summary_batch_label 2024"
 add "--bowtie_mp 6"                      ok "--output out --bowtie_mp 6"
 add "--slurm_account 12345"              ok "--output out --slurm_account 12345"
+add "--slurm_queue 2024"                 ok "--output out --slurm_queue 2024"
 add "--coassembly_group_by 1"            ok "--output out --assembly_mode coassembly --coassembly_group_by 1 ${META}"
 add "--summary_group_by 1 --summary_order_by 2" ok "--output out --summary_group_by 1 --summary_order_by 2 ${META}"
 add "params file, quoted digits"         ok "--output out -params-file ${TMP_DIR}/quoted.yaml"

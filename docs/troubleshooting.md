@@ -358,8 +358,26 @@ or waits in the queue for a long time.
    the large database downloads), times the attempt, capped by `--max_time` (240 h by default): a retried task gets more time. To
    give one process more from the start, set `time` in its
    `withName` block of a `-c` config (see [Process timeout](#process-timeout)).
-3. Queues, account and other SLURM settings are the `--slurm_*` parameters
-   ([Cloud & HPC Profile Parameters](parameters.md#cloud--hpc-profile-parameters)).
+3. **A job stays pending** (`squeue -u $USER`, last column). `PartitionTimeLimit`: it asks for
+   more time than its partition allows, and will never start; set `--max_time` to the
+   partition's limit or give a longer one with `--slurm_queue_long`, then stop the run and
+   `-resume`. `PartitionConfig`, `ReqNodeNotAvail` or a refusal
+   (`Requested node configuration is not available`): no node has the CPUs or memory; lower
+   `--max_cpus` / `--max_memory`. `Priority` and `Resources` are the normal queue.
+4. **`sbatch` refuses the job**: `invalid partition specified` means a `--slurm_queue*` name is
+   wrong (`sinfo -s` lists them); `Invalid account or account/partition combination` needs
+   `--slurm_account`; a site that asks for a QOS or another option takes it from
+   `--slurm_cluster_options`.
+5. **`terminated for an unknown reason`**: the job ended without an exit status, because its node
+   failed or SLURM killed the whole job (preemption, memory). The task is retried up to two times;
+   `sacct` shows the reason. A run that hits this again and again for one process needs more
+   memory for it.
+6. **`mktemp: failed to create ... No such file or directory`** in a container: the site's
+   `TMPDIR` is not mounted. `-profile slurm` mounts it; a configuration of your own must add
+   it to the engine's `runOptions`.
+7. The `--slurm_*` parameters are listed in
+   [Cloud & HPC Profile Parameters](parameters.md#cloud--hpc-profile-parameters), and the
+   [deployment guide](deployment.md#hpc-clusters-slurm) goes through a cluster run step by step.
 
 ### Work directory not empty after a successful `low_disk` run
 

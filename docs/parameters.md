@@ -1426,12 +1426,16 @@ These parameters are read by the execution profiles in `conf/` (`-profile aws`, 
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `--slurm_queue` | `normal` | Default partition |
-| `--slurm_queue_short` / `--slurm_queue_long` | — | Partitions for the short jobs (`process_single`, `process_low`) and the long ones (`process_high`); time limits come from the resource labels (4, 8, 24 and 72 h, times the attempt). Exception: IntegronFinder is a `process_low` job that asks for 24 h, so it goes to `--slurm_queue` |
+| `--slurm_queue` | — | Default partition; unset, no partition is named and SLURM uses the cluster's own default |
+| `--slurm_queue_short` / `--slurm_queue_long` | — | Partitions for the tasks that ask for up to 8 h and for more than 24 h (label time times the attempt); unset, `--slurm_queue` |
+| `--slurm_queue_download` | — | Partition for the database downloads, for clusters where only some nodes reach the internet; unset, by time as above |
 | `--slurm_account` | — | Account for job submission |
+| `--slurm_cluster_options` | — | Other `sbatch` options for every job; join with `=`: `--slurm_cluster_options='--qos=long --constraint=avx2'` |
 | `--slurm_queue_size` | `100` | Executor queue size (jobs queued or running at once) |
 | `--singularity_cache` | — | Singularity/Apptainer image cache directory |
 | `--singularity_run_options` | — | Extra singularity/apptainer run options |
+
+Step-by-step guide: [`deployment.md`, HPC Clusters (SLURM)](deployment.md#hpc-clusters-slurm).
 
 ---
 
