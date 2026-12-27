@@ -763,6 +763,18 @@ check_grep "arg_contig_level_report: Viruses (acellular root) is the superkingdo
     "^test_sample2	k141_231	[^	]*	[^	]*	[^	]*	[^	]*	Viruses	Uroviricota	Caudoviricetes	Crassvirales	Suoliviridae	Cohcovirus		genus	"
 check_grep "arg_contig_level_report: unclassified contig kept with empty ranks" "Contig_tax_and_arg_prediction.tsv" \
     "^test_sample2	k141_456		[^	]*	[^	]*	[^	]*								unclassified	0.0	"
+# Roadmap Phase 41a, RX10: DeepARG's names were read with pandas' own types, so an ARG called 0123 came out as 123
+# and a class called NA came out blank
+ACR_TXT="${WORK}/arg_contig_level_report_text_names"
+mkdir -p "${ACR_TXT}"
+cp "${ACR_WORK}"/*.blobDB.table.txt "${ACR_WORK}"/*_classifications.tsv "${ACR_TXT}/"
+awk -F '\t' -v OFS='\t' 'NR > 1 { $1 = "0123"; $5 = "NA" } { print }' \
+    "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG" \
+    > "${ACR_TXT}/test_sample2_contigs_deep_arg.out.mapping.ARG"
+NEXT_WORKDIR="${ACR_TXT}"
+expect_pass "arg_contig_level_report: DeepARG names that read as a number or a missing value" arg_contig_level_report.py
+check_grep "arg_contig_level_report: they stay text" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	0123	NA	YP_002269113"
 ACR_NOTAX="${WORK}/arg_contig_level_report_notax"
 mkdir -p "${ACR_NOTAX}"
 cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \

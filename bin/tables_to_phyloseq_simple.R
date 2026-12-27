@@ -95,6 +95,26 @@ if (nrow(tax_data) != nrow(otu_data)) {
   quit(status = 1)
 }
 
+# phyloseq() keeps only the taxa and samples its tables share, with no message, stops on an empty table with an
+# error that names neither file nor cause, and takes a blank count as NA
+if (nrow(otu_data) == 0 || ncol(otu_data) == 0) {
+  cat("Error: the OTU table", otu_file, "holds no", if (nrow(otu_data) == 0) "taxon" else "sample",
+      "- there is nothing to convert\n")
+  quit(status = 1)
+}
+if (!setequal(rownames(otu_data), rownames(tax_data))) {
+  cat("Error: the taxonomy table and the OTU table do not hold the same taxa\n")
+  quit(status = 1)
+}
+if (!setequal(colnames(otu_data), rownames(sample_data))) {
+  cat("Error: the sample table and the OTU table do not hold the same samples\n")
+  quit(status = 1)
+}
+if (!all(vapply(otu_data, is.numeric, logical(1))) || anyNA(otu_data)) {
+  cat("Error: the OTU table", otu_file, "has a blank or non-numeric value\n")
+  quit(status = 1)
+}
+
 cat("Creating phyloseq object...\n")
 
 # Convert to phyloseq components

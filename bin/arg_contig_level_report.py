@@ -470,7 +470,9 @@ def main():
     arg_dfs = []
     for file in deeparg_files:
         sample_name = file.split('_contigs_deep_arg')[0]
-        df = pd.read_csv(file, sep='\t')
+        # names as text: an ARG or class pandas reads as a number or a missing
+        # value (NA) would change or go blank
+        df = read_table(file, ['#ARG', 'read_id', 'predicted_ARG-class', 'best-hit'], sep='\t')
         df['Sample'] = sample_name
         arg_dfs.append(df)
 

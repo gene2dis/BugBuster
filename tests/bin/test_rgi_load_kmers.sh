@@ -76,6 +76,23 @@ fi
 check "warning names the missing file" grep -q "WARNING: wildcard/31_kmer_db.json not found" load31.log
 check "nothing loaded for k=31" test ! -e localDB/31mer_database.json
 
+# RGI_LOAD's own decompression of the WildCARD archive (roadmap Phase 41a, RX10): "gunzip wildcard/*.gz || true"
+# went on with a damaged file, and the index was built without it. The lines are taken from the module
+sed -n '/# Decompress all files/,/# Get CARD version from JSON/p' "${REPO_DIR}/modules/local/rgi_load/main.nf" \
+    | sed -e '$d' -e 's/\\\$/$/g' > decompress.sh
+check "RGI_LOAD's decompression lines found" grep -q gunzip decompress.sh
+mkdir -p archive_ok/wildcard archive_bad/wildcard archive_plain/wildcard
+echo ok | gzip > archive_ok/wildcard/a.fasta.gz
+echo ok | gzip > archive_bad/wildcard/a.fasta.gz
+echo "not gzip" > archive_bad/wildcard/b.fasta.gz
+echo ok > archive_plain/wildcard/a.fasta
+decompress() { (cd "$1" && bash -ue -o pipefail ../decompress.sh > decompress.log 2>&1); }
+check "WildCARD files are decompressed" bash -c "cd archive_ok && bash -ue ../decompress.sh && test -s wildcard/a.fasta"
+if decompress archive_bad; then check "a damaged WildCARD file stops RGI_LOAD" false; else check "a damaged WildCARD file stops RGI_LOAD" true; fi
+check "an archive without .gz files is taken as it is" decompress archive_plain
+check "every RGI_LOAD download is retried" \
+    bash -c "! grep 'wget ' '${REPO_DIR}/modules/local/rgi_load/main.nf' | grep -v -- '--tries=5'"
+
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

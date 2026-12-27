@@ -1729,6 +1729,12 @@ bold label names the full entry below (search for it).
   category in the drug-class and mechanism plots (42 bars for 27 classes in one run); names are trimmed now. An RGI
   table that cannot be read stops the task with the file's name; it was left out with exit status 0.
   `RGI_summary_report.csv` is unchanged. The code is now `bin/rgi_report.py`.
+- **Smaller fixes** (roadmap Phase 41a):
+  - The CARD download retries, and a damaged WildCARD file stops `RGI_LOAD`; it was skipped and the index built without it.
+  - `Contig_tax_and_arg_prediction.tsv` keeps an ARG or class name that reads as a number or as `NA`.
+  - `--create_phyloseq_rds` stops with a message on an empty table, a blank count, or tables that hold different taxa or
+    samples; `phyloseq()` dropped what did not match without one.
+  - A run that stops on a samplesheet row leaves the `pipeline_info/` files of the earlier run in `--output`.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.

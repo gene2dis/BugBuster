@@ -93,6 +93,29 @@ else
     ko "row-count mismatch: wrong message ($(tail -2 "${TMP_DIR}/bad.log"))"
 fi
 
+# Roadmap Phase 41a, RX10: tables phyloseq() takes without a message (a blank count is NA; taxa and samples the
+# tables do not share are dropped), and an empty table, which stops it with an error that names no cause
+refused() {
+    # refused <desc> <message> <otu> <tax> <meta>
+    if in_image Rscript /pipeline_bin/tables_to_phyloseq_simple.R "$3" "$4" "$5" bad.RDS > "${TMP_DIR}/bad.log" 2>&1; then
+        ko "$1: the script succeeded"
+        rm -f "${TMP_DIR}/bad.RDS"
+    elif grep -q "$2" "${TMP_DIR}/bad.log" && [ ! -e "${TMP_DIR}/bad.RDS" ]; then
+        ok "$1 stops the script with its message, no RDS"
+    else
+        ko "$1: wrong message ($(tail -2 "${TMP_DIR}/bad.log"))"
+    fi
+}
+printf '\tsample1\tNA\n562\t610.0\t\nNA\t5.0\t0.0\n1280\t0.0\t420.0\n' > "${TMP_DIR}/otu_blank.tsv"
+printf '\tsample1\tNA\n' > "${TMP_DIR}/otu_empty.tsv"
+printf '\tKingdom\tGenus\tSpecies\n' > "${TMP_DIR}/tax_empty.tsv"
+sed 's/^1280\t/1281\t/' "${TMP_DIR}/tax.tsv" > "${TMP_DIR}/tax_other.tsv"
+printf '\tsample_name\nsample1\tsample1\nsample9\tsample9\n' > "${TMP_DIR}/meta_other.tsv"
+refused "a blank count" "has a blank or non-numeric value" otu_blank.tsv tax.tsv meta.tsv
+refused "an OTU table without taxa" "holds no taxon" otu_empty.tsv tax_empty.tsv meta.tsv
+refused "a taxonomy table of other taxa" "do not hold the same taxa" otu.tsv tax_other.tsv meta.tsv
+refused "a sample table of other samples" "do not hold the same samples" otu.tsv tax.tsv meta_other.tsv
+
 if in_image Rscript /pipeline_bin/tables_to_phyloseq_simple.R otu.tsv > "${TMP_DIR}/args.log" 2>&1; then
     ko "too few arguments: the script succeeded"
 elif grep -q "Error: Insufficient arguments" "${TMP_DIR}/args.log"; then
