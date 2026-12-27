@@ -1700,6 +1700,8 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **A run without bins, or with one binner that found none, no longer stops the summary** (roadmap Phase 41a):
+  `CHECKM2_BATCH`'s empty and stub reports had the 12 columns of an older CheckM2; they have the 14 of 1.1.0.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.

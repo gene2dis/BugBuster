@@ -2376,6 +2376,22 @@ fl = t("st_asm_out", "function_contig_long")
 assert len(fl) == len(fa) and "abundance_native" not in fl.columns
 assert set(fl.loc[fl["backend"] == "run_dbcan", "ontology"]) == {"cazy_dbcan"}
 PYEOF
+# A run with one binner and no bin (roadmap Phase 41a, RX2): CHECKM2_BATCH's own report has a header row only, taken
+# from the module here. It had the 12 columns of an older CheckM2 and the summary stopped on the missing
+# Total_Contigs. The stub's rows have as many fields as its header
+make_results nobin/results sampleA
+mkdir -p nobin/results/04_binning/per_sample/sampleA/quality/checkm2
+CKM="${REPO_DIR}/modules/local/checkm2_batch/main.nf"
+printf "$(sed -n 's/^.*empty_header = "\(.*\)"$/\1/p' "${CKM}" | sed 's/\\\\/\\/g')" \
+    > nobin/results/04_binning/per_sample/sampleA/quality/checkm2/sampleA_metabat_quality_report.tsv
+check "CHECKM2_BATCH's report without bins: the summary finishes" \
+    documented nobin_out --results nobin/results --min-clean-pairs 10000
+stub_fields() {
+    [ "$(sed -n "s/^ *printf '\(\(Name\|bin\.[12]\)\\\\\\\\t.*\)' >.*/\1/p" "${CKM}" | sed 's/\\\\t/\t/g' \
+        | awk -F'\t' '{print NF}' | tr '\n' ' ')" = "14 14 14 " ]
+}
+check "CHECKM2_BATCH's stub report has CheckM2's 14 fields in every row" stub_fields
+
 # MAG depth from the per-sample bin depth table (roadmap Phase 15, B1: BIN_DEPTH in both modes), which takes the
 # place of the contig-table coverage the run above falls back to (results without that table)
 cp -r st_asm st_asm_bd

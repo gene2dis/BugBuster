@@ -40,6 +40,13 @@ nextflow_process {
             def reports = process.out.all_reports.get(0)[1].collect { f -> new File(f.toString()).name }.sort()
             assert reports == ['S1_comebin_quality_report.tsv', 'S1_metabat_quality_report.tsv',
                                'S2_comebin_quality_report.tsv', 'S2_metabat_quality_report.tsv']
+            // The no-bin report has the columns of a real CheckM2 1.1.0 report: with
+            // the 12 columns of an older version (no Total_Contigs, no
+            // Max_Contig_Length) results_summary.py stopped on it (roadmap Phase 41a, RX2)
+            def real = new File("${projectDir}/tests/data/summary/stages/assembly/04_binning/per_sample/sampleA/quality/checkm2/sampleA_binette_quality_report.tsv")
+            process.out.all_reports.get(0)[1].each { f ->
+                assert new File(f.toString()).readLines() == [real.readLines()[0]]
+            }
             def log = path(process.out.versions.get(0)).parent.resolve('.command.log').text
             assert log.contains("Processing bin_2/comebin_res_bins -> sample_id=S2, binner=comebin")
             // the Python heredoc's tab-only indentation left END_VERSIONS
