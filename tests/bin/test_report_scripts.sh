@@ -323,6 +323,23 @@ check_grep "bin_quality: refined table has Binette MAG" "Refined_Mag_quality_tab
 check_file "bin_quality: quality plot created" "Total_bins_quality_plot.png"
 check_file "bin_quality: quality plot as PDF" "Total_bins_quality_plot.pdf"
 
+# Roadmap Phase 41a, RX6: Mid has the limits of the summary's medium tier (contamination below 10 %, it was 5 %), and
+# a bin named like a number keeps its name
+BQ_CLASS="${WORK}/bin_quality_classes"
+mkdir -p "${BQ_CLASS}"
+printf 'Name\tCompleteness\tContamination\nb1\t95.0\t5.0\nb2\t95.0\t7.5\nb3\t50.0\t9.99\nb4\t99.0\t10.0\nb5\t49.9\t0.0\n' \
+    > "${BQ_CLASS}/s1_binette_quality_report.tsv"
+printf 'Name\tCompleteness\tContamination\n007\t60.0\t6.0\n' > "${BQ_CLASS}/s2_metabat_quality_report.tsv"
+NEXT_WORKDIR="${BQ_CLASS}"
+expect_pass "bin_quality: classes at their limits" bin_quality_report.py
+check_grep "bin_quality: 95 % / 5 % is High" "All_Mag_quality_table.csv" "^s1,Binette,b1,High,"
+check_grep "bin_quality: 95 % / 7.5 % is Mid" "All_Mag_quality_table.csv" "^s1,Binette,b2,Mid,"
+check_grep "bin_quality: 50 % / 9.99 % is Mid" "All_Mag_quality_table.csv" "^s1,Binette,b3,Mid,"
+check_grep "bin_quality: 99 % / 10 % is Low" "All_Mag_quality_table.csv" "^s1,Binette,b4,Low,"
+check_grep "bin_quality: 49.9 % is Low" "All_Mag_quality_table.csv" "^s1,Binette,b5,Low,"
+check_grep "bin_quality: a bin named 007 keeps its name" "All_Mag_quality_table.csv" "^s2,Metabat,007,Mid,"
+check_grep "bin_quality: the figure's legend states the limits" "Total_bins_quality_plot.svg" "contamination &lt; 10 %"
+
 BQ_EMPTY="${WORK}/bin_quality_empty"
 mkdir -p "${BQ_EMPTY}"
 printf 'Name\tCompleteness\tContamination\n' > "${BQ_EMPTY}/sampleA_semibin_quality_report.tsv"
@@ -359,6 +376,15 @@ check_grep "bin_tax: MAG row with parsed ranks" "MAGs_tax_summary.csv" \
     "^sampleA,bin.1,GCF_000009045.1,Bacteria,Bacillota,Bacilli,Bacillales,Bacillaceae,Bacillus,Bacillus subtilis$"
 check_file "bin_tax: taxonomy plot created" "MAGs_tax_plot.png"
 check_file "bin_tax: taxonomy plot source data" "MAGs_tax_plot.csv"
+
+# Roadmap Phase 41a, RX6: a sample id that holds _gtdbtk_, and a bin named like a number
+BT_ID="${WORK}/bin_tax_ids"
+mkdir -p "${BT_ID}"
+printf 'user_genome\tclassification\tclosest_genome_reference\n007\td__Bacteria;p__Bacillota;c__Bacilli;o__Bacillales;f__Bacillaceae;g__Bacillus;s__Bacillus subtilis\tGCF_000009045.1\n' \
+    > "${BT_ID}/lake_gtdbtk_2_gtdbtk_bac120.tsv"
+NEXT_WORKDIR="${BT_ID}"
+expect_pass "bin_tax: sample id holding _gtdbtk_, bin named 007" bin_tax_report.py
+check_grep "bin_tax: both names whole" "MAGs_tax_summary.csv" "^lake_gtdbtk_2,007,GCF_000009045.1,Bacteria,"
 
 BT_LEGACY="${WORK}/bin_tax_legacy"
 mkdir -p "${BT_LEGACY}"

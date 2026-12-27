@@ -1419,7 +1419,7 @@ PITFALLS = [
     "genomes are missing, and DeepARG calls below 80 % identity are common. Under co-assembly the contig depth is "
     "pooled over all samples; arg_contig_abundance gives each sample's reads on the gene.",
     "MAG quality: the mags quality_tier is MIMAG; the High/Mid/Low classes of the run's 04_binning plots and tables "
-    "are another, older scheme. MAGs of different per-sample assemblies are not dereplicated unless --dereplicate_mags ran "
+    "come from CheckM2 alone, so High there is not the MIMAG high tier. MAGs of different per-sample assemblies are not dereplicated unless --dereplicate_mags ran "
     "(mag_clusters).",
     "MAG depth (mag_abundance) is MetaBAT2's contig depth (alignments at >= 97 % identity) averaged over the MAG's "
     "contigs weighted by their length, the same in both assembly modes; compare samples with pct_sample_bases "

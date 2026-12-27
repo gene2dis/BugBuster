@@ -14,6 +14,7 @@ import pandas as pd
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import figure_style as fs  # noqa: E402
+from id_columns import read_table  # noqa: E402
 
 fs.setup()
 import matplotlib.pyplot as plt  # noqa: E402
@@ -26,10 +27,11 @@ TABLE_COLUMNS = ['Sample', 'Binner', 'Bin name', 'Quality classify', 'Completene
 
 
 def classify_quality(row):
-    """Classify bin quality based on completeness and contamination."""
+    """Bin class from CheckM2's completeness and contamination. Mid takes the limits of the summary's medium tier
+    (MIMAG, mimag_tier() in summary_mags.py): contamination below 10 %, not 5 % (roadmap Phase 41a, RX6)."""
     if row['Completeness'] >= 90 and row['Contamination'] <= 5:
         return 'High'
-    elif row['Completeness'] >= 50 and row['Contamination'] <= 5:
+    elif row['Completeness'] >= 50 and row['Contamination'] < 10:
         return 'Mid'
     else:
         return 'Low'
@@ -57,7 +59,8 @@ def main():
             print(f"WARNING: Could not parse filename {file}, skipping", file=sys.stderr)
             continue
         
-        df = pd.read_csv(file, sep='\t')
+        # bin names as text, whatever they look like
+        df = read_table(file, ['Name'], sep='\t')
         
         # Skip empty files (only header, no data rows)
         if len(df) == 0:
@@ -141,7 +144,8 @@ def main():
                            color=colors[quality], s=6, lw=0, alpha=0.8)
                 ax.scatter([xmax] * int(above.sum()), subset.loc[above, 'Completeness'], marker='>',
                            color=colors[quality], s=10, lw=0, clip_on=False)
-        ax.axvline(x=5, color='#555555', linestyle=':', linewidth=0.5, zorder=0)
+        for x in (5, 10):
+            ax.axvline(x=x, color='#555555', linestyle=':', linewidth=0.5, zorder=0)
         for y in (50, 90):
             ax.axhline(y=y, color='#555555', linestyle=':', linewidth=0.5, zorder=0)
         ax.set_xlim(0, xmax)
@@ -151,8 +155,8 @@ def main():
                      fontweight='normal')
     axes[0].set_ylabel('completeness (%)')
     legend_labels = ['High (completeness >= 90 %, contamination <= 5 %)',
-                     'Mid (completeness 50-90 %, contamination <= 5 %)',
-                     'Low (completeness < 50 % or contamination > 5 %)']
+                     'Mid (not High; completeness >= 50 %, contamination < 10 %)',
+                     'Low (completeness < 50 % or contamination >= 10 %)']
     handles = [Line2D([], [], ls='', marker='o', markersize=3, color=colors[q], label=lab)
                for q, lab in zip(['High', 'Mid', 'Low'], legend_labels)]
     if worst > xmax:

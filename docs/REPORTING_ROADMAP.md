@@ -172,7 +172,8 @@ The binning reports are `bin/bin_quality_report.py`, `bin/bin_tax_report.py` and
   run (45 MAGs), 3 are MIMAG high (most lack a complete rRNA set); its 4 "Low" MAGs are MIMAG medium
   (contamination 5-10 %).
   - **Fixed (Phase 11b):** the summary's `mags` table gives MIMAG tiers, with rRNA and tRNA genes from Bakta
-    (`tier_basis`; without Bakta at most medium). The stage classes stay as they are (owner decision).
+    (`tier_basis`; without Bakta at most medium). The stage classes come from CheckM2 alone; since Phase 41a
+    Mid has the medium tier's limits (contamination below 10 %, owner decision), so those 4 MAGs are Mid.
   - **Fixed:** the plot legend said "Completeness <50%, Contamination >5%" for Low while the code applies OR; it now
     says "or".
 - **Missing dimensions: verified, superseded.** `Mag_quality_summary.csv` has no sample and `Bin_summary.csv` no

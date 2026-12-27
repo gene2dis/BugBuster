@@ -15,6 +15,7 @@ import pandas as pd
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import figure_style as fs  # noqa: E402
+from id_columns import read_table  # noqa: E402
 
 fs.setup()
 import matplotlib.pyplot as plt  # noqa: E402
@@ -62,8 +63,9 @@ def main():
     # Read and process all taxonomy files
     all_tax_reports = []
     for file in tax_files:
-        sample_name = file.split('_gtdbtk_')[0]
-        df = pd.read_csv(file, sep='\t')
+        # the last _gtdbtk_ is the file's own; one before it belongs to the sample id. Bin names as text
+        sample_name = file.rsplit('_gtdbtk_', 1)[0]
+        df = read_table(file, ['user_genome'], sep='\t')
         
         # Skip empty files (only header, no data rows)
         if len(df) == 0:

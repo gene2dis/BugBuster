@@ -1715,6 +1715,9 @@ bold label names the full entry below (search for it).
 - **Reads or genomes with the same file name in different folders** (roadmap Phase 41a): `--assembly_mode coassembly
   --quality_control false` and `--custom_host_fasta` lists stopped with a file name collision. Co-assembly also takes
   hyphenated read names (`sample-R1.fastq.gz`, `sample-R1_001.fastq.gz`); names that already worked keep their role.
+- **Quality class `Mid` of the bin report** (roadmap Phase 41a, owner decision): completeness >= 50 % and
+  contamination < 10 %, the limits of the summary's medium tier; it was contamination <= 5 %, so bins of 5-10 % were
+  `Low` in `Bin_quality_report.csv` / `Mag_quality_summary.csv` and medium in `mags`. Bin names are read as text.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.
