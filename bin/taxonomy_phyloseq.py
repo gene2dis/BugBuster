@@ -115,7 +115,10 @@ class PhyloseqTableGenerator:
         per_sample_counts = {}
         tax_rows = {}
 
-        for report_file in report_files:
+        # by file name, as the sylph and mOTUs parsers do: the pipeline lists the
+        # files by work directory, so the sample columns (and the taxa's rows)
+        # changed place between two fresh runs (roadmap Phase 41a, RX11)
+        for report_file in sorted(report_files, key=lambda f: f.name):
             sample_name = report_file.name
             for suffix in ('.txt', '_bracken', '.report', '.kraken2'):
                 if sample_name.endswith(suffix):
@@ -198,7 +201,8 @@ class PhyloseqTableGenerator:
         """
         all_data = []
 
-        for gather_file in gather_files:
+        # by file name, as in parse_kraken_reports
+        for gather_file in sorted(gather_files, key=lambda f: f.name):
             try:
                 # genome names and lineages as text: a digit-only name was a
                 # number and an empty lineage a float NaN (R6-10)

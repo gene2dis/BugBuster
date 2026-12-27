@@ -1735,6 +1735,18 @@ bold label names the full entry below (search for it).
   - `--create_phyloseq_rds` stops with a message on an empty table, a blank count, or tables that hold different taxa or
     samples; `phyloseq()` dropped what did not match without one.
   - A run that stops on a samplesheet row leaves the `pipeline_info/` files of the earlier run in `--output`.
+- **The Kraken2 and sourmash taxonomy tables have the same order in every run** (roadmap Phase 41a): the Kraken2 sample
+  columns (and so the rows of its `*_sample_metadata.tsv`) and the taxa's rows of its tables and of sourmash's
+  `*_tax_table.tsv` followed the tasks' work directories and differed between two fresh runs. They follow the sample
+  names now; the values are unchanged.
+- **One-time effect of Phase 41a on `-resume`:** the first `-resume` with this release repeats every task whose script
+  changed, and what depends on it. `QFILTER` passes the reads on, so with `--quality_control true` that is everything
+  after fastp, assembly and binning included. With `--quality_control false`: `MEGAHIT`, `BBNORM`, `BBMAP` and everything
+  after the assembly (among them `CHECKM2_BATCH`, `BIN_QUALITY_REPORT`, `BIN_TAX_REPORT`, `BIN_ARG_SPLIT`,
+  `ARG_FASTA_FORMATTER`, `ARG_CONTIG_LEVEL_REPORT`, `METAL_BIOCIDE_GENES`, `METAL_BIOCIDE_CONTIG_REPORT`), and the report
+  tasks `READS_REPORT`, `TAXONOMY_REPORT`, `TAXONOMY_PHYLOSEQ`, `PHYLOSEQ_CONVERTER`, `RGI_REPORT` and
+  `RESULTS_SUMMARY`. An index built from `--custom_host_fasta` is built again; databases already in `--databases_dir` are
+  not downloaded or built again.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.
