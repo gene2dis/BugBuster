@@ -1718,6 +1718,10 @@ bold label names the full entry below (search for it).
 - **Quality class `Mid` of the bin report** (roadmap Phase 41a, owner decision): completeness >= 50 % and
   contamination < 10 %, the limits of the summary's medium tier; it was contamination <= 5 %, so bins of 5-10 % were
   `Low` in `Bin_quality_report.csv` / `Mag_quality_summary.csv` and medium in `mags`. Bin names are read as text.
+- **A sample dropped by `--min_read_sample` is marked as dropped** (roadmap Phase 41a): `Reads_report.csv` and
+  `Reads_report_taxonomy.csv` gave it 0 clean reads. Its clean reads are blank now, and a new last column `Status`,
+  written only when a sample was dropped, says `dropped (--min_read_sample)` or `kept`. The summary lists the sample
+  under Attention. With `--quality_control false` the option has no effect, and a launch warning says so.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.

@@ -182,14 +182,29 @@ def whole_counts(df):
     return df
 
 
+def reads_report_path(root):
+    path = root / "02_taxonomy" / "tables" / "Reads_report_taxonomy.csv"
+    if not path.exists():
+        path = root / "01_quality_control" / "summary" / "Reads_report.csv"
+    return path if path.exists() else None
+
+
+def load_dropped_samples(root):
+    """Samples --min_read_sample dropped after fastp: the reads report's Status column, which exists only in a run
+    that dropped one (roadmap Phase 41a, RX7)."""
+    path = reads_report_path(root)
+    if path is None or "Status" not in pd.read_csv(path, nrows=0).columns:
+        return []
+    df = read_table(path, ["Id", "Status"])
+    return df.loc[df["Status"].str.startswith("dropped"), "Id"].tolist()
+
+
 def load_reads_report(root):
     """Read counts per step; with a taxonomic profiler, TAXONOMY_REPORT's copy (02_taxonomy/tables/
     Reads_report_taxonomy.csv) adds the classified fraction. Results from before it had its own name may hold
     that copy at the QC path instead."""
-    path = root / "02_taxonomy" / "tables" / "Reads_report_taxonomy.csv"
-    if not path.exists():
-        path = root / "01_quality_control" / "summary" / "Reads_report.csv"
-    if not path.exists():
+    path = reads_report_path(root)
+    if path is None:
         return None
     # Id and the profiler's "<Tool> DB" label as text: a digit-only label
     # was read as a number and taken for the last read-count step (R5-07)
@@ -403,7 +418,7 @@ def outside_comparison(calls_by, comparison):
 
 
 def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_samples=(), min_coverage=None,
-                    empty_asm=(), dropped_profilers=(), arg_depth=None, named=None):
+                    empty_asm=(), dropped_profilers=(), arg_depth=None, named=None, dropped_samples=()):
     """Short findings for the report header: [(kind, text, anchor)].
 
     named: a list that receives, per finding and in the same order, the samples it names (the per-sample report
@@ -468,6 +483,12 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
             flags.append((kind, text + (f" - {note}" if note else ""), "compare" if kind != "tier1" and
                           comparison is not None else "args"))
             named.append(list(sub["sample"]))
+    if dropped_samples:
+        n = len(dropped_samples)
+        flags.append(("dropped_samples", f"{n} sample{'s' if n > 1 else ''} dropped after fastp: "
+                                         f"{', '.join(dropped_samples)} (fewer reads than --min_read_sample): no clean "
+                                         "read count and no results after read QC", "qc"))
+        named.append(list(dropped_samples))
     if low_samples:
         flags.append(("low_depth", f"{len(low_samples)} low-depth sample{'s' if len(low_samples) > 1 else ''}: "
                                    f"{', '.join(low_samples)} (absence of a gene or taxon there is not informative)",
@@ -927,6 +948,7 @@ def main(argv=None):
         fig_cols, fig_groups = order, [""] * len(order)
 
     # ---- QC
+    dropped_samples = {s for b in batches for s in load_dropped_samples(b["root"])}
     reads = [b["reads"] for b in batches if b["reads"] is not None]
     if reads:
         r = pd.concat(reads).set_index("sample")
@@ -1544,7 +1566,8 @@ def main(argv=None):
                                            summary.get("low_coverage_samples", ()), args.min_nonpareil_coverage,
                                            summary.get("empty_assemblies", ()),
                                            summary.get("taxonomy_dropped", ()), summary.get("arg_depth"),
-                                           named=summary["attention_samples"])
+                                           named=summary["attention_samples"],
+                                           dropped_samples=[s for s in order if s in dropped_samples])
 
     qc_lead = ["batch"] + meta_cols
     qc = whole_counts(samples[qc_lead + [c for c in samples.columns if c not in qc_lead]].copy())

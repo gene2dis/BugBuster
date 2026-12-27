@@ -310,6 +310,7 @@ def caveats(ctx):
 
 FLAG_TITLES = {"tier1": "Tier 1 genes", "single": "Tier 1 genes found by one method only",
                "homolog": "Tier 1 calls that may be commensal relatives", "low_depth": "Depth",
+               "dropped_samples": "Samples dropped by --min_read_sample",
                "low_coverage": "Sequencing coverage (Nonpareil)", "empty_assembly": "Assemblies without contigs",
                "low_arg_saturation": "ARG sequencing depth",
                "profiler_left_out": "Taxonomic profilers left out"}
@@ -699,8 +700,8 @@ def build(ctx, assets):
         cards.append((s["n_species"], "species detected (any sample)", False))
     ov.lists["cards"] = [{"value": fmt(v), "label": lab, "warn": bool(w)} for v, lab, w in cards]
     att = []
-    for kind in ("tier1", "single", "homolog", "low_depth", "low_coverage", "low_arg_saturation", "empty_assembly",
-                 "profiler_left_out"):
+    for kind in ("tier1", "single", "homolog", "dropped_samples", "low_depth", "low_coverage", "low_arg_saturation",
+                 "empty_assembly", "profiler_left_out"):
         sub = [f for f in s.get("attention", []) if f[0] == kind]
         if sub:
             att.append({"kind": kind, "title": FLAG_TITLES[kind],

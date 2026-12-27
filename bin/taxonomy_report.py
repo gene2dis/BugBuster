@@ -233,6 +233,12 @@ class TaxonomyReportGenerator:
                 f"Required reads report {reads_report_path} is missing or "
                 f"unreadable: {e}"
             )
+        # A sample dropped by --min_read_sample has blank clean reads, which
+        # makes pandas read the column as floats: counts stay whole numbers
+        for col in reads_report.columns:
+            values = reads_report[col]
+            if pd.api.types.is_float_dtype(values) and values.isna().any() and (values.dropna() % 1 == 0).all():
+                reads_report[col] = values.astype('Int64')
         
         # Merge on 'Id' column
         # Use suffixes to handle any overlapping columns

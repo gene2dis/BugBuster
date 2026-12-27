@@ -318,7 +318,7 @@ bare number.
 - **Type**: Integer
 - **Default**: `0`
 - **Minimum**: `0`
-- **Description**: Minimum number of reads per sample after fastp filtering, counted as single reads: R1 + R2 of the paired files (fastp's `after_filtering` total), so twice the read pairs; singleton reads do not count. Samples below it are dropped with a warning before decontamination. `0` disables the filter. Only with `--quality_control true` (the default): the filter is part of the QC step. Not the unit of the summary's `--summary_min_clean_pairs`, which counts read pairs after decontamination.
+- **Description**: Minimum number of reads per sample after fastp filtering, counted as single reads: R1 + R2 of the paired files (fastp's `after_filtering` total), so twice the read pairs; singleton reads do not count. Samples below it are dropped with a warning before decontamination; `Reads_report.csv` marks them in a `Status` column with blank clean reads, and the summary lists them under Attention. `0` disables the filter. Only with `--quality_control true` (the default): the filter is part of the QC step, and with `false` a launch warning says it has no effect. Not the unit of the summary's `--summary_min_clean_pairs`, which counts read pairs after decontamination.
 - **Example**: `--min_read_sample 20000000` (keeps samples with at least 10 M read pairs after fastp)
 
 ---

@@ -66,6 +66,7 @@ nextflow_pipeline {
                 output = "${outputDir}"
                 quality_control    = false
                 nonpareil          = true
+                min_read_sample    = 1000
                 assembly_mode      = "none"
                 taxonomic_profiler = "none"
                 results_summary    = false
@@ -77,6 +78,8 @@ nextflow_pipeline {
         then {
             assert workflow.success
             assert workflow.trace.tasks().count { task -> task.name.startsWith("QC:NONPAREIL (") } == 2
+            // the threshold is compared with fastp's reads: without fastp it was ignored in silence (Phase 41a, RX7)
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("--min_read_sample 1000 has no effect with --quality_control false")
             assert path("${outputDir}/01_quality_control/nonpareil/test_sample1/test_sample1_nonpareil.tsv").exists()
         }
     }

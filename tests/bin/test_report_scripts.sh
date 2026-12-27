@@ -126,6 +126,17 @@ check_grep() {
     fi
 }
 
+check_no_grep() {
+    # check_no_grep <desc> <path-relative-to-last-workdir> <pattern>: the file exists and holds no match
+    if [ -e "${LAST_WORKDIR}/$2" ] && ! grep -q "$3" "${LAST_WORKDIR}/$2"; then
+        echo "✓ $1"
+        PASS=$((PASS + 1))
+    else
+        echo "✗ $1 — '$3' found in $2 (or no such file)"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
 check_file() {
     # check_file <desc> <path-relative-to-last-workdir>
     if [ -e "${LAST_WORKDIR}/$2" ]; then
@@ -279,6 +290,36 @@ else
     FAIL=$((FAIL + 1))
 fi
 check_grep "report_unify: contaminants_ctrl row" "Reads_report.csv" "^contaminants_ctrl,1000,900,850$"
+
+# Roadmap Phase 41a, RX7: a sample --min_read_sample dropped after fastp has no decontamination report. It was
+# written with 0 clean reads; its clean reads are blank now, and a Status column says why
+RU_DROP="${WORK}/report_unify_dropped"
+mkdir -p "${RU_DROP}"
+ru_sample "${RU_DROP}" S1; ru_sample "${RU_DROP}" S2
+rm "${RU_DROP}/S2_contaminants_decontamination_report.tsv"
+NEXT_WORKDIR="${RU_DROP}"
+expect_pass "report_unify: a sample dropped by --min_read_sample" report_unify.py contaminants
+check_grep "report_unify: Status column" "Reads_report.csv" "^Id,Raw reads,Fastp,Clean reads (contaminants removed),Status$"
+check_grep "report_unify: the kept sample's row" "Reads_report.csv" "^S1,1000,900,850,kept$"
+check_grep "report_unify: the dropped sample has blank clean reads" "Reads_report.csv" "^S2,1000,900,,dropped (--min_read_sample)$"
+check_no_grep "report_unify: the boxplot has no 0 for the dropped sample" "Box_plot_reads.csv" ",0\(\.0\)\?$"
+RU_ALLDROP="${WORK}/report_unify_all_dropped"
+mkdir -p "${RU_ALLDROP}"
+ru_sample "${RU_ALLDROP}" S1
+rm "${RU_ALLDROP}/S1_contaminants_decontamination_report.tsv"
+NEXT_WORKDIR="${RU_ALLDROP}"
+expect_pass "report_unify: every sample dropped" report_unify.py contaminants
+check_grep "report_unify: every sample dropped, the column stays" "Reads_report.csv" "^S1,1000,900,,dropped (--min_read_sample)$"
+# taxonomy_report.py merges that table: whole numbers and the Status column stay
+TR_DROP="${WORK}/taxonomy_report_dropped"
+mkdir -p "${TR_DROP}"
+cp "${FIXTURES}/sample1.kraken2.report.txt" "${TR_DROP}/"
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Status\nsample1,1000,900,850,kept\nS2,1000,900,,dropped (--min_read_sample)\n' > "${TR_DROP}/reads.csv"
+NEXT_WORKDIR="${TR_DROP}"
+expect_pass "taxonomy_report: reads report with a dropped sample" taxonomy_report.py --profiler kraken2 \
+    --reports sample1.kraken2.report.txt --reads-report reads.csv --db-name standard-8 --output-dir .
+check_grep "taxonomy_report: counts stay whole numbers" "Reads_report.csv" "^sample1,1000,900,850,kept,standard-8,"
+check_grep "taxonomy_report: the dropped sample stays blank" "Reads_report.csv" "^S2,1000,900,,dropped (--min_read_sample),"
 
 # No fastp reports staged: both modes must exit non-zero (the masking bug)
 RU_EMPTY="${WORK}/report_unify_empty_filtered"

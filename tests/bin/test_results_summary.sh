@@ -1677,6 +1677,45 @@ qc = pd.read_csv("kr/tables/samples_qc.tsv", sep="\t").set_index("sample")
 assert abs(qc.at["k1", "classified_fraction"] - 0.855) < 1e-9 and abs(qc.at["k2", "classified_fraction"] - 0.005) < 1e-9
 PYEOF
 
+# roadmap Phase 41a, RX7: a sample --min_read_sample dropped after fastp has blank clean reads and a Status column
+# (dev: 0 clean reads, low depth). It is named under Attention and is not a low-depth sample
+mkdir -p dropped/results/01_quality_control/summary
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Status\nk1,2000,1900,1800,kept\nk2,200,190,,dropped (--min_read_sample)\n' \
+    > dropped/results/01_quality_control/summary/Reads_report.csv
+check "a sample dropped by --min_read_sample" documented dropped_out --results dropped/results --min-clean-pairs 10
+check "dropped sample: blank clean pairs, an Attention item, not low depth" py - <<'PYEOF'
+import re
+import pandas as pd
+qc = pd.read_csv("dropped_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert qc.at["k1", "clean_pairs"] == "900" and qc.at["k1", "low_depth"] == "False", qc.loc["k1"]
+assert qc.at["k2", "raw_pairs"] == "100" and qc.at["k2", "qc_pass_pairs"] == "95", qc.loc["k2"]
+assert all(qc.at["k2", c] == "" for c in ("clean_pairs", "low_depth", "depth_class", "pct_clean")), qc.loc["k2"]
+text = "1 sample dropped after fastp: k2 (fewer reads than --min_read_sample)"
+readme = open("dropped_out/README.md").read()
+flags = [l for l in readme.splitlines() if l.startswith("- ") and "k2" in l]
+assert len(flags) == 1 and text in flags[0], flags
+page = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("dropped_out/report/index.html").read()))
+assert text in page and "Samples dropped by --min_read_sample" in page
+assert text in re.sub("<[^>]*>", "", open("dropped_out/report/samples/k2.html").read())
+assert text not in re.sub("<[^>]*>", "", open("dropped_out/report/samples/k1.html").read())
+PYEOF
+# the same with a profiler: the reads report is TAXONOMY_REPORT's, with Status before the profiler's columns
+mkdir -p dropped_tax/results/02_taxonomy/tables
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Status,Kraken DB,Unclassified,Classified\nk1,2000,1900,1800,kept,std8,20.0,80.0\nk2,200,190,,dropped (--min_read_sample),,,\n' \
+    > dropped_tax/results/02_taxonomy/tables/Reads_report_taxonomy.csv
+printf '\tk1\n562\t600.0\n' > dropped_tax/results/02_taxonomy/tables/kraken2_std8_otu_table.tsv
+printf '\tKingdom\tPhylum\tClass\tOrder\tFamily\tGenus\tSpecies\n562\tBacteria\tPseudomonadota\tGammaproteobacteria\tEnterobacterales\tEnterobacteriaceae\tEscherichia\tEscherichia coli\n' \
+    > dropped_tax/results/02_taxonomy/tables/kraken2_std8_tax_table.tsv
+check "a dropped sample with a profiler" documented dropped_tax_out --results dropped_tax/results --min-clean-pairs 10
+check "dropped sample with a profiler: clean pairs and classified fraction of the kept one only" py - <<'PYEOF'
+import pandas as pd
+qc = pd.read_csv("dropped_tax_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+cols = ["raw_pairs", "qc_pass_pairs", "clean_pairs", "classified_fraction", "n_species"]
+assert list(qc.loc["k1", cols]) == ["1000", "950", "900", "0.8", "1"], qc.loc["k1"]
+assert list(qc.loc["k2", cols[:4]]) == ["100", "95", "", ""], qc.loc["k2"]
+assert "1 sample dropped after fastp: k2 (" in open("dropped_tax_out/README.md").read()
+PYEOF
+
 # roadmap Phase 41a, RX4: Bracken at --bracken_tax_level G. The tables stop at genus: the summary said 0 species were
 # detected with a Shannon index of 0, listed "unassigned species 100 %" and gave the watchlist's species as absent.
 # Now the species values are blank, no species table or figure is written, and the report names the level

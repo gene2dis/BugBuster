@@ -50,7 +50,8 @@ TABLE_DOCS = {
         "columns": SAMPLE_KEY + [
             ("raw_pairs, qc_pass_pairs, clean_pairs", "read pairs before QC, after fastp, after host/contaminant "
                                                       "removal (Reads_report.csv counts single reads; these are "
-                                                      "reads / 2)"),
+                                                      "reads / 2). clean_pairs is blank for a sample "
+                                                      "--min_read_sample dropped after fastp"),
             ("classified_fraction", "fraction of reads the taxonomic profiler classified (sylph: skewed upward when "
                                     "--sylph_read_seq_id is not set and many reads come from genomes absent from "
                                     "the database)"),

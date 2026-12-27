@@ -327,7 +327,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--woltka_uniq` | `false` | `true`, `false` | Woltka: leave reads whose reported alignments hit several ORFs unassigned instead of dividing them 1/k |
 | `--superfocus_aligner` | `diamond` | `diamond`, `mmseqs2` | SUPER-FOCUS search backend (DIAMOND blastx or MMseqs2); selects which DB_90 archive is downloaded |
 | `--arg_bin_clustering` | `false` | `true`, `false` | ARG clustering for HGT inference: the assembly's DeepARG hits split by refined bin (no per-bin DeepARG run), then MMseqs2 |
-| `--min_read_sample` | `0` | Integer ≥ 0 | Minimum reads after fastp, counted as single reads (R1 + R2, twice the read pairs; singletons not counted); only with `--quality_control true` |
+| `--min_read_sample` | `0` | Integer ≥ 0 | Minimum reads after fastp, counted as single reads (R1 + R2, twice the read pairs; singletons not counted); only with `--quality_control true` (a launch warning says so otherwise) |
 | `--store_clean_reads` | `false` | `true`, `false` | Publish the decontaminated reads to `<output>/clean_reads/` (publishing only; `-resume` is the task cache) |
 | `--featurecounts_multimap` | `primary` | `primary`, `all`, `none` | featureCounts multi-mapping policy for gene counts: primary alignments only, every reported alignment (`-M`), or no multi-mapping reads |
 
@@ -1794,7 +1794,9 @@ The same script summarises several finished results directories (batches) withou
 `01_quality_control/summary/Reads_report.csv` has one row per sample (`Id`) and one
 column per step: `Raw reads`, `Fastp` (after quality filtering) and
 `Clean reads (contaminants removed)`, plus the same columns for the singleton file when
-a sample has one. It counts **single reads**: both mates of a pair count, so a column is
+a sample has one. When `--min_read_sample` dropped a sample, a `Status` column reads
+`dropped (--min_read_sample)` on its row and `kept` on the others, and its clean reads are
+blank: they were not counted, which is not 0. It counts **single reads**: both mates of a pair count, so a column is
 twice the read pairs; the summary's `samples_qc` divides by two. `Box_plot_reads.*`
 draws it. With a profiler, `02_taxonomy/tables/Reads_report_taxonomy.csv` is the same
 table with the profiler's columns added (next point).
