@@ -377,6 +377,13 @@ def hasFastaRecord(fasta) {
     return fasta.withReader { reader -> reader.readLine()?.startsWith('>') ?: false }
 }
 
+// Whether a sample's reads after fastp (QFILTER's count, as text) reach
+// --min_read_sample. Long: a count above 2,147,483,647 stopped the run as an
+// Integer (roadmap Phase 41a, RX3)
+def enoughReads(read_count) {
+    return (read_count.toString().trim() as Long) >= (params.min_read_sample as Long)
+}
+
 // --bbmap_length as BBMAP reads it: an Integer, 0 included (roadmap Phase 21, RV11)
 def bbmapMinLength() {
     return (params.bbmap_length != null ? params.bbmap_length : 1000) as Integer

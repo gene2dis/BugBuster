@@ -1702,6 +1702,9 @@ bold label names the full entry below (search for it).
 
 - **A run without bins, or with one binner that found none, no longer stops the summary** (roadmap Phase 41a):
   `CHECKM2_BATCH`'s empty and stub reports had the 12 columns of an older CheckM2; they have the 14 of 1.1.0.
+- **Samples whose name contains `Singleton` pass the QC filter, and read counts above 2,147,483,647 work**
+  (roadmap Phase 41a): `QFILTER` took fastp's paired and singleton reports by a text match on the name, and the count
+  was read as a 32-bit integer; both stopped the run.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.

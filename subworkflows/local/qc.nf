@@ -14,7 +14,7 @@ include { BOWTIE2_DECONTAMINATE      } from '../../modules/local/bowtie2_deconta
 include { BWAMEM3_DECONTAMINATE      } from '../../modules/local/bwamem3_decontaminate/main'
 include { READS_REPORT               } from '../../modules/local/reads_report/main'
 include { NONPAREIL                  } from '../../modules/local/nonpareil/main'
-include { flagOn                     } from './utils_params'
+include { enoughReads; flagOn        } from './utils_params'
 
 workflow QC {
     take:
@@ -106,8 +106,7 @@ workflow QC {
         ch_fastp_reads_filtered = ch_fastp_reads_report.qfilter
             .map { meta, reads_out, read_count_file ->
                 def after_reads = read_count_file.text.trim()
-                // as Integer: numeric CLI params arrive as Strings on Nextflow >= 26.04 (Q13)
-                if ( Integer.parseInt(after_reads) >= (params.min_read_sample as Integer) ) {
+                if ( enoughReads(after_reads) ) {
                     return [meta, reads_out]
                 } else {
                     log.warn "Sample ${meta.id} has ${after_reads} reads after filtering, below threshold ${params.min_read_sample}. Skipping."
