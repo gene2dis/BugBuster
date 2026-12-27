@@ -40,7 +40,8 @@ plot fixes (top-k union, natural order, scaled labels), and `results_summary.py`
 
 - **Kraken2 OTU values are Bracken species estimates: verified.** Each sample's OTU column equals the sum of
   Bracken's `new_est_reads` (the `S` rows; Bracken writes no other level by default).
-  - Open (not testable on the default level): `S` is hardcoded even when `--bracken_tax_level` is not `S`.
+  - The tables follow `--bracken_tax_level` (roadmap Phase 41a). Above `S` the summary leaves the species values
+    blank and marks the watchlist's species rows `NA_not_evaluated`.
   - Reads assigned above species are outside the denominator: verified, small (the OTU table holds 97.4-97.7 % of
     the classified reads). Stated in the summary's methods notes.
 - **Sourmash OTU values are abundance-weighted hashes: verified** (`unique_intersect_bp / scaled * average_abund`

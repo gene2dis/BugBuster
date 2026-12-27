@@ -60,6 +60,35 @@ nextflow_process {
         }
     }
 
+    // --bracken_tax_level G: the script kept species rows only and stopped the
+    // task (roadmap Phase 41a, RX4). The level comes from config/modules.config
+    test("takes the level Bracken ran at from --bracken_tax_level") {
+        setup {
+            new File("${outputDir}/genus").mkdirs()
+            def rows = path("${projectDir}/tests/data/taxonomy/sample1.kraken2.report_bracken.txt").readLines()
+            new File("${outputDir}/genus/sample1.kraken2.report_bracken.txt").text = rows.findAll { r -> r.split("\t")[3] != "S" }.join("\n") + "\n"
+        }
+        when {
+            params {
+                output            = "${outputDir}"
+                bracken_tax_level = "G"
+            }
+            process {
+                """
+                input[0] = [ 'kraken2', 'standard-8', [ file("${outputDir}/genus/sample1.kraken2.report_bracken.txt", checkIfExists: true) ] ]
+                input[1] = 'Phylum,Family,Genus,Species'
+                input[2] = 10
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.otu_table.get(0)).readLines().contains("561\t610.0")
+            assert path(process.out.tax_table.get(0)).readLines().any { l -> l.endsWith("Enterobacteriaceae\tEscherichia\t") }
+        }
+    }
+
     test("strips sourmash filename decorations and skips a no-match sample") {
         when {
             params {

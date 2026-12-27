@@ -1705,6 +1705,13 @@ bold label names the full entry below (search for it).
 - **Samples whose name contains `Singleton` pass the QC filter, and read counts above 2,147,483,647 work**
   (roadmap Phase 41a): `QFILTER` took fastp's paired and singleton reports by a text match on the name, and the count
   was read as a 32-bit integer; both stopped the run.
+- **`--bracken_tax_level` above species works** (roadmap Phase 41a): the taxonomy tables kept only species rows, so
+  the run stopped with "No species-level rows found". They now hold the taxa of the chosen level. The summary has no
+  species values for such a profile: `n_species` and `shannon` are blank, the species tables, figure and `diversity`
+  rows are left out, the watchlist's species read `NA_not_evaluated`, and the report names the level.
+- **`--sourmash_tax_rank genus` or `strain` with a built-in database stops at launch** (roadmap Phase 41a) and names
+  `--custom_sourmash_db`: the built-in databases have k-mers of 31 only, and every `SOURMASH` task failed. The docs
+  give the built-in database's real size, 3.0 GB.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.

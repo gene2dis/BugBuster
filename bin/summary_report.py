@@ -694,7 +694,7 @@ def build(ctx, assets):
     if s.get("taxonomy_profilers"):
         # several profilers: one card each, never a combined count
         cards += [(e["n_species"], f"species detected (any sample; {e['profiler']})", False)
-                  for e in s["taxonomy_profilers"]]
+                  for e in s["taxonomy_profilers"] if e["n_species"] is not None]
     elif s.get("n_species") is not None:
         cards.append((s["n_species"], "species detected (any sample)", False))
     ov.lists["cards"] = [{"value": fmt(v), "label": lab, "warn": bool(w)} for v, lab, w in cards]
@@ -828,6 +828,9 @@ def build(ctx, assets):
                     "profiler": entry.get("profiler", ""), "several": bool(several),
                     "primary": bool(entry["primary"]), "primary_profiler": primary_name,
                     "table_stem": stem}
+        stop = (s.get("taxonomy_stop_rank") or {}).get(other or "")
+        if stop:
+            tx.facts["stops_at"] = stop.lower()
         # the mOTUs section: marker-gene inserts and the assigned share (only when this section is mOTUs', so
         # the other sections' facts are as before)
         mo = s.get("motus")
@@ -849,8 +852,9 @@ def build(ctx, assets):
             tx.table("watchlist", wl[wl["n_samples_detected"] > 0], watch_name,
                      f"Watchlist taxa detected in at least one sample{of} (relative abundance, %); the full list "
                      "and each taxon's source are in Methods.")
-        tx.table("prevalence", t[f"{stem}species_prevalence"][0].head(100), f"{stem}species_prevalence",
-                 f"Species prevalence{of}, the 100 most prevalent species.", index=True)
+        if f"{stem}species_prevalence" in t:
+            tx.table("prevalence", t[f"{stem}species_prevalence"][0].head(100), f"{stem}species_prevalence",
+                     f"Species prevalence{of}, the 100 most prevalent species.", index=True)
         secs.append(tx)
 
     if "arg_long" in t:

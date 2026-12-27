@@ -289,6 +289,43 @@ expect_pass "kraken2 phyloseq: top-n 1 plot" taxonomy_phyloseq.py --profiler kra
 check_grep "kraken2 phyloseq: species left out of the plot pooled into Other" "kraken2_standard-8_species_bar.csv" \
     "^Other,sample1,[1-9]"
 
+# Roadmap Phase 41a, RX4: the parser kept only species rows, so a report of
+# Bracken at --bracken_tax_level G (no row below genus) stopped the task
+PH_GENUS="${WORK}/taxonomy_phyloseq_kraken2_genus"
+mkdir -p "${PH_GENUS}"
+for s in 1 2; do
+    awk -F '\t' -v OFS='\t' '$4 == "S" { next } $4 == "G" { $3 = $2 } { print }' \
+        "${FIXTURES}/sample${s}.kraken2.report_bracken.txt" > "${PH_GENUS}/sample${s}.kraken2.report_bracken.txt"
+done
+NEXT_WORKDIR="${PH_GENUS}"
+expect_pass "kraken2 phyloseq: bracken reports at genus level" taxonomy_phyloseq.py --profiler kraken2 \
+    --input-files sample1.kraken2.report_bracken.txt sample2.kraken2.report_bracken.txt \
+    --db-name standard-8 --output-dir . --format tables --bracken-level G
+check_grep "kraken2 phyloseq: genus counts" "kraken2_standard-8_otu_table.tsv" "^561"$'\t'"610.0"$'\t'"380.0$"
+check_grep "kraken2 phyloseq: genus lineage, no species" "kraken2_standard-8_tax_table.tsv" \
+    "Enterobacteriaceae"$'\t'"Escherichia"$'\t'"$"
+check_file "kraken2 phyloseq: genus plot" "kraken2_standard-8_genus_bar.png"
+# a level above genus: the ranks below it are empty
+PH_FAMILY="${WORK}/taxonomy_phyloseq_kraken2_family"
+mkdir -p "${PH_FAMILY}"
+for s in 1 2; do
+    awk -F '\t' -v OFS='\t' '$4 == "S" || $4 == "G" { next } $4 == "F" { $3 = $2 } { print }' \
+        "${FIXTURES}/sample${s}.kraken2.report_bracken.txt" > "${PH_FAMILY}/sample${s}.kraken2.report_bracken.txt"
+done
+NEXT_WORKDIR="${PH_FAMILY}"
+expect_pass "kraken2 phyloseq: bracken reports at family level" taxonomy_phyloseq.py --profiler kraken2 \
+    --input-files sample1.kraken2.report_bracken.txt sample2.kraken2.report_bracken.txt \
+    --db-name standard-8 --output-dir . --bracken-level F
+check_grep "kraken2 phyloseq: family counts" "kraken2_standard-8_otu_table.tsv" "^543"$'\t'"610.0"$'\t'
+check_grep "kraken2 phyloseq: family lineage, no genus" "kraken2_standard-8_tax_table.tsv" \
+    "^543"$'\t'".*"$'\t'"Enterobacteriaceae"$'\t'$'\t'"$"
+NEXT_WORKDIR="${PH_GENUS}"
+expect_err "kraken2 phyloseq: a genus-level report read as species names the option" \
+    "ValueError: No species-level rows (rank code S) found in any kraken/bracken report; phyloseq tables cannot be built. Check the kraken2 database and bracken settings (--bracken_tax_level)." \
+    taxonomy_phyloseq.py --profiler kraken2 \
+    --input-files sample1.kraken2.report_bracken.txt sample2.kraken2.report_bracken.txt \
+    --db-name standard-8 --output-dir . --format tables
+
 # Roadmap Phase 20, RV6 (R6-03): an NCBI lineage holds a domain (D) and, below
 # it, a kingdom (K); K overwrote D, so Kingdom said Bacillati where the sylph
 # and sourmash paths say Bacteria. The first (the domain) is kept now

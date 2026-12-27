@@ -99,6 +99,46 @@ nextflow_function {
         }
     }
 
+    // the SOURMASH module's k-mer size follows the rank, and the registry's
+    // databases have k = 31 only: genus and strain stopped every sample's task
+    // (roadmap Phase 41a, RX4)
+    test("a sourmash rank the registry database cannot serve is an error") {
+        function "taxonomyDatabaseError"
+        when {
+            params { sourmash_tax_rank = "genus" }
+            function { """input[0] = ['sylph', 'sourmash']""" }
+        }
+        then {
+            assert function.success
+            assert function.result.contains("--sourmash_tax_rank genus needs a sourmash database of k-mer size 21")
+            assert function.result.contains("--sourmash_db gtdb_220_k31 is built with 31")
+        }
+    }
+
+    test("the same rank with a custom sourmash database, or without sourmash, has no error") {
+        function "taxonomyDatabaseError"
+        when {
+            params {
+                sourmash_tax_rank  = "genus"
+                custom_sourmash_db = ["${projectDir}/tests/data/sourmash/stub_db.zip", "${projectDir}/tests/data/sourmash/stub_lineages.csv"]
+            }
+            function { """input[0] = ['sourmash']""" }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("the default rank with the registry database has no error") {
+        function "taxonomyDatabaseError"
+        when { function { """input[0] = ['sourmash']""" } }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     test("an empty entry is an error") {
         function "taxonomicProfilersError"
         when { function { """input[0] = 'sylph,,kraken2'""" } }

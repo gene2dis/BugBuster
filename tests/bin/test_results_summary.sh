@@ -1677,6 +1677,71 @@ qc = pd.read_csv("kr/tables/samples_qc.tsv", sep="\t").set_index("sample")
 assert abs(qc.at["k1", "classified_fraction"] - 0.855) < 1e-9 and abs(qc.at["k2", "classified_fraction"] - 0.005) < 1e-9
 PYEOF
 
+# roadmap Phase 41a, RX4: Bracken at --bracken_tax_level G. The tables stop at genus: the summary said 0 species were
+# detected with a Shannon index of 0, listed "unassigned species 100 %" and gave the watchlist's species as absent.
+# Now the species values are blank, no species table or figure is written, and the report names the level
+genus_batch() {
+    # genus_batch <results dir> <sample> <sample>: a kraken2 run at genus level, without species names
+    local dir="$1/02_taxonomy/tables"
+    mkdir -p "${dir}"
+    printf '\t%s\t%s\n561\t610.0\t380.0\n1279\t265.0\t0.0\n' "$2" "$3" > "${dir}/kraken2_std8_otu_table.tsv"
+    {
+        printf '\tKingdom\tPhylum\tClass\tOrder\tFamily\tGenus\tSpecies\n'
+        printf '561\tBacteria\tPseudomonadota\tGammaproteobacteria\tEnterobacterales\tEnterobacteriaceae\tEscherichia\t\n'
+        printf '1279\tBacteria\tBacillota\tBacilli\tBacillales\tStaphylococcaceae\tStaphylococcus\t\n'
+    } > "${dir}/kraken2_std8_tax_table.tsv"
+    printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Kraken DB,Unclassified,Classified\n%s,2000,1900,1800,std8,14.5,85.5\n%s,2000,1900,1800,std8,99.5,0.5\n' \
+        "$2" "$3" > "${dir}/Reads_report_taxonomy.csv"
+}
+genus_batch genus/results g1 g2
+printf 'taxon\trank\tnote\nEscherichia coli\tspecies\ttest\nStaphylococcus\tgenus\ttest\n' > genus/watchlist.tsv
+check "kraken2 at genus level: the summary finishes, every column documented" \
+    documented genus_out --results genus/results --min-clean-pairs 10 --watchlist genus/watchlist.tsv
+check "kraken2 at genus level: species values blank, no species table or figure" py - <<'PYEOF'
+import os, re
+import pandas as pd
+tab = "genus_out/tables"
+qc = pd.read_csv(f"{tab}/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert set(qc["n_species"]) == {""} and set(qc["shannon"]) == {""}, qc[["n_species", "shannon"]]
+assert set(qc["taxonomy_db"]) == {"kraken2_std8"} and qc.at["g1", "classified_fraction"] == "0.855", qc.loc["g1"]
+names = set(os.listdir(tab))
+assert not {"taxonomy_species_wide.tsv", "taxonomy_species_prevalence.tsv", "diversity.tsv"} & names, names
+assert {"taxonomy_genus_wide.tsv", "taxonomy_long.tsv"} <= names, names
+figs = set(os.listdir("genus_out/figures"))
+assert not any("species" in f for f in figs) and "taxonomy_genus_heatmap.svg" in figs, figs
+wl = pd.read_csv(f"{tab}/watchlist.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("taxon")
+assert list(wl.loc["Escherichia coli", ["n_samples_detected", "g1", "g2"]]) == ["", "NA_not_evaluated", "NA_not_evaluated"], wl
+assert wl.at["Staphylococcus", "n_samples_detected"] == "1" and float(wl.at["Staphylococcus", "g1"]) > 0, wl
+page = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("genus_out/report/taxonomy.html").read()))
+assert "The profile stops at genus level (--bracken_tax_level)" in page and "species were detected" not in page, page
+over = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("genus_out/report/index.html").read()))
+assert "species detected" not in over
+readme = open("genus_out/README.md").read()
+assert "re-estimated at genus level by Bracken" in readme and "species level by Bracken" not in readme, readme
+PYEOF
+mkdir -p genus_species/results/02_taxonomy/tables
+sed 's/sampleA\tsampleB/s1\ts2/' "${FIX}/kraken2/kraken2_std8_otu_table.tsv" > genus_species/results/02_taxonomy/tables/kraken2_std8_otu_table.tsv
+cp "${FIX}/kraken2/kraken2_std8_tax_table.tsv" genus_species/results/02_taxonomy/tables/
+check "kraken2 batches at genus and at species level are not merged" \
+    stops_with "['kraken2_std8', 'kraken2_std8 at genus level']" \
+        py "${SUMMARY}" --results genus/results genus_species/results --outdir gs_out --no-excel
+# Only Bracken has a level: a custom viral database without species names, whose deepest named rank differs between two
+# batches, is one database and merges
+viral_batch() {
+    # viral_batch <results dir> <sample> <family> <genus>
+    local dir="$1/02_taxonomy/tables"
+    mkdir -p "${dir}"
+    printf '\t%s\nV1\t100.0\n' "$2" > "${dir}/sylph_viral_otu_table.tsv"
+    printf '\tKingdom\tPhylum\tClass\tOrder\tFamily\tGenus\tSpecies\nV1\tViruses\tUroviricota\tCaudoviricetes\t\t%s\t%s\t\n' \
+        "$3" "$4" > "${dir}/sylph_viral_tax_table.tsv"
+}
+viral_batch viral_a/results v1 Drexlerviridae ""
+viral_batch viral_b/results v2 Drexlerviridae Tunavirus
+check "sylph batches of a database without species names merge" \
+    py "${SUMMARY}" --results viral_a/results viral_b/results --outdir viral_out --no-excel
+check "sylph without species names: no Bracken level in the report" \
+    fails grep -q "bracken_tax_level" viral_out/report/taxonomy.html
+
 # roadmap Phase 20, RV2: a digit-only database label (a custom database named 2024) was read as a number and
 # taken for the last read-count step, so clean_pairs was 1012; and the ids 001 / NA came back as 1 / missing
 mkdir -p numlabel/results/01_quality_control/summary
@@ -2851,6 +2916,13 @@ check "fonts embedded in the report PDF (Inter)" fonts_embedded out/results_summ
 check "fonts embedded in every figure PDF (Inter, TrueType)" fonts_embedded out/figures/*.pdf st_merge/figures/*.pdf
 poppler pdftotext -layout out/results_summary.pdf out/report.txt
 poppler pdftotext -layout st_merge/results_summary.pdf st_merge/report.txt
+# Bracken at genus level (genus_out, above): the PDF says so too
+poppler pdftotext -layout genus_out/results_summary.pdf genus_out/report.txt
+check "kraken2 at genus level: the PDF names the level" py - <<'PYEOF'
+import re
+text = re.sub(r"\s+", " ", open("genus_out/report.txt").read())
+assert "The profile stops at genus level" in text and "species were detected" not in text, text[:3000]
+PYEOF
 check "figure and table numbers and titles are the same in the PDF and the HTML" py - <<'PYEOF'
 import glob, html, re, subprocess
 def labels(text):

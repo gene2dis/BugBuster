@@ -275,7 +275,11 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
     sp, ge = species_rank(tx), genus_rank(tx)
     stem = f"taxonomy_{profiler}_" if profiler else "taxonomy_"
     section = f"taxonomy_{profiler}" if profiler else "taxonomy"
+    # a profile that stops above species (tx["stop_rank"]) has no species figure, one above genus no genus figure
+    named = {r for r in (sp, ge) if not tx["stop_rank"] or (tx["tax"][r] != "").any()}
     for rank, key in ((sp, f"{stem}species_heatmap"), (ge, f"{stem}genus_heatmap")):
+        if rank not in named:
+            continue
         wide = tx["wide"][rank].reindex(columns=cols).fillna(0)
         taxa = pick_taxa(wide, per_sample)
         if not taxa:
@@ -290,6 +294,8 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
                 wide.loc[taxa], display_names(taxa), cols, groups, low, set(), "log10 relative abundance (%)",
                 section, vmin=-2, vmax=2, row_groups=phyla, row_group_title=phylum_label,
                 feature_name=rank.lower(), value_name="relative_abundance_pct", italic=True)
+    if ge not in named:
+        return
     wide = tx["wide"][ge].reindex(columns=cols).fillna(0)
     taxa = pick_taxa(wide, 3, 12)
     if not taxa:

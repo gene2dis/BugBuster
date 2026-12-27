@@ -354,7 +354,7 @@ bare number.
 - **Type**: String
 - **Default**: `gtdb_220_k31`
 - **Description**: Sourmash database selection
-- **Size**: 17 GB
+- **Size**: 3.0 GB
 - **Example**: `--sourmash_db gtdb_220_k31`
 
 ### `--sylph_db`
@@ -740,15 +740,15 @@ FastP's filters below; the switches are `--quality_control` and `--nonpareil` (s
 - **Type**: String
 - **Default**: `S`
 - **Options**: `D`, `P`, `C`, `O`, `F`, `G`, `S`
-- **Description**: Taxonomic level for Bracken (D=Domain, P=Phylum, C=Class, O=Order, F=Family, G=Genus, S=Species)
+- **Description**: Taxonomic level for Bracken (D=Domain, P=Phylum, C=Class, O=Order, F=Family, G=Genus, S=Species). The taxonomy tables hold the taxa of this level. Above `S` there are no species: in the summary `n_species` and `shannon` are blank, the profiler has no species table, species figure or `diversity` row, and the watchlist's species rows read `NA_not_evaluated`
 - **Example**: `--bracken_tax_level G`
 
 ### `--sourmash_tax_rank`
 - **Type**: String
 - **Default**: `species`
 - **Options**: `genus`, `species`, `strain`
-- **Description**: Taxonomic rank for Sourmash classification
-- **Example**: `--sourmash_tax_rank genus`
+- **Description**: Taxonomic rank for Sourmash classification, which sets the k-mer size: `genus` 21, `species` 31, `strain` 51. The `--sourmash_db` databases are built with 31, so `genus` and `strain` need a `--custom_sourmash_db` of that k-mer size (checked at launch)
+- **Example**: `--sourmash_tax_rank species`
 
 ### `--sylph_read_seq_id`
 - **Type**: Number (percent, > 0 and <= 100)
