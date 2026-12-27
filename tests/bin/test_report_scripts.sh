@@ -843,6 +843,58 @@ fi
 NEXT_WORKDIR="${BAS_WORK}"
 expect_err "bin_arg_split: a file that is not a DeepARG table fails" "has no read_id column (not a DeepARG .mapping.ARG file)" bin_arg_split.py test_sampleX \
     test_sample2_contig_bins.tsv test_sample2.faa.gz test_sample2_contig_bins.tsv
+# Roadmap Phase 41a, RX8: a blank line in DeepARG's table is skipped (IndexError before)
+BAS_BLANK="${WORK}/bin_arg_split_blank"
+mkdir -p "${BAS_BLANK}"
+cp "${BAS_WORK}/test_sample2_contig_bins.tsv" "${BAS_WORK}/test_sample2.faa.gz" "${BAS_BLANK}/"
+{
+    cat "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG"
+    printf '\n'
+} > "${BAS_BLANK}/test_sample2_contigs_deep_arg.out.mapping.ARG"
+NEXT_WORKDIR="${BAS_BLANK}"
+expect_pass "bin_arg_split: a blank line in the DeepARG table is skipped" bin_arg_split.py test_sample2 \
+    test_sample2_contig_bins.tsv test_sample2.faa.gz test_sample2_contigs_deep_arg.out.mapping.ARG
+check_grep "bin_arg_split: the hit before the blank line is kept" \
+    "test_sample2_deeparg_results/test_sample2_binette_bin1_deep_arg.out.mapping.ARG" "^ACRA	1	397	k141_0_1	multidrug	"
+
+#
+# extract_sequences.py (ARG_FASTA_FORMATTER; roadmap Phase 41a, RX8): one record per hit protein, columns split on tabs
+# only, the header of a protein with two hits names the first, a rerun writes the same file, inputs stay as they are
+#
+echo "--- extract_sequences.py ---"
+XS_WORK="${WORK}/extract_sequences"
+mkdir -p "${XS_WORK}/in"
+printf '>g_1 # 1 # 9 # 1\nMK\nAA\n>g_2 # 1 # 9 # 1\nMKCC\n>g_3\nMKDD\n>g_4\nMKEE\n' > "${XS_WORK}/in/s_bin1_proteins.faa"
+printf '#ARG\tquery-start\tquery-end\tread_id\tpredicted_ARG-class\tbest-hit\nNA\t1\t4\tg_1\tmulti drug\tx y\n\nTETM\t1\t4\tg_3\ttetracycline\tz\nTETO\t1\t4\tg_3\tother\tz\nVANB\t1\t4\tg_2\tglycopeptide\tw\n' \
+    > "${XS_WORK}/in/s_bin1_deep_arg.out.mapping.ARG"
+XS_SUM=$(cat "${XS_WORK}"/in/* | md5sum)
+for run in first second; do
+    NEXT_WORKDIR="${XS_WORK}"
+    expect_pass "extract_sequences: ${run} run" extract_sequences.py in/s_bin1_proteins.faa in/s_bin1_deep_arg.out.mapping.ARG
+done
+if [ "$(cat "${XS_WORK}/s_bin1_ARGs.faa")" = ">g_1_from_s_bin1_gene_NA_ARG_class_multi_drug
+MKAA
+>g_2_from_s_bin1_gene_VANB_ARG_class_glycopeptide
+MKCC
+>g_3_from_s_bin1_gene_TETM_ARG_class_tetracycline
+MKDD" ] && [ "$(cat "${XS_WORK}"/in/* | md5sum)" = "${XS_SUM}" ]; then
+    echo "✓ extract_sequences: records, headers and unchanged inputs"; PASS=$((PASS + 1))
+else
+    echo "✗ extract_sequences: records, headers and unchanged inputs"; cat "${XS_WORK}/s_bin1_ARGs.faa" || true; FAIL=$((FAIL + 1))
+fi
+head -1 "${XS_WORK}/in/s_bin1_deep_arg.out.mapping.ARG" > "${XS_WORK}/in/s_bin2_deep_arg.out.mapping.ARG"
+cp "${XS_WORK}/in/s_bin1_proteins.faa" "${XS_WORK}/in/s_bin2_proteins.faa"
+NEXT_WORKDIR="${XS_WORK}"
+expect_pass "extract_sequences: a bin without hits" extract_sequences.py in/s_bin2_proteins.faa in/s_bin2_deep_arg.out.mapping.ARG
+if [ ! -e "${XS_WORK}/s_bin2_ARGs.faa" ]; then
+    echo "✓ extract_sequences: a bin without hits writes no file"; PASS=$((PASS + 1))
+else
+    echo "✗ extract_sequences: a bin without hits writes no file"; FAIL=$((FAIL + 1))
+fi
+NEXT_WORKDIR="${XS_WORK}"
+expect_err "extract_sequences: a file that is not a DeepARG table fails" "(not a DeepARG .mapping.ARG file)" \
+    extract_sequences.py in/s_bin1_proteins.faa in/s_bin1_proteins.faa
+
 # An assembly whose contigs give Pyrodigal no gene (roadmap Phase 29, CL5;
 # design doc Q24): an empty FAA and DeepARG's header row alone give every bin
 # an empty protein file and a header-only table

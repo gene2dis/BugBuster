@@ -7,7 +7,7 @@ keywords:
   - fasta
 tools:
   - biopython:
-      description: Python tools for computational molecular biology, used by the bin/extract_sequences.py helper (copied from the former quay.io/ffuentessantander/biopython_utils:1.0 image)
+      description: Python tools for computational molecular biology, used by bin/extract_sequences.py
       homepage: https://biopython.org
       documentation: https://biopython.org/wiki/Documentation
       doi: "10.1093/bioinformatics/btp163"
@@ -28,7 +28,7 @@ input:
 output:
   - arg_reports:
       type: file
-      description: ARG protein FASTA written by extract_sequences.py from the bin protein file and its DeepARG hit list (read id, ARG, class, best hit); bins without hits are skipped
+      description: ARG protein FASTA written by extract_sequences.py from the bin protein file and its DeepARG table; one record per protein, the header naming its first hit; bins without hits are skipped
       pattern: "*_ARGs.faa"
   - versions:
       type: file
