@@ -536,6 +536,38 @@ NEXT_WORKDIR="${BS_NONE}"
 expect_err "bin_summary: no quality file still fails" "ERROR: No quality report files found (*quality_report.tsv)" bin_summary.py
 
 #
+# rgi_report.py (RGI_REPORT; roadmap Phase 41a, RX9): classes separated by ';' and by '; ' are one category each; a
+# table that cannot be read, or is not an rgi bwt table, stops the script (it was skipped with exit 0). The summary
+# CSV, the cutoffs and the placeholder tables are covered by tests/modules/rgi_report.nf.test
+#
+echo "--- rgi_report.py ---"
+RGR_WORK="${WORK}/rgi_report"
+mkdir -p "${RGR_WORK}"
+printf 'ARO Term\tARO Accession\tPercent Coverage\nA\t3000001\t100\nB\t3000002\t99\nC\t3000003\t98\nD\t3000004\t10\n' \
+    > "${RGR_WORK}/lake_rgi_bwt.allele_mapping_data.txt"
+printf 'ARO Term\tARO Accession\tAll Mapped Reads\tAMR Gene Family\tDrug Class\tResistance Mechanism\nA\t3000001\t5\tfam1\tpenam; cephalosporin\tefflux; inactivation\nB\t3000002\t4\tfam1\tcephalosporin;penam\tinactivation\nC\t3000003\t3\tfam2\tpenam\tefflux\nD\t3000004\t2\tfam3\tmacrolide\tefflux\n' \
+    > "${RGR_WORK}/lake_rgi_bwt.gene_mapping_data.txt"
+NEXT_WORKDIR="${RGR_WORK}"
+expect_pass "rgi_report: a table with '; ' and ';' lists" rgi_report.py 80
+check_grep "rgi_report: summary row" "RGI_summary_report.csv" "^lake,4,14,4,3,3,12,3,2$"
+check_grep "rgi_report: each drug class is one category" "../rgi_report.log" "^Drug classes: penam (3), cephalosporin (2)$"
+check_grep "rgi_report: each mechanism is one category" "../rgi_report.log" \
+    "^Resistance mechanisms: \(efflux (2), inactivation (2)\|inactivation (2), efflux (2)\)$"
+check_file "rgi_report: drug class figure" "RGI_drug_class_profile.png"
+for f in allele gene; do
+    RGR_BAD="${WORK}/rgi_report_unreadable_${f}"
+    mkdir -p "${RGR_BAD}"
+    cp "${RGR_WORK}"/*.txt "${RGR_BAD}/"
+    : > "${RGR_BAD}/pond_rgi_bwt.${f}_mapping_data.txt"
+    NEXT_WORKDIR="${RGR_BAD}"
+    expect_err "rgi_report: an empty ${f} table stops it" \
+        "ERROR: pond_rgi_bwt.${f}_mapping_data.txt cannot be read as an rgi bwt table" rgi_report.py 80
+    printf 'a\tb\n1\t2\n' > "${RGR_BAD}/pond_rgi_bwt.${f}_mapping_data.txt"
+    NEXT_WORKDIR="${RGR_BAD}"
+    expect_err "rgi_report: a ${f} table without the ARO columns stops it" "(not an rgi bwt table?)" rgi_report.py 80
+done
+
+#
 # kmarvel_report.py — real K-MARVEL tables (tests/data/kmarvel: sampleA with
 # two ARGs, sampleB header-only); the zero-ARG sample must stay as an
 # all-zero column.

@@ -108,7 +108,7 @@ tables match the pipeline's own CPGE matrices exactly.
 
 ## Read-level ARGs: RGI bwt / kmer (verified on a 32-sample batch, 2026-10-16)
 
-`RGI_REPORT` (inline Python in `modules/local/rgi_report/main.nf`) publishes `RGI_summary_report.csv` and four PNGs;
+`RGI_REPORT` (`bin/rgi_report.py`) publishes `RGI_summary_report.csv` and four PNGs;
 `RESULTS_SUMMARY` reads the RGI allele and k-mer gene tables.
 
 Done:
@@ -136,7 +136,9 @@ Still open:
 - **Tier 4 for RGI.** `rgi bwt` reports homolog matches; mutation-dependent genes get `not_checked_rgi`.
 - **RGI_REPORT plots pool all samples.** `value_counts()` counts sample x gene rows, and the per-sample bar is in
   alphabetical order. The summary's figures cover the per-sample view; consider dropping these plots. Left as they
-  are in Phase 11d (owner): they are drawn by inline Python in the module, not on the shared figure style.
+  are in Phase 11d (owner): they are not on the shared figure style. Phase 41a
+  moved the code to `bin/rgi_report.py` and trimmed the drug-class and mechanism names (`a; b` and `a;b` gave two
+  bars for `b`); the figures are otherwise unchanged.
 - **No MAPQ filter.** Reads mapping equally well to several WildCARD sequences are counted for one of them by KMA.
 
 ## Contig-level ARG and taxonomy: DeepARG + Metabuli/BlobTools (verified 2026-11-01)

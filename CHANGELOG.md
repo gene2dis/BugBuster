@@ -1725,6 +1725,10 @@ bold label names the full entry below (search for it).
 - **Bin-level ARG proteins** (`--arg_bin_clustering`, roadmap Phase 41a): a DeepARG field with a space no longer shifts
   the columns read after it, a blank line in the table no longer stops the split, and the formatter does not write into
   its input files. A protein with several hits keeps the first one's name in its FASTA header, as before.
+- **`RGI_REPORT`** (roadmap Phase 41a): `; ` between drug classes or mechanisms gave a second bar for the same
+  category in the drug-class and mechanism plots (42 bars for 27 classes in one run); names are trimmed now. An RGI
+  table that cannot be read stops the task with the file's name; it was left out with exit status 0.
+  `RGI_summary_report.csv` is unchanged. The code is now `bin/rgi_report.py`.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.
