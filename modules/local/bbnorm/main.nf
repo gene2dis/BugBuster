@@ -32,7 +32,9 @@ process BBNORM {
     // Publishing is configured in config/modules.config (withName: 'BBNORM')
 
     input:
-    tuple val(meta), path(reads)
+    // reads1/, reads2/, ...: a co-assembly pools samples whose files can have the
+    // same name (--quality_control false; roadmap Phase 41a, RX5)
+    tuple val(meta), path(reads, stageAs: 'reads?/*')
 
     output:
     // Sorted by name: R1, R2, then the singletons, the order MEGAHIT's

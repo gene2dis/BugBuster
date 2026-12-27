@@ -246,7 +246,8 @@ assembly use singletons as well.
   singleton lists by file name (`bin/read_role.sh`), so each name needs a role.
   The name minus its extension is split on `_` and `.`; the last `R1`, `R2`,
   `singleton`, `singletons` or `unpaired` token wins (any case), otherwise the
-  last bare `1` or `2` (`sample_1.fastq.gz`). A trailing chunk number does not
+  last bare `1` or `2` (`sample_1.fastq.gz`), and last a role after a hyphen at
+  the end of the name (`sample-R1.fastq.gz`, `sample-R1_001.fastq.gz`). A trailing chunk number does not
   override an explicit token (`S1_R1_2.fastq.gz` is R1). A file whose name has
   no role (`sample.fastq.gz`) stops the run with an error. With QC on the clean
   reads are renamed `<sample>_{R1,R2,Singleton}_clean.fastq.gz`, so any input

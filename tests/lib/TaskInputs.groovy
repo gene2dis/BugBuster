@@ -38,10 +38,14 @@ class TaskInputs {
             .collect { p -> Files.readSymbolicLink(p).toString() }
     }
 
+    // Staged at the top of the work directory, or in MEGAHIT's, BBNORM's and
+    // BBMAP's reads1/, reads2/, ... folders
     static List<String> stagedReadsIn(Path dir) {
-        return dir.toFile().listFiles()
-            .findAll { f -> Files.isSymbolicLink(f.toPath()) && (f.name =~ /\.f(ast)?q(\.gz)?$/) }
-            .collect { f -> f.name }
-            .sort()
+        return Files.walk(dir, 2).withCloseable { paths ->
+            paths.filter { p -> Files.isSymbolicLink(p) && (p.fileName.toString() =~ /\.f(ast)?q(\.gz)?$/) }
+                .map { p -> p.fileName.toString() }
+                .sorted()
+                .toList()
+        }
     }
 }

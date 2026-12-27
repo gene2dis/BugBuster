@@ -27,7 +27,9 @@ process MEGAHIT {
         'quay.io/biocontainers/megahit:1.2.9--h43eeafb_4' }"
 
     input:
-    tuple val(meta), path(reads)
+    // reads1/, reads2/, ...: a co-assembly pools samples whose files can have the
+    // same name (--quality_control false; roadmap Phase 41a, RX5)
+    tuple val(meta), path(reads, stageAs: 'reads?/*')
 
     output:
     tuple val(meta), path(reads), path("${meta.id}_contigs.fa"), emit: contigs_and_reads

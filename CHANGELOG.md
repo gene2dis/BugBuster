@@ -1712,6 +1712,9 @@ bold label names the full entry below (search for it).
 - **`--sourmash_tax_rank genus` or `strain` with a built-in database stops at launch** (roadmap Phase 41a) and names
   `--custom_sourmash_db`: the built-in databases have k-mers of 31 only, and every `SOURMASH` task failed. The docs
   give the built-in database's real size, 3.0 GB.
+- **Reads or genomes with the same file name in different folders** (roadmap Phase 41a): `--assembly_mode coassembly
+  --quality_control false` and `--custom_host_fasta` lists stopped with a file name collision. Co-assembly also takes
+  hyphenated read names (`sample-R1.fastq.gz`, `sample-R1_001.fastq.gz`); names that already worked keep their role.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.

@@ -1,0 +1,51 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    MEGAHIT Module Test
+
+    A co-assembly of samples whose read files have the same name, which
+    --quality_control false lets through (runs/a/reads_R1.fastq.gz and
+    runs/b/reads_R1.fastq.gz): the task stopped with "input file name
+    collision" (roadmap Phase 41a, RX5). A real run, so the staged folders go
+    through bin/read_role.sh and MEGAHIT's file lists.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test MEGAHIT Process"
+    script "../../modules/local/megahit/main.nf"
+    process "MEGAHIT"
+
+    test("co-assembles samples whose read files have the same name") {
+        when {
+            params {
+                max_cpus   = 2
+                max_memory = "4.GB"
+            }
+            process {
+                """
+                def raw = file("${outputDir}/raw")
+                [a: 'test_sample1', b: 'test_sample2'].each { dir, id ->
+                    raw.resolve(dir).mkdirs()
+                    ['R1', 'R2'].each { role ->
+                        file("${projectDir}/tests/data/reads/\${id}_\${role}.fastq.gz").copyTo(raw.resolve("\${dir}/reads_\${role}.fastq.gz"))
+                    }
+                }
+                input[0] = [
+                    [ id: 'coassembly', coassembly: true ],
+                    ['a', 'b'].collectMany { d -> ['R1', 'R2'].collect { role -> raw.resolve("\${d}/reads_\${role}.fastq.gz") } }
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            // 500 pairs of each sample went in
+            def log_text = path(process.out.contigs_only[0][1]).parent.resolve("coassembly_assembly/log").text
+            assert log_text.contains("2000 reads")
+            assert process.out.contigs_and_reads[0][1].collect { f -> new File(f.toString()).name } ==
+                ["reads_R1.fastq.gz", "reads_R2.fastq.gz", "reads_R1.fastq.gz", "reads_R2.fastq.gz"]
+        }
+    }
+}

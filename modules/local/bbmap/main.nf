@@ -28,7 +28,9 @@ process BBMAP {
     // Publishing is configured in config/modules.config (withName: 'BBMAP')
 
     input:
-    tuple val(meta), path(reads), path(contigs)
+    // reads1/, reads2/, ...: a co-assembly pools samples whose files can have the
+    // same name (--quality_control false; roadmap Phase 41a, RX5)
+    tuple val(meta), path(reads, stageAs: 'reads?/*'), path(contigs)
 
     output:
     tuple val(meta), path(reads), path("${meta.id}_filtered_contigs.fa"), emit: contigs_with_reads
