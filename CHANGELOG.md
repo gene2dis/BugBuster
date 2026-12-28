@@ -1723,6 +1723,8 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **RGI database guide** (`docs/RGI_WILDCARD_USAGE.md`, roadmap Phase 41c): the commands that build the KMA index once in
+  the database made an empty folder with the index's own name beside the four index files.
 - **Quality control runs under Singularity and Apptainer again** (roadmap Phase 41b): `QFILTER` named its ubuntu image
   with a tag and a digest, which Apptainer cannot pull, so every run with `--quality_control` stopped there.
   It, `COUNT_READS` and `CONTIG_FILTER_SUMMARY` now use the same image by digest alone, under every engine.

@@ -371,7 +371,7 @@ four files are present:
 
 ```bash
 # inside the database directory, in the RGI image
-mkdir -p localDB/bwt/card_wildcard_reference/kma
+mkdir -p localDB/bwt/card_wildcard_reference
 kma index -i localDB/card_wildcard_reference.fasta \
     -o localDB/bwt/card_wildcard_reference/kma
 ls localDB/bwt/card_wildcard_reference/   # kma.comp.b kma.length.b kma.name kma.seq.b
