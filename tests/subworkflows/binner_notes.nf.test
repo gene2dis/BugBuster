@@ -1,0 +1,65 @@
+/*
+    A binner without bins leaves only a note in its folder, which is not published when
+    Binette refines the bins (roadmap Phase 41b): the note reaches
+    pipeline_info/binners_without_bins.tsv, and a run without one writes no file.
+*/
+
+nextflow_workflow {
+
+    name "Test BINNER_NOTES Subworkflow"
+    script "../../subworkflows/local/binner_notes.nf"
+    workflow "BINNER_NOTES"
+
+    test("A skipped and a failed binner are listed, sorted") {
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            workflow {
+                """
+                def folder = { name, files ->
+                    def dir = file("${outputDir}/in/" + name)
+                    dir.mkdirs()
+                    files.each { f, text -> dir.resolve(f).text = text }
+                    dir
+                }
+                input[0] = channel.of(
+                    [[id: 's2'], 'semibin',  folder.call('s2_semibin',  ['SKIPPED.txt': 'All contigs < 1000bp - SemiBin skipped\\n'])],
+                    [[id: 's1'], 'metabat2', folder.call('s1_metabat2', ['bin.1.fa': '>c1\\nACGT\\n'])],
+                    [[id: 's1'], 'comebin',  folder.call('s1_comebin',  ['FAILED.txt': 'COMEBin failed on every attempt\\n(last exit status 137)\\n'])]
+                )
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert path("${outputDir}/pipeline_info/binners_without_bins.tsv").readLines() == [
+                "assembly\tbinner\tstatus\treason",
+                "s1\tcomebin\tfailed\tCOMEBin failed on every attempt (last exit status 137)",
+                "s2\tsemibin\tskipped\tAll contigs < 1000bp - SemiBin skipped"
+            ]
+        }
+    }
+
+    test("No file when every binner gave bins") {
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            workflow {
+                """
+                def dir = file("${outputDir}/in/s1_metabat2")
+                dir.mkdirs()
+                dir.resolve('bin.1.fa').text = '>c1\\nACGT\\n'
+                input[0] = channel.of([[id: 's1'], 'metabat2', dir])
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !file("${outputDir}/pipeline_info/binners_without_bins.tsv").exists()
+        }
+    }
+}

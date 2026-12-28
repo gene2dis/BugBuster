@@ -819,7 +819,8 @@ bold label names the full entry below (search for it).
   `04_binning/.../raw_bins/`. New option `--publish_intermediates` (default `false`) publishes them as before. The
   filtered contigs, Binette's bins, and the bins of a run with one binner are published as before; no table, report or
   merge used the removed files. The unfiltered
-  contigs alone were 0.6 of 3.6 GB of results in a reference run.
+  contigs alone were 0.6 of 3.6 GB of results in a reference run. A binner that gave no bins (skipped, or COMEBin failed
+  on every attempt) is named in a warning and in the new `pipeline_info/binners_without_bins.tsv`, written only then.
 - *Breaking* (local pool in `-c` files): **the local executor's CPU and memory pool is set under `executor.$local`**
   (roadmap Phase 41b). A `-c` file that sets it with `executor { cpus = 32; memory = '256.GB' }` no longer changes it:
   write `executor { $local { cpus = 32; memory = '256.GB' } }`. Without the change a task larger than the pool stops

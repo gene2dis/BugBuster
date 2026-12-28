@@ -796,8 +796,8 @@ instead of 8 (`docs/benchmarks/coassembly_comebin_bams_2026.md`).
 > [binning benchmark](benchmarks/binning_2026.md) adding it to SemiBin2 + MetaBAT2 gave
 > Binette one more genome and one more high-quality bin on one sample, and the
 > only passing bin on a small one. A failed attempt is retried with smaller
-> batches; if the last attempt fails too, its bin folder holds `FAILED.txt` and
-> the run goes on without it.
+> batches; if the last attempt fails too, the run goes on without it, with a
+> warning and a line in `pipeline_info/binners_without_bins.tsv`.
 
 #### Multi-sample binning and run-level dereplication
 
@@ -1410,6 +1410,7 @@ results/
 │   ├── multisample_groups.tsv                  # Each sample's multi-sample binning group (if multisample_group_by is set)
 │   ├── taxonomic_profilers.tsv                 # The profilers of a taxonomic_profiler list, their databases and which is primary (only with two or more)
 │   ├── empty_assemblies.tsv                    # Assemblies with no contig after the length filter, dropped before the contig stages (only when there is one)
+│   ├── binners_without_bins.tsv                # Binners that gave no bins for an assembly, skipped or failed, and why (only when there is one)
 │   └── contig_filtering_summary.txt            # Contig filtering summary (if assembly_mode != 'none')
 ├── 00_summary/                                 # Run-level summary (if results_summary=true)
 │   ├── report/                                 # HTML report: index.html (overview), a page per section, methods,

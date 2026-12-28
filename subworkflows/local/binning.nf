@@ -52,6 +52,7 @@ include { BIN_DEPTH                  } from '../../modules/local/bin_depth/main'
 include { BIN_QUALITY_REPORT         } from '../../modules/local/bin_quality_report/main'
 include { BIN_TAX_REPORT             } from '../../modules/local/bin_tax_report/main'
 include { BIN_SUMMARY                } from '../../modules/local/bin_summary/main'
+include { BINNER_NOTES               } from './binner_notes'
 include { flagOn; parseBinners       } from './utils_params'
 include { multisampleSharedGroups    } from './utils_coassembly'
 
@@ -144,9 +145,11 @@ workflow BINNING {
 
     // Collect all selected binner outputs into a single channel
     ch_binner_bins = channel.empty()
-    if (use_metabat2) ch_binner_bins = ch_binner_bins.mix(METABAT2.out.bins)
-    if (use_semibin)  ch_binner_bins = ch_binner_bins.mix(SEMIBIN.out.bins)
-    if (use_comebin)  ch_binner_bins = ch_binner_bins.mix(COMEBIN.out.bins)
+    if (use_metabat2) ch_binner_bins = ch_binner_bins.mix(METABAT2.out.bins.map { meta, bins -> [meta, 'metabat2', bins] })
+    if (use_semibin)  ch_binner_bins = ch_binner_bins.mix(SEMIBIN.out.bins.map { meta, bins -> [meta, 'semibin', bins] })
+    if (use_comebin)  ch_binner_bins = ch_binner_bins.mix(COMEBIN.out.bins.map { meta, bins -> [meta, 'comebin', bins] })
+    BINNER_NOTES(ch_binner_bins)
+    ch_binner_bins = ch_binner_bins.map { meta, _binner, bins -> [meta, bins] }
 
     // Refine bins with Binette when >=2 binners are selected
     if (use_refiner) {

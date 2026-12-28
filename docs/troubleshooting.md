@@ -1492,7 +1492,8 @@ authorization error from Azure Batch or Azure Storage.
 ### No bins: empty bin tables, `SKIPPED.txt` instead of bins
 
 **Symptom:** the run succeeds, but `04_binning/` has no bins. A bin folder holds
-only `SKIPPED.txt`. The bin tables (`Mag_quality_summary.csv`,
+only `SKIPPED.txt`, and `pipeline_info/binners_without_bins.tsv` lists the binners
+that gave none, with the reason. The bin tables (`Mag_quality_summary.csv`,
 `MAGs_tax_summary.csv`, `Bin_summary.csv`) have a header and no rows, the plots
 say "No bins were assessed" / "No MAGs were classified", and the log shows
 warnings such as `all CheckM2 quality reports are empty` or

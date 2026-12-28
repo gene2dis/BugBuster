@@ -365,6 +365,7 @@ flowchart TD
     Sel -->|comebin| COMEBIN["COMEBIN<br/>CPU only, slow<br/>coassembly: per-sample BAMs"]
 
     SEMIBIN & METABAT2 & COMEBIN --> N{number of binners}
+    SEMIBIN & METABAT2 & COMEBIN -.->|"no bins"| BINNER_NOTES["BINNER_NOTES<br/>pipeline_info/binners_without_bins.tsv"]
     N -->|"≥ 2"| BINETTE["BINETTE<br/>refinement; CheckM2 of raw<br/>and refined bins"]
     N -->|1| CHECKM2_BATCH["CHECKM2_BATCH<br/>the binner's bins"]
     BINETTE & CHECKM2_BATCH --> Bins(["refined_bins"])
