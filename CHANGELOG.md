@@ -28,6 +28,7 @@ bold label names the full entry below (search for it).
 - **Bin-level ARGs** come from the assembly's DeepARG run split by bin: the per-bin files keep their paths, with other content. *Breaking (bin-level ARGs)*, Changed.
 - **Gene calling output moved** from `05_arg_prediction/contig_level/prodigal/` to `07_functional_annotation/gene_calling/`. *Breaking (output layout)*, Changed.
 - **Co-assembly CheckM2 and GTDB-Tk reports moved** to `04_binning/coassembly/quality/checkm2/` and `04_binning/coassembly/taxonomy/gtdbtk/`. *Breaking (output layout)*, Changed.
+- **`--azure_max_vms` is removed**: drop it; `--azure_vm_count` is the size of the Azure pool. *Breaking* (Azure), Changed.
 - **`-profile conda` is removed**: use `docker`, `singularity`, `apptainer` or `podman`. *Breaking* (conda), Removed.
 - **KARGA and KARGVA are removed**: drop `--karga_db`, `--kargva_db`, `--custom_karga_db` and `--custom_kargva_db` from params files; `--read_arg_prediction` now runs ARGs-OAP only (use `--args_oap_prediction`). *Breaking* (KARGA and KARGVA), Removed.
 - **MetaCerberus is removed**: drop `--contig_level_metacerberus` and the `--metacerberus_*` options; `--contig_level_functional` is the contig annotation branch. *Breaking* (MetaCerberus), Removed.
@@ -811,6 +812,9 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- *Breaking* (Azure): **`--azure_max_vms` is removed** (roadmap Phase 41b); a run that passes it stops at launch. It never
+  had an effect: the profile's pool has a fixed size, `--azure_vm_count` VMs, and its scale formula was not used,
+  because autoscaling was never turned on. The formula is deleted and the docs say that the pool does not grow.
 - **SLURM partitions** (`-profile slurm`, roadmap Phase 38f): `--slurm_queue` has no default any more (it was
   `normal`, which many clusters do not have): without it the jobs go to the cluster's own default partition. Pass
   `--slurm_queue normal` to keep the old one. A task's partition now follows the time it asks for (up to 8 h

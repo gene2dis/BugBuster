@@ -1674,19 +1674,13 @@
                 },
                 "azure_vm_count": {
                     "type": "integer",
-                    "description": "Initial VM count",
+                    "description": "Number of VMs in the auto pool. The pool keeps this size: it does not scale with the queue.",
                     "default": 1,
-                    "hidden": true
-                },
-                "azure_max_vms": {
-                    "type": "integer",
-                    "description": "Maximum VM count",
-                    "default": 10,
                     "hidden": true
                 },
                 "azure_spot": {
                     "type": "boolean",
-                    "description": "Use low-priority (spot) VMs",
+                    "description": "Use spot VMs instead of dedicated ones",
                     "default": false,
                     "hidden": true
                 },

@@ -374,7 +374,21 @@ nextflow run main.nf \
     --azure_workdir az://container/work
 ```
 
-### With Low-Priority (Spot) Instances
+The profile has not been run on Azure: its settings follow Nextflow's documentation and source, and
+CI only checks that the pipeline launches with it. Try a small samplesheet first.
+
+### Pool Size
+
+The profile makes a pool of `--azure_vm_count` VMs (default 1) of type `--azure_vm_type`
+(default `Standard_D4_v3`: 4 CPUs, 16 GB; many tasks ask for 8 or 16 CPUs and 36 GB or more, so a real run
+needs a larger type). The pool keeps that size for the whole run: it does not grow with the queue. For more
+tasks at once, ask for more VMs:
+
+```bash
+    --azure_vm_type 'Standard_E16_v3' --azure_vm_count 4
+```
+
+### With Spot Instances
 
 ```bash
 nextflow run main.nf \

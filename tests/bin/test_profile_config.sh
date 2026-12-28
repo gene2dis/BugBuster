@@ -186,6 +186,13 @@ for p in azure azure,docker docker,azure; do
     expect "${p}" "process.executor = 'azurebatch'" "executor.name = 'azurebatch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
 
+# --- Azure pool: a fixed size. Without autoScale Nextflow ignores a scale formula
+# and a maximum, so neither may be there to promise otherwise (roadmap Phase 41b)
+expect azure "azure.batch.pools.auto.vmCount = 1" "azure.batch.pools.auto.lowPriority = false"
+if got=$(grep -E '^(azure\.batch\.pools\.auto\.(autoScale|scaleFormula|maxVmCount)|params\.azure_max_vms) =' "${TMP_DIR}/azure.txt"); then
+    fail "azure: settings of an autoscaled pool in a fixed one: ${got}"
+else pass "azure: no autoscale setting"; fi
+
 # --- Cloud profiles launch: `nextflow config` does not build the executor's
 # session, so a config the launch rejects resolves without an error above. With
 # no work directory every launch must end in the pipeline's own message

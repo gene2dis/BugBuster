@@ -1418,9 +1418,8 @@ These parameters are read by the execution profiles in `conf/` (`-profile aws`, 
 | `--azure_storage_account` / `--azure_storage_key` | — | Storage account credentials |
 | `--azure_delete_pools` | `true` | Delete auto pools on completion |
 | `--azure_vm_type` | `Standard_D4_v3` | VM type for auto pools |
-| `--azure_vm_count` | `1` | Initial VM count |
-| `--azure_max_vms` | `10` | Maximum VM count |
-| `--azure_spot` | `false` | Use low-priority (spot) VMs |
+| `--azure_vm_count` | `1` | Number of VMs in the auto pool. The pool keeps this size: it does not grow with the queue, and with `0` no task ever runs |
+| `--azure_spot` | `false` | Use spot VMs instead of dedicated ones |
 
 ### SLURM (`-profile slurm`)
 
