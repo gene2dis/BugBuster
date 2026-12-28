@@ -1722,12 +1722,12 @@
                 },
                 "singularity_cache": {
                     "type": ["string", "number"],
-                    "description": "Singularity image cache directory",
+                    "description": "Image cache directory for Singularity and Apptainer, under any profile",
                     "hidden": true
                 },
                 "singularity_run_options": {
                     "type": ["string", "number"],
-                    "description": "Extra singularity run options",
+                    "description": "Extra run options for Singularity and Apptainer, under any profile",
                     "hidden": true
                 }
             }

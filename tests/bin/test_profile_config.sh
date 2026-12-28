@@ -122,6 +122,49 @@ if (cd "${TMP_DIR}" && nextflow config -profile conda -flat "${REPO_DIR}" > cond
 elif grep -qF "Unknown configuration profile: 'conda'" "${TMP_DIR}/conda.txt"; then pass "conda: no such profile"
 else fail "-profile conda: $(tail -2 "${TMP_DIR}/conda.txt")"; fi
 
+# --- --singularity_cache and --singularity_run_options reach both engines without
+# slurm too (roadmap Phase 41b), and unset they leave Nextflow's defaults alone. A
+# stand-in engine writes the "pulled" image and prints its arguments
+mkdir "${TMP_DIR}/standin"
+cat > "${TMP_DIR}/standin/singularity" <<'EOF'
+#!/bin/bash
+if [ "$1" = pull ]; then
+    while [ $# -gt 1 ]; do [ "$1" != --name ] || name="$2"; shift; done
+    echo image > "${name}"
+else echo "ARGS $*"; fi
+EOF
+chmod +x "${TMP_DIR}/standin/singularity"
+cp "${TMP_DIR}/standin/singularity" "${TMP_DIR}/standin/apptainer"
+cat > "${TMP_DIR}/engine.nf" <<'EOF'
+process ENGINE {
+    container 'docker.io/fake/tool:1'
+    script: "true"
+}
+workflow { ENGINE() }
+EOF
+engine_run() {
+    # engine_run <engine> <case> [option]...: one task in ${TMP_DIR}/<engine>_<case>
+    local dir="${TMP_DIR}/$1_$2" engine="$1"; shift 2
+    mkdir "${dir}"
+    (cd "${dir}" && unset NXF_SINGULARITY_CACHEDIR NXF_APPTAINER_CACHEDIR && PATH="${TMP_DIR}/standin:${PATH}" timeout 200 \
+        nextflow run ../engine.nf -c "${REPO_DIR}/nextflow.config" -profile "${engine}" --output out "$@" > run.log 2>&1) || true
+}
+for e in singularity apptainer; do
+    engine_run "${e}" set --singularity_cache "${TMP_DIR}/${e}_images" --singularity_run_options='-B /data' &
+    engine_run "${e}" unset &
+done
+wait
+for e in singularity apptainer; do
+    args=$(cat "${TMP_DIR}/${e}_set"/work/*/*/.command.log 2>/dev/null | grep -a '^ARGS' || true)
+    if [[ "${args}" == *" -B /data "* && "${args}" == *" ${TMP_DIR}/${e}_images/docker.io-fake-tool-1.img "* ]]; then
+        pass "${e}: --singularity_cache and --singularity_run_options are used"
+    else fail "${e}: --singularity_cache / --singularity_run_options: ${args:-$(tail -3 "${TMP_DIR}/${e}_set/run.log")}"; fi
+    args=$(cat "${TMP_DIR}/${e}_unset"/work/*/*/.command.log 2>/dev/null | grep -a '^ARGS' || true)
+    if [[ "${args}" == *" ${TMP_DIR}/${e}_unset/work/singularity/docker.io-fake-tool-1.img "* && "${args}" != *null* ]]; then
+        pass "${e}: without them, Nextflow's own image folder and no extra option"
+    else fail "${e} without the options: ${args:-$(tail -3 "${TMP_DIR}/${e}_unset/run.log")}"; fi
+done
+
 # --- SLURM: executor and queue size of the profile, labels merged with its queues
 SLURM_LINES=(
     "process.executor = 'slurm'"
@@ -136,6 +179,11 @@ SLURM_LINES=(
 )
 for p in slurm slurm,singularity slurm,apptainer slurm_singularity; do
     expect "${p}" "${SLURM_LINES[@]}"
+    # its image cache and TMPDIR mount, which an engine profile must not replace
+    for e in singularity apptainer; do
+        expect "${p}" "${e}.cacheDir = '${HOME}/.singularity/cache'" "${e}.pullTimeout = '60 min'" \
+            "${e}.runOptions = '\$(if [ -d \"\$TMPDIR\" ] && [ \"\$TMPDIR\" != /tmp ]; then echo \"-B \$TMPDIR\"; fi)'"
+    done
 done
 # The engine named after slurm is the one in force: 25.10 applies the profiles in
 # the order of the config file, and ran singularity for slurm,apptainer

@@ -1708,6 +1708,8 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **`--singularity_cache` and `--singularity_run_options` work without `-profile slurm`** (roadmap Phase 41b): with
+  `-profile singularity` or `apptainer` alone they were accepted and ignored.
 - **A run without bins, or with one binner that found none, no longer stops the summary** (roadmap Phase 41a):
   `CHECKM2_BATCH`'s empty and stub reports had the 12 columns of an older CheckM2; they have the 14 of 1.1.0.
 - **Samples whose name contains `Singleton` pass the QC filter, and read counts above 2,147,483,647 work**

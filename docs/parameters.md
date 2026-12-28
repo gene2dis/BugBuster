@@ -1380,7 +1380,14 @@ available CPUs` (or `memory`); see manual §11.1. `-profile test` sets 2 CPUs / 
 
 ## Cloud & HPC Profile Parameters
 
-These parameters are read by the execution profiles in `conf/` (`-profile aws`, `gcp`, `azure`, `slurm`) and are ignored elsewhere. The chosen cloud profile needs a work directory in its cloud storage, given with its `--*_workdir` parameter (`--aws_workdir s3://my-bucket/work`, `--gcp_workdir gs://…`, `--azure_workdir az://…`) or with Nextflow's `-work-dir` (`-work-dir s3://my-bucket/work`); without either the pipeline exits at launch with an error.
+These parameters are read by the execution profiles in `conf/` (`-profile aws`, `gcp`, `azure`, `slurm`) and are ignored elsewhere, except the two for Singularity and Apptainer, which apply wherever one of these engines runs. The chosen cloud profile needs a work directory in its cloud storage, given with its `--*_workdir` parameter (`--aws_workdir s3://my-bucket/work`, `--gcp_workdir gs://…`, `--azure_workdir az://…`) or with Nextflow's `-work-dir` (`-work-dir s3://my-bucket/work`); without either the pipeline exits at launch with an error.
+
+### Singularity and Apptainer (every profile that runs them)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `--singularity_cache` | — | Image cache directory of both engines. Unset: `~/.singularity/cache` with `-profile slurm`; elsewhere Nextflow's default (`NXF_SINGULARITY_CACHEDIR` / `NXF_APPTAINER_CACHEDIR`, or `singularity/` in the work directory) |
+| `--singularity_run_options` | — | Extra options of the `exec` command; join with `=`: `--singularity_run_options='-B /data'` |
 
 ### AWS Batch (`-profile aws`)
 
@@ -1431,8 +1438,6 @@ These parameters are read by the execution profiles in `conf/` (`-profile aws`, 
 | `--slurm_account` | — | Account for job submission |
 | `--slurm_cluster_options` | — | Other `sbatch` options for every job; join with `=`: `--slurm_cluster_options='--qos=long --constraint=avx2'` |
 | `--slurm_queue_size` | `100` | Executor queue size (jobs queued or running at once) |
-| `--singularity_cache` | — | Singularity/Apptainer image cache directory |
-| `--singularity_run_options` | — | Extra singularity/apptainer run options |
 
 Step-by-step guide: [`deployment.md`, HPC Clusters (SLURM)](deployment.md#hpc-clusters-slurm).
 
