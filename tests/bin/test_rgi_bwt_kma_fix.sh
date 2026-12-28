@@ -286,7 +286,8 @@ while IFS= read -r line; do
 done < <(in_rgi python3 -B run_tests.py "${REPO_DIR}/bin/rgi_bwt_kma_fix.py" "${TMP_DIR}" 2>/dev/null || true)
 
 wrapper_help() {
-    in_rgi python3 -B "${REPO_DIR}/bin/rgi_bwt_kma_fix.py" bwt -h | grep -q 'usage: rgi bwt'
+    local help
+    help=$(in_rgi python3 -B "${REPO_DIR}/bin/rgi_bwt_kma_fix.py" bwt -h) && grep -q 'usage: rgi bwt' <<< "${help}"
 }
 check "wrapper patches and hands over to rgi bwt (--help)" wrapper_help
 

@@ -27,6 +27,11 @@ PASS=0
 FAIL=0
 ok() { echo "✓ $1"; PASS=$((PASS + 1)); }
 ko() { echo "✗ $1"; FAIL=$((FAIL + 1)); }
+# has_line <list> <line>: <line> is a whole line of <list>. A here-string, not
+# "printf | grep -q": grep -q closes the pipe at its match, and a printf still
+# writing then ends with SIGPIPE, which pipefail turns into "not found"
+# (at random on a loaded host; roadmap Phase 41c, RX34)
+has_line() { grep -qxF -- "$2" <<< "$1"; }
 
 echo "=== CI wiring of the tests/bin suites ==="
 
@@ -63,15 +68,19 @@ PY
 ) || { ko "could not read ${CI#"${REPO_DIR}/"} as YAML"; calls=""; }
 called=$(printf '%s\n' "${calls}" | awk -F'\t' '$2 == "ok" {print $1}' | sort -u)
 quieted=$(printf '%s\n' "${calls}" | awk -F'\t' '$2 == "quiet" {print $1}' | sort -u)
+not_in_ci=$(printf '%s\n' "${NOT_IN_CI[@]+"${NOT_IN_CI[@]}"}")
+# longer than a pipe holds (64 KiB), so a lookup through a pipe always fails here
+if has_line "$(seq 1 200000)" 1; then ok "a match on the first line of a long list is found"
+else ko "a match on the first line of a long list is not found (SIGPIPE under pipefail)"; fi
 n_suites=0
 for f in "${REPO_DIR}"/tests/bin/test_*.sh; do
     rel="tests/bin/$(basename "${f}")"
     n_suites=$((n_suites + 1))
-    if printf '%s\n' "${NOT_IN_CI[@]+"${NOT_IN_CI[@]}"}" | grep -qx "${rel}"; then
+    if has_line "${not_in_ci}" "${rel}"; then
         ok "${rel} (not in CI on purpose)"
-    elif printf '%s\n' "${called}" | grep -qx "${rel}"; then
+    elif has_line "${called}" "${rel}"; then
         ok "${rel} runs in ci.yml"
-    elif printf '%s\n' "${quieted}" | grep -qx "${rel}"; then
+    elif has_line "${quieted}" "${rel}"; then
         ko "${rel} runs in ${CI#"${REPO_DIR}/"} but cannot fail it (||, &&, | or & after the call, set +e before it, continue-on-error or an if:)"
     else
         ko "${rel} is not run by ${CI#"${REPO_DIR}/"}: add a step for it"
