@@ -560,6 +560,10 @@ nextflow run main.nf -profile test,docker -resume
 # tests/nextflow.config: the pipeline's config with a larger local pool)
 nf-test test
 
+# The quick tests, about 4 minutes: the launch-check functions, no tool container,
+# and one stub run of the pipeline
+nf-test test --tag quick
+
 # Single nf-test file
 nf-test test tests/modules/fastp.nf.test
 
@@ -616,6 +620,8 @@ New code comes with a test. No test downloads data: every input is committed und
   a `tests/lib` class: a function defined at the top of a `.nf.test` file is not visible
   there. A function of `subworkflows/local/utils_*.nf` can be tested on its own with a
   `nextflow_function` test (`tests/functions/`).
+- **The `quick` tag** (`tag "quick"`) is for tests of a few seconds that run no tool container:
+  give it to every new file in `tests/functions/`. It is for local use; CI runs the whole suite.
 - **A new or changed `bin/` script**: a case in the `tests/bin/test_*.sh` suite of that
   script, run in the image the module pins. A new suite needs a step in
   `.github/workflows/ci.yml`: `tests/bin/test_ci_wiring.sh` fails CI on a
@@ -692,6 +698,9 @@ tests/bin/test_schema_db_enums.sh
 # The schema is valid JSON Schema, declares the same params as the config, with
 # the same defaults (needs python3 with jsonschema)
 tests/bin/test_schema_params.sh
+
+# shellcheck on the shell scripts and ruff on the Python ones, errors only (needs docker)
+tests/bin/test_script_lint.sh
 
 # Every tests/bin/test_*.sh is run by ci.yml where it can fail CI (needs PyYAML)
 tests/bin/test_ci_wiring.sh

@@ -15,6 +15,7 @@ nextflow_function {
     name "Decontamination index launch check"
     script "subworkflows/local/utils_params.nf"
     function "decontaminationIndexError"
+    tag "quick"
 
     test("bwamem3 accepts a bwa-mem3 / bwa-mem2 index") {
         when {

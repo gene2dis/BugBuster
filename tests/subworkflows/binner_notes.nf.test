@@ -9,6 +9,7 @@ nextflow_workflow {
     name "Test BINNER_NOTES Subworkflow"
     script "../../subworkflows/local/binner_notes.nf"
     workflow "BINNER_NOTES"
+    tag "quick"
 
     test("A skipped and a failed binner are listed, sorted") {
         when {

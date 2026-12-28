@@ -11,6 +11,7 @@ nextflow_function {
     name "Reads after fastp against --min_read_sample"
     script "subworkflows/local/utils_params.nf"
     function "enoughReads"
+    tag "quick"
 
     test("a count above 2^31 passes the default threshold") {
         when { function { """input[0] = '3000000000'""" } }

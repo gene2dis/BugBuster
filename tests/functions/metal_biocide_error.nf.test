@@ -11,6 +11,7 @@ nextflow_function {
     name "PanRes directory check"
     script "subworkflows/local/utils_params.nf"
     function "metalBiocideError"
+    tag "quick"
 
     test("a complete directory has no error") {
         when {

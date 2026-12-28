@@ -145,6 +145,10 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-jsonschema > /dev/null
           tests/bin/test_schema_params.sh
 
+      - name: Check the shell and Python scripts for errors with shellcheck and ruff (roadmap Phase 41c, RX19)
+        run: |
+          tests/bin/test_script_lint.sh
+
       - name: Check every tests/bin suite is run by this workflow, where its failure fails CI (roadmap Phase 25, RV27)
         run: |
           sudo apt-get install -y -qq python3-yaml > /dev/null
