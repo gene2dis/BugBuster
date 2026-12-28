@@ -179,7 +179,8 @@ executor {
 
 With Apptainer, use `-profile slurm,apptainer`, with `slurm` first: `conf/slurm.config` turns the
 singularity engine on, and only an `apptainer` profile applied after it turns that off again
-(`apptainer,slurm` enables both engines and Nextflow refuses to start). `--singularity_cache` and
+(on Nextflow 26.04 or later `apptainer,slurm` enables both engines and Nextflow
+[refuses to start](troubleshooting.md#cannot-enable-more-than-one-container-engine); the same goes for `docker,slurm`). `--singularity_cache` and
 `--singularity_run_options` apply to Apptainer too. Singularity needs version 3.6 or later (or any
 Apptainer): the pipeline passes `--env` to some tasks.
 
@@ -254,6 +255,10 @@ of your own is for settings those parameters do not cover.
 1. **AWS CLI configured** with credentials
 2. **S3 bucket** for work directory and results
 3. **AWS Batch** compute environment and job queue configured
+
+The cloud batch services run tasks in Docker containers, so the `aws`, `gcp` and `azure` profiles
+turn docker on: use them alone or with `docker`, in either order. `singularity`, `apptainer` and
+`podman` do not work with them.
 
 The `aws`, `gcp` and `azure` profiles submit up to 100 tasks at once (`executor.queueSize`).
 To change it, pass a config file with `executor { queueSize = 500 }` with `-c`. `--max_cpus`

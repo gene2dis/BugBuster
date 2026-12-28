@@ -501,6 +501,23 @@ FATAL: Unable to pull docker://quay.io/biocontainers/...
    }
    ```
 
+### "Cannot enable more than one container engine"
+
+**Error:** the run stops at once, before the pipeline prints anything:
+```
+Cannot enable more than one container engine -- Choose either one of: docker, singularity
+```
+
+**Cause:** the profiles of the run turn on two engines:
+- `-profile docker,slurm`, `podman,slurm` or `apptainer,slurm` on Nextflow 26.04 or later. The
+  `slurm` profile turns singularity on, and these versions apply the profiles in the order you
+  write them, so the engine named first is not turned off.
+- A cloud profile (`aws`, `gcp`, `azure`) with `singularity`, `apptainer` or `podman`. The cloud
+  batch services run the tasks in Docker containers, and these profiles turn docker on.
+
+**Solution:** name `slurm` first (`-profile slurm,apptainer`); `-profile slurm` alone runs
+singularity. On a cloud, use the cloud profile alone or with `docker` (`-profile aws,docker`).
+
 ### Container not found
 
 **Error:**

@@ -1285,7 +1285,6 @@ nextflow run main.nf \
 | `singularity` | Run with Singularity containers |
 | `podman` | Run with Podman containers |
 | `apptainer` | Run with Apptainer containers |
-| `conda` | Run with Conda environments |
 | `slurm` | Submit jobs to SLURM scheduler |
 | `slurm_singularity` | Legacy name for `-profile slurm,singularity` (same settings) |
 | `local_docker` | Legacy name for `-profile docker` (same settings) |

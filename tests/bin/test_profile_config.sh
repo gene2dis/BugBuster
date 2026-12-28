@@ -70,7 +70,16 @@ expect() {
     return 0
 }
 
+NXF_NUM=$(nextflow -version 2>/dev/null | grep -o 'version [0-9.]*' | head -1 | cut -d' ' -f2)
+nxf_before() { [ "${NXF_NUM}" != "$1" ] && [ "$(sort -V <<< "$1"$'\n'"${NXF_NUM}" | head -1)" = "${NXF_NUM}" ]; }
+
 ENGINES="conda docker singularity podman apptainer shifter charliecloud"
+only_engine() {
+    # only_engine <profile> <engine>: the one container engine the profile turns on
+    local got
+    got=$(grep -E "^(${ENGINES// /|})\.enabled = true$" "${TMP_DIR}/${1//,/+}.txt" | sed 's/\.enabled.*//' | tr '\n' ' ' || true)
+    if [ "${got}" = "$2 " ]; then pass "$1: runs $2"; else fail "$1: engines turned on: ${got:-none} (expected $2)"; fi
+}
 engine_on() {
     # engine_on <engine>: the lines of a profile that enables <engine> only
     local e lines=()
@@ -80,9 +89,9 @@ engine_on() {
     printf '%s\n' "${lines[@]}"
 }
 
-PROFILES="- debug conda docker singularity podman apptainer local_docker slurm_singularity test aws gcp azure slurm low_disk slurm,singularity slurm,apptainer aws,docker gcp,docker azure,docker test,docker"
+PROFILES="- debug docker singularity podman apptainer local_docker slurm_singularity test aws gcp azure slurm low_disk slurm,docker slurm,singularity slurm,podman slurm,apptainer singularity,slurm aws,docker gcp,docker azure,docker docker,aws docker,gcp docker,azure test,docker"
 
-echo "=== Resolved profile config ($(nextflow -version 2>/dev/null | grep -o 'version [0-9.]*' | head -1)) ==="
+echo "=== Resolved profile config (version ${NXF_NUM}) ==="
 # in parallel, eight at a time; a failure is reported from its .err file below
 n=0
 for p in ${PROFILES}; do
@@ -103,10 +112,15 @@ for p in docker local_docker; do
     mapfile -t lines < <(engine_on docker)
     expect "${p}" "${lines[@]}" "docker.runOptions = '-u \$(id -u):\$(id -g)'"
 done
-for e in singularity podman apptainer conda; do
+for e in singularity podman apptainer; do
     mapfile -t lines < <(engine_on "${e}")
     expect "${e}" "${lines[@]}"
 done
+# No conda profile (removed before 2.0.0, roadmap Phase 41b): most modules have no
+# conda package, so their tasks ran whatever the host had installed
+if (cd "${TMP_DIR}" && nextflow config -profile conda -flat "${REPO_DIR}" > conda.txt 2>&1); then fail "-profile conda is accepted"
+elif grep -qF "Unknown configuration profile: 'conda'" "${TMP_DIR}/conda.txt"; then pass "conda: no such profile"
+else fail "-profile conda: $(tail -2 "${TMP_DIR}/conda.txt")"; fi
 
 # --- SLURM: executor and queue size of the profile, labels merged with its queues
 SLURM_LINES=(
@@ -125,9 +139,9 @@ for p in slurm slurm,singularity slurm,apptainer slurm_singularity; do
 done
 # The engine named after slurm is the one in force: 25.10 applies the profiles in
 # the order of the config file, and ran singularity for slurm,apptainer
-for e in singularity apptainer; do
-    expect "slurm,${e}" "${e}.enabled = true" "$([ ${e} = singularity ] && echo apptainer || echo singularity).enabled = false"
-done
+only_engine slurm singularity
+for e in docker singularity podman apptainer; do only_engine "slurm,${e}" "${e}"; done
+only_engine singularity,slurm singularity
 mapfile -t lines < <(engine_on singularity)
 expect slurm_singularity "${lines[@]}" "params.config_profile_name = 'SLURM HPC'"
 
@@ -157,14 +171,18 @@ if [ "${got}" = "PROBE NFCORE_INTEGRONFINDER main 1d;PROBE SHORT_JOB short 8h;" 
     pass "slurm: IntegronFinder (24 h) on --slurm_queue, an 8 h process_low job on --slurm_queue_short"
 else fail "slurm partitions: ${got:-$(tail -3 "${TMP_DIR}/probe.log")}"; fi
 
-# --- Cloud executors: their executor, queue size and retries
-for p in aws aws,docker; do
+# --- Cloud executors: their executor, queue size and retries. The batch services
+# run Docker images only: docker is on, whichever side of the cloud profile it is on
+for c in aws gcp azure; do
+    for p in "${c}" "${c},docker" "docker,${c}"; do only_engine "${p}" docker; done
+done
+for p in aws aws,docker docker,aws; do
     expect "${p}" "process.executor = 'awsbatch'" "executor.name = 'awsbatch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
-for p in gcp gcp,docker; do
+for p in gcp gcp,docker docker,gcp; do
     expect "${p}" "process.executor = 'google-batch'" "executor.name = 'google-batch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
-for p in azure azure,docker; do
+for p in azure azure,docker docker,azure; do
     expect "${p}" "process.executor = 'azurebatch'" "executor.name = 'azurebatch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
 
@@ -173,7 +191,7 @@ done
 # no work directory every launch must end in the pipeline's own message
 printf 'sample,r1,r2,s\ntest_sample1,%s,%s,\n' "${REPO_DIR}/tests/data/reads/test_sample1_R1.fastq.gz" \
     "${REPO_DIR}/tests/data/reads/test_sample1_R2.fastq.gz" > "${TMP_DIR}/samplesheet.csv"
-for p in aws gcp azure; do
+for p in aws gcp azure docker,slurm podman,slurm apptainer,slurm; do
     mkdir "${TMP_DIR}/launch_${p}"
     (cd "${TMP_DIR}/launch_${p}" && timeout 300 nextflow run "${REPO_DIR}/main.nf" -profile "${p}" -preview \
         --input ../samplesheet.csv --output out > launch.log 2>&1 || true) &
@@ -183,6 +201,21 @@ for p in aws gcp azure; do
     if grep -qF -- "-profile ${p} requires an object-storage work directory: pass --${p}_workdir" "${TMP_DIR}/launch_${p}/launch.log"; then
         pass "${p}: the launch reaches the work directory check"
     else fail "${p}: the launch stops before the work directory check: $(grep -a -m1 ERROR "${TMP_DIR}/launch_${p}/launch.log" || tail -3 "${TMP_DIR}/launch_${p}/launch.log")"; fi
+done
+
+# An engine named before slurm (docs: name slurm first). Nextflow >= 26.04 applies
+# the profiles in the command line's order, so slurm turns singularity on beside it:
+# Nextflow itself stops, before any pipeline code runs. Older versions apply them
+# in the order of nextflow.config and run the named engine
+for e in docker podman apptainer; do
+    log="${TMP_DIR}/launch_${e},slurm/launch.log"
+    stop=$(grep -a -m1 -o 'Cannot enable more than one container engine.*' "${log}" || true)
+    if nxf_before 26.04; then
+        if [ -z "${stop}" ] && grep -qF 'Success      : true' "${log}"; then pass "${e},slurm: launches (before 26.04)"
+        else fail "${e},slurm: ${stop:-$(tail -3 "${log}")}"; fi
+    elif [[ "${stop}" == *"${e}"* && "${stop}" == *singularity* ]] && ! grep -qF 'Pipeline execution summary' "${log}"; then
+        pass "${e},slurm: Nextflow stops on two engines"
+    else fail "${e},slurm: expected Nextflow's stop on two engines: ${stop:-$(tail -3 "${log}")}"; fi
 done
 
 # --- Test profile: its own pool, and databases_dir from its output

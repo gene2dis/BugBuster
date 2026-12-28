@@ -28,6 +28,7 @@ bold label names the full entry below (search for it).
 - **Bin-level ARGs** come from the assembly's DeepARG run split by bin: the per-bin files keep their paths, with other content. *Breaking (bin-level ARGs)*, Changed.
 - **Gene calling output moved** from `05_arg_prediction/contig_level/prodigal/` to `07_functional_annotation/gene_calling/`. *Breaking (output layout)*, Changed.
 - **Co-assembly CheckM2 and GTDB-Tk reports moved** to `04_binning/coassembly/quality/checkm2/` and `04_binning/coassembly/taxonomy/gtdbtk/`. *Breaking (output layout)*, Changed.
+- **`-profile conda` is removed**: use `docker`, `singularity`, `apptainer` or `podman`. *Breaking* (conda), Removed.
 - **KARGA and KARGVA are removed**: drop `--karga_db`, `--kargva_db`, `--custom_karga_db` and `--custom_kargva_db` from params files; `--read_arg_prediction` now runs ARGs-OAP only (use `--args_oap_prediction`). *Breaking* (KARGA and KARGVA), Removed.
 - **MetaCerberus is removed**: drop `--contig_level_metacerberus` and the `--metacerberus_*` options; `--contig_level_functional` is the contig annotation branch. *Breaking* (MetaCerberus), Removed.
 
@@ -1645,6 +1646,9 @@ bold label names the full entry below (search for it).
 
 ### Removed
 
+- *Breaking* (conda): **`-profile conda` is removed** (roadmap Phase 41b). Most of the pipeline's modules have no
+  conda package, so under that profile their tasks ran whatever the host had installed. Use a container engine:
+  `docker`, `singularity`, `apptainer` or `podman`.
 - `assets/schema_input.json`, the samplesheet schema no parameter referenced (issue #33):
   nothing validated against it, and its sample-name rule was looser than the checks
   that run. `subworkflows/local/input_check.nf` is the samplesheet check, and the
