@@ -41,7 +41,7 @@ process RUN_DBCAN {
     tag "${meta.id}"
     label 'process_high'
 
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/dbcan:5.2.9--pyhdfd78af_0' :
         'quay.io/biocontainers/dbcan:5.2.9--pyhdfd78af_0' }"
 

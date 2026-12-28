@@ -6,7 +6,7 @@
 # after `-profile test` every task stayed clamped at 2 CPU / 6 GB however the
 # -c file raised them. resourceLimits is now a closure read at task time; the
 # local executor pool (conf/base.config) still copies max_* at parse time, so a
-# -c file must set executor.cpus/memory too, and otherwise fails and exits: a
+# -c file must set executor.$local.cpus/memory too, and otherwise fails and exits: a
 # local task that can never be scheduled ends the run ('terminate'; with the
 # old 'finish' the run reported the error and then hung, Q22 reopened).
 #
@@ -35,7 +35,7 @@ trap cleanup EXIT
 echo "=== Resource limit override test suite ==="
 echo ""
 
-printf "params { max_cpus = 4; max_memory = '12.GB'; max_time = '2.h' }\nexecutor { cpus = 4; memory = '12.GB' }\n" \
+printf "params { max_cpus = 4; max_memory = '12.GB'; max_time = '2.h' }\nexecutor { \$local { cpus = 4; memory = '12.GB' } }\n" \
     > "${TMP_DIR}/limits_with_executor.config"
 printf "params { max_cpus = 4; max_memory = '12.GB'; max_time = '2.h' }\n" > "${TMP_DIR}/limits_params_only.config"
 printf "max_cpus: 4\nmax_memory: '12.GB'\nmax_time: '2.h'\n" > "${TMP_DIR}/limits.yaml"

@@ -1,6 +1,6 @@
 process SYLPH_PROFILE {
     tag "${meta.id}"
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/sylph:1.0.0--hb42e459_0' :
         'quay.io/biocontainers/sylph:1.0.0--hb42e459_0' }"
 

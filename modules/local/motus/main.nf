@@ -1,6 +1,6 @@
 process MOTUS_PROFILE {
     tag "${meta.id}"
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/motus:4.1.0--pyhdfd78af_0' :
         'quay.io/biocontainers/motus:4.1.0--pyhdfd78af_0' }"
 

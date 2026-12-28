@@ -1252,6 +1252,13 @@
                     ],
                     "hidden": true
                 },
+                "publish_intermediates": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also publish MEGAHIT's contigs before the length filter, and each binner's bins when Binette refines them (two or more binners).",
+                    "help_text": "No later stage, summary or merge reads these files from the results. With one binner its bins are the final ones and are always published. A finished run can be repeated with this option and `-resume`: the files are published from the work directory.",
+                    "fa_icon": "fas fa-folder-open"
+                },
                 "store_clean_reads": {
                     "type": "boolean",
                     "default": false,
@@ -1674,19 +1681,14 @@
                 },
                 "azure_vm_count": {
                     "type": "integer",
-                    "description": "Initial VM count",
+                    "description": "Number of VMs in the auto pool, 1 or more. The pool keeps this size: it does not scale with the queue.",
                     "default": 1,
-                    "hidden": true
-                },
-                "azure_max_vms": {
-                    "type": "integer",
-                    "description": "Maximum VM count",
-                    "default": 10,
+                    "minimum": 1,
                     "hidden": true
                 },
                 "azure_spot": {
                     "type": "boolean",
-                    "description": "Use low-priority (spot) VMs",
+                    "description": "Use spot VMs instead of dedicated ones",
                     "default": false,
                     "hidden": true
                 },
@@ -1728,12 +1730,12 @@
                 },
                 "singularity_cache": {
                     "type": ["string", "number"],
-                    "description": "Singularity image cache directory",
+                    "description": "Image cache directory for Singularity and Apptainer, under any profile",
                     "hidden": true
                 },
                 "singularity_run_options": {
                     "type": ["string", "number"],
-                    "description": "Extra singularity run options",
+                    "description": "Extra run options for Singularity and Apptainer, under any profile",
                     "hidden": true
                 }
             }

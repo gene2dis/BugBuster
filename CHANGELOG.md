@@ -28,6 +28,10 @@ bold label names the full entry below (search for it).
 - **Bin-level ARGs** come from the assembly's DeepARG run split by bin: the per-bin files keep their paths, with other content. *Breaking (bin-level ARGs)*, Changed.
 - **Gene calling output moved** from `05_arg_prediction/contig_level/prodigal/` to `07_functional_annotation/gene_calling/`. *Breaking (output layout)*, Changed.
 - **Co-assembly CheckM2 and GTDB-Tk reports moved** to `04_binning/coassembly/quality/checkm2/` and `04_binning/coassembly/taxonomy/gtdbtk/`. *Breaking (output layout)*, Changed.
+- **MEGAHIT's unfiltered contigs, bins before Binette**: add `--publish_intermediates` if you use them. *Breaking* (published files), Changed.
+- **`-c` files that size the local pool**: `executor { cpus; memory }` becomes `executor { $local { cpus; memory } }`. *Breaking* (local pool in `-c` files), Changed.
+- **`--azure_max_vms` is removed**: drop it; `--azure_vm_count` is the size of the Azure pool. *Breaking* (Azure), Changed.
+- **`-profile conda` is removed**: use `docker`, `singularity`, `apptainer` or `podman`. *Breaking* (conda), Removed.
 - **KARGA and KARGVA are removed**: drop `--karga_db`, `--kargva_db`, `--custom_karga_db` and `--custom_kargva_db` from params files; `--read_arg_prediction` now runs ARGs-OAP only (use `--args_oap_prediction`). *Breaking* (KARGA and KARGVA), Removed.
 - **MetaCerberus is removed**: drop `--contig_level_metacerberus` and the `--metacerberus_*` options; `--contig_level_functional` is the contig annotation branch. *Breaking* (MetaCerberus), Removed.
 
@@ -810,6 +814,22 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- *Breaking* (published files): **MEGAHIT's contigs before the length filter and the bins before refinement are no longer
+  published** (roadmap Phase 41b): `03_assembly/.../<assembly>_contigs.fa` and, with two or more binners,
+  `04_binning/.../raw_bins/`. New option `--publish_intermediates` (default `false`) publishes them as before. The
+  filtered contigs, Binette's bins, and the bins of a run with one binner are published as before; no table, report or
+  merge used the removed files. The unfiltered
+  contigs alone were 0.6 of 3.6 GB of results in a reference run. A binner that gave no bins (skipped, or COMEBin failed
+  on every attempt) is named in a warning and in the new `pipeline_info/binners_without_bins.tsv`, written only then.
+- *Breaking* (local pool in `-c` files): **the local executor's CPU and memory pool is set under `executor.$local`**
+  (roadmap Phase 41b). A `-c` file that sets it with `executor { cpus = 32; memory = '256.GB' }` no longer changes it:
+  write `executor { $local { cpus = 32; memory = '256.GB' } }`. Without the change a task larger than the pool stops
+  the run with "requirement exceeds available CPUs". `--max_cpus` / `--max_memory` on the command line or in a
+  `-params-file` set the pool as before, and `executor { queueSize = N }` and `-qs` work as before.
+- *Breaking* (Azure): **`--azure_max_vms` is removed** (roadmap Phase 41b); a run that passes it stops at launch. It never
+  had an effect: the profile's pool has a fixed size, `--azure_vm_count` VMs, and its scale formula was not used,
+  because autoscaling was never turned on. The formula is deleted and the docs say that the pool does not grow.
+  `--azure_vm_count` must be 1 or more: `0` gave a pool in which no task could run, and now stops the launch.
 - **SLURM partitions** (`-profile slurm`, roadmap Phase 38f): `--slurm_queue` has no default any more (it was
   `normal`, which many clusters do not have): without it the jobs go to the cluster's own default partition. Pass
   `--slurm_queue normal` to keep the old one. A task's partition now follows the time it asks for (up to 8 h
@@ -1645,6 +1665,9 @@ bold label names the full entry below (search for it).
 
 ### Removed
 
+- *Breaking* (conda): **`-profile conda` is removed** (roadmap Phase 41b). Most of the pipeline's modules have no
+  conda package, so under that profile their tasks ran whatever the host had installed. Use a container engine:
+  `docker`, `singularity`, `apptainer` or `podman`.
 - `assets/schema_input.json`, the samplesheet schema no parameter referenced (issue #33):
   nothing validated against it, and its sample-name rule was looser than the checks
   that run. `subworkflows/local/input_check.nf` is the samplesheet check, and the
@@ -1700,6 +1723,30 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **Quality control runs under Singularity and Apptainer again** (roadmap Phase 41b): `QFILTER` named its ubuntu image
+  with a tag and a digest, which Apptainer cannot pull, so every run with `--quality_control` stopped there.
+  It, `COUNT_READS` and `CONTIG_FILTER_SUMMARY` now use the same image by digest alone, under every engine.
+- **Retries follow the profile** (roadmap Phase 41b): `NONPAREIL`, `COMEBIN`, `MICROBECENSUS` and `RGI_BWT` kept 2 retries
+  under `-profile aws`, `gcp` and `azure`, which give 3 because a spot node can be taken away.
+- **`ext.singularity_pull_docker_container` works for every local module with an image of its own for Singularity and
+  Apptainer** (roadmap Phase 41b; 13 more modules), so a site that cannot reach depot.galaxyproject.org can take the
+  docker images. Not for the two eggNOG-mapper tasks, whose docker image is a different build.
+- **Gene calling compresses its own four outputs only** (roadmap Phase 41b): `NFCORE_PYRODIGAL` also compressed a copy of
+  the contigs, left an uncompressed one in the work directory and used every core of the machine for it. The outputs
+  are the same.
+- **SemiBin2's bins are no longer writable by everybody** in the work directory (`chmod 777`; roadmap Phase 41b).
+- **The GTDB-Tk and Kraken2 database downloads get 48 hours instead of 4** (roadmap Phase 41b): `--kraken2_db gtdb_220`
+  is a 415 GB download, GTDB-Tk's package 61 GB. Without `--slurm_queue_download` these two now go to the partition for
+  jobs over 24 h. The docs state the download sizes.
+- **Tasks ask for the CPUs they use** (roadmap Phase 41b, from the measured use of a reference run): the large database
+  downloads 1 instead of 4, `BRACKEN` 1 instead of 4, `AGGREGATE_FUNCTIONS`, `AGGREGATE_READ_FUNCTIONS` and
+  `RGI_REPORT` 2 instead of 4. Results are the same and `-resume` reuses the finished tasks.
+- **SLURM runs on Nextflow 26.10 or later are no longer limited to `--max_cpus` CPUs and `--max_memory` in total**
+  (roadmap Phase 41b): from that version Nextflow applies `executor.cpus` / `executor.memory` to the grid executors
+  too, and the pipeline set them for the local executor under every profile. With the defaults (16 CPUs, 128 GB)
+  one 16-CPU job ran at a time, whatever `--slurm_queue_size` said.
+- **`--singularity_cache` and `--singularity_run_options` work without `-profile slurm`** (roadmap Phase 41b): with
+  `-profile singularity` or `apptainer` alone they were accepted and ignored.
 - **A run without bins, or with one binner that found none, no longer stops the summary** (roadmap Phase 41a):
   `CHECKM2_BATCH`'s empty and stub reports had the 12 columns of an older CheckM2; they have the 14 of 1.1.0.
 - **Samples whose name contains `Singleton` pass the QC filter, and read counts above 2,147,483,647 work**
@@ -2144,8 +2191,7 @@ bold label names the full entry below (search for it).
   value arrives as a String, any `--bbmap_length` other than 0 stopped every
   BBMAP task ("Cannot compare java.lang.String with java.lang.Integer"). The
   value is now read with `!= null` and converted. The same holds for
-  `--rgi_min_kmer_coverage 0` (RGI_KMER used 10) and `--azure_vm_count 0`
-  (the Azure pool started with 1 VM).
+  `--rgi_min_kmer_coverage 0` (RGI_KMER used 10).
 - **Sample ids, bin names and database labels are read back as text**
   (roadmap Phase 20). pandas inferred their type when the report scripts read
   a table back: READS_REPORT reads one file per sample, so a sample `001` was
@@ -2535,7 +2581,7 @@ bold label names the full entry below (search for it).
   now read at task time, so `-c`, `-params-file` and the command line all work. The local
   executor's pool still follows only the command line and `-params-file` (executor settings
   are fixed at parse time): a `-c` file that raises the limits must also set
-  `executor { cpus; memory }`. Otherwise the run fails with "Process requirement exceeds
+  `executor { $local { cpus; memory } }`. Otherwise the run fails with "Process requirement exceeds
   available CPUs" and stops: a local task that never gets an exit status because it can
   never be scheduled now ends the run (`terminate`) instead of the default `finish`, which waited forever for
   queued tasks that could not run either (the same applies to the download labels, `RGI_BWT` and

@@ -11,7 +11,11 @@
 #   - every process in the file has a tag and a label,
 #   - no module, workflow or config file tests `workflow.containerEngine`
 #     == or != 'singularity' / 'apptainer' alone: both engines take the same
-#     image (CONTRIBUTING.md).
+#     image (CONTRIBUTING.md),
+#   - an image of its own for these engines can be switched off with
+#     ext.singularity_pull_docker_container, an ubuntu image has a digest,
+#     no image has a tag and a digest (apptainer cannot pull it), and no
+#     script opens its files to everybody (roadmap Phase 41b).
 # Single-process files use top-level input/output; multi-process files use a
 # `processes:` list (name, description, input, output).
 #
@@ -110,6 +114,22 @@ for d in sorted(p for p in root.iterdir() if p.is_dir()):
 # modules, workflows and config files choose the singularity image the same
 # way for both engines (an == or != against one of them leaves the other out)
 repo = root.parent.parent
+# a module with an image of its own for the two engines can be told to use the docker
+# one (ext.singularity_pull_docker_container). Not eggNOG-mapper: the developers' sif and
+# the pipeline's docker image are different builds. An ubuntu image has a digest
+for f in sorted((repo / 'modules' / 'local').glob('*/main.nf')):
+    text = f.read_text()
+    if "workflow.containerEngine in ['singularity', 'apptainer']" in text and not f.parent.name.startswith('eggnog_mapper_') \
+            and "['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?" not in text:
+        problems.append(f'{f.parent.name}: no task.ext.singularity_pull_docker_container in its container')
+    for image in re.findall(r"['\"]([^'\"\s]*\bubuntu[:@][^'\"\s]*)['\"]", text):
+        if '@sha256:' not in image:
+            problems.append(f'{f.parent.name}: {image} has no digest')
+    for image in re.findall(r"['\"]([^'\"\s]+:[^'\"\s/]+@sha256:\w+)['\"]", text):
+        problems.append(f'{f.parent.name}: {image} has a tag and a digest, which apptainer refuses')
+    if re.search(r'chmod\s.*\b777\b', text):
+        problems.append(f'{f.parent.name}: chmod 777')
+
 engine_eq = re.compile(r"containerEngine\s*[!=]=\s*['\"](singularity|apptainer)"
                        r"|['\"](singularity|apptainer)['\"]\s*[!=]=\s*workflow\.containerEngine")
 files = [repo / 'main.nf', repo / 'nextflow.config', *repo.glob('modules/local/**/*.nf'),

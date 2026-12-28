@@ -115,7 +115,6 @@ def printHelp() {
       -profile singularity          Run with Singularity containers
       -profile podman               Run with Podman containers
       -profile apptainer            Run with Apptainer containers
-      -profile conda                Run with Conda environments (containers recommended)
       -profile slurm                Run on a SLURM HPC cluster (combine: slurm,singularity)
       -profile aws                  Run on AWS Batch (combine: aws,docker)
       -profile gcp                  Run on Google Cloud Batch (combine: gcp,docker)

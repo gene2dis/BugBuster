@@ -346,7 +346,7 @@ bare number.
 - **Default**: `standard-8`
 - **Options**: `standard-8`, `gtdb_220`
 - **Description**: Kraken2 database selection
-- **Size**: 7.5 GB (standard-8), 497 GB (gtdb_220)
+- **Size**: `standard-8` 6.0 GB to download, 7.5 GB on disk; `gtdb_220` **415 GB to download**, 497 GB on disk. The download may take up to 48 h before the task is stopped and tried again from the start: for `gtdb_220`, download it once yourself and pass it with `--custom_kraken_db`, or keep `--databases_dir` between runs
 - **Memory**: `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory` (default 128 GB): `gtdb_220` needs a node with several hundred GB of RAM ([KRAKEN2 is killed ...](troubleshooting.md#kraken2-is-killed-exit-137-or-runs-for-hours-with-a-large-kraken2-database))
 - **Example**: `--kraken2_db standard-8`
 
@@ -514,6 +514,12 @@ bare number.
 - **Default**: `false`
 - **Description**: Publish decontaminated reads to `<output>/clean_reads/<sample>/`. This is publishing only, not caching — `-resume` remains the mechanism for reusing completed work.
 - **Example**: `--store_clean_reads true`
+
+### `--publish_intermediates`
+- **Type**: Boolean
+- **Default**: `false`
+- **Description**: Also publish the files that a later step replaces: MEGAHIT's contigs before the `--bbmap_length` filter (`03_assembly/.../<assembly>_contigs.fa`) and, with two or more binners, each binner's bins before Binette refines them (`04_binning/.../raw_bins/`). No later stage reads them from the results. With one binner its bins are the final ones and are always published. To get the files of a finished run, repeat it with this option and `-resume` while its work directory exists (`-profile low_disk` deletes it).
+- **Example**: `--publish_intermediates true`
 
 > **Note**: Automatic work-dir cleanup is not a pipeline parameter — it comes from Nextflow's `cleanup = true` setting, enabled by `-profile low_disk` (or a custom config). See [`DISK_OPTIMIZATION.md`](DISK_OPTIMIZATION.md).
 
@@ -1336,7 +1342,8 @@ Bowtie2 parameters for read alignment during host filtering (`--read_aligner bow
 Every task's request is capped at these values. With the local executor, `max_cpus` and
 `max_memory` are also the run's machine-wide pool. Set them on the command line or in a
 `-params-file` to change both. A `-c` config file that sets them in `params {}` changes the
-per-task caps but not the pool, so it must also set `executor { cpus = ...; memory = ... }`.
+per-task caps but not the pool, so it must also set
+`executor { $local { cpus = ...; memory = ... } }`.
 Otherwise a task asking for more than the pool fails with `Process requirement exceeds
 available CPUs` (or `memory`); see manual §11.1. `-profile test` sets 2 CPUs / 6 GB / 6 h.
 
@@ -1380,7 +1387,14 @@ available CPUs` (or `memory`); see manual §11.1. `-profile test` sets 2 CPUs / 
 
 ## Cloud & HPC Profile Parameters
 
-These parameters are read by the execution profiles in `conf/` (`-profile aws`, `gcp`, `azure`, `slurm`) and are ignored elsewhere. The chosen cloud profile needs a work directory in its cloud storage, given with its `--*_workdir` parameter (`--aws_workdir s3://my-bucket/work`, `--gcp_workdir gs://…`, `--azure_workdir az://…`) or with Nextflow's `-work-dir` (`-work-dir s3://my-bucket/work`); without either the pipeline exits at launch with an error.
+These parameters are read by the execution profiles in `conf/` (`-profile aws`, `gcp`, `azure`, `slurm`) and are ignored elsewhere, except the two for Singularity and Apptainer, which apply wherever one of these engines runs. The chosen cloud profile needs a work directory in its cloud storage, given with its `--*_workdir` parameter (`--aws_workdir s3://my-bucket/work`, `--gcp_workdir gs://…`, `--azure_workdir az://…`) or with Nextflow's `-work-dir` (`-work-dir s3://my-bucket/work`); without either the pipeline exits at launch with an error.
+
+### Singularity and Apptainer (every profile that runs them)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `--singularity_cache` | — | Image cache directory of both engines. Unset: `~/.singularity/cache` with `-profile slurm`; elsewhere Nextflow's default (`NXF_SINGULARITY_CACHEDIR` / `NXF_APPTAINER_CACHEDIR`, or `singularity/` in the work directory) |
+| `--singularity_run_options` | — | Extra options of the `exec` command; join with `=`: `--singularity_run_options='-B /data'` |
 
 ### AWS Batch (`-profile aws`)
 
@@ -1418,9 +1432,8 @@ These parameters are read by the execution profiles in `conf/` (`-profile aws`, 
 | `--azure_storage_account` / `--azure_storage_key` | — | Storage account credentials |
 | `--azure_delete_pools` | `true` | Delete auto pools on completion |
 | `--azure_vm_type` | `Standard_D4_v3` | VM type for auto pools |
-| `--azure_vm_count` | `1` | Initial VM count |
-| `--azure_max_vms` | `10` | Maximum VM count |
-| `--azure_spot` | `false` | Use low-priority (spot) VMs |
+| `--azure_vm_count` | `1` | Number of VMs in the auto pool, 1 or more. The pool keeps this size: it does not grow with the queue |
+| `--azure_spot` | `false` | Use spot VMs instead of dedicated ones |
 
 ### SLURM (`-profile slurm`)
 
@@ -1432,8 +1445,6 @@ These parameters are read by the execution profiles in `conf/` (`-profile aws`, 
 | `--slurm_account` | — | Account for job submission |
 | `--slurm_cluster_options` | — | Other `sbatch` options for every job; join with `=`: `--slurm_cluster_options='--qos=long --constraint=avx2'` |
 | `--slurm_queue_size` | `100` | Executor queue size (jobs queued or running at once) |
-| `--singularity_cache` | — | Singularity/Apptainer image cache directory |
-| `--singularity_run_options` | — | Extra singularity/apptainer run options |
 
 Step-by-step guide: [`deployment.md`, HPC Clusters (SLURM)](deployment.md#hpc-clusters-slurm).
 

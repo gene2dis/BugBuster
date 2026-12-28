@@ -37,7 +37,9 @@ process PYRODIGAL {
         -a ${prefix}.faa \\
         -s ${prefix}.score
 
-    pigz -nmf ${prefix}*
+    rm pigz_fasta.fna
+
+    pigz -nmf -p ${task.cpus} ${prefix}.${output_format} ${prefix}.fna ${prefix}.faa ${prefix}.score
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

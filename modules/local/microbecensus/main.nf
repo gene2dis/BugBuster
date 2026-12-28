@@ -42,7 +42,7 @@ process MICROBECENSUS {
     tag "${meta.id}"
     label 'process_medium'
 
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/microbecensus:1.1.1--pyhca03a8a_2' :
         'quay.io/biocontainers/microbecensus:1.1.1--pyhca03a8a_2' }"
 

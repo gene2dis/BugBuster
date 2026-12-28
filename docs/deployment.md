@@ -179,7 +179,8 @@ executor {
 
 With Apptainer, use `-profile slurm,apptainer`, with `slurm` first: `conf/slurm.config` turns the
 singularity engine on, and only an `apptainer` profile applied after it turns that off again
-(`apptainer,slurm` enables both engines and Nextflow refuses to start). `--singularity_cache` and
+(on Nextflow 26.04 or later `apptainer,slurm` enables both engines and Nextflow
+[refuses to start](troubleshooting.md#cannot-enable-more-than-one-container-engine); the same goes for `docker,slurm`). `--singularity_cache` and
 `--singularity_run_options` apply to Apptainer too. Singularity needs version 3.6 or later (or any
 Apptainer): the pipeline passes `--env` to some tasks.
 
@@ -255,6 +256,10 @@ of your own is for settings those parameters do not cover.
 2. **S3 bucket** for work directory and results
 3. **AWS Batch** compute environment and job queue configured
 
+The cloud batch services run tasks in Docker containers, so the `aws`, `gcp` and `azure` profiles
+turn docker on: use them alone or with `docker`, in either order. `singularity`, `apptainer` and
+`podman` do not work with them.
+
 The `aws`, `gcp` and `azure` profiles submit up to 100 tasks at once (`executor.queueSize`).
 To change it, pass a config file with `executor { queueSize = 500 }` with `-c`. `--max_cpus`
 caps one task's CPUs and does not limit how many run together.
@@ -281,7 +286,7 @@ nextflow run main.nf \
 
 ### With Spot Instances
 
-A task killed by a spot reclaim is retried under the pipeline-wide rule in `nextflow.config` (exit statuses 130–145 and 104, up to 2 retries). The `errorStrategy` and `maxRetries = 3` in `conf/aws.config` are currently overridden by that rule ([#31](https://github.com/gene2dis/BugBuster/issues/31)). Nextflow's own spot handling is set with `aws.batch.maxSpotAttempts` in a `-c` config.
+A task killed by a spot reclaim is retried under the pipeline-wide rule in `nextflow.config` (exit statuses 130–145 and 104), up to 3 times (`conf/aws.config`). Nextflow's own spot handling is set with `aws.batch.maxSpotAttempts` in a `-c` config.
 
 ### Fusion Filesystem (Recommended for Performance)
 
@@ -369,7 +374,21 @@ nextflow run main.nf \
     --azure_workdir az://container/work
 ```
 
-### With Low-Priority (Spot) Instances
+The profile has not been run on Azure: its settings follow Nextflow's documentation and source, and
+CI only checks that the pipeline launches with it. Try a small samplesheet first.
+
+### Pool Size
+
+The profile makes a pool of `--azure_vm_count` VMs (default 1) of type `--azure_vm_type`
+(default `Standard_D4_v3`: 4 CPUs, 16 GB; many tasks ask for 8 or 16 CPUs and 36 GB or more, so a real run
+needs a larger type). The pool keeps that size for the whole run: it does not grow with the queue. For more
+tasks at once, ask for more VMs:
+
+```bash
+    --azure_vm_type 'Standard_E16_v3' --azure_vm_count 4
+```
+
+### With Spot Instances
 
 ```bash
 nextflow run main.nf \

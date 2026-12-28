@@ -328,6 +328,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--superfocus_aligner` | `diamond` | `diamond`, `mmseqs2` | SUPER-FOCUS search backend (DIAMOND blastx or MMseqs2); selects which DB_90 archive is downloaded |
 | `--arg_bin_clustering` | `false` | `true`, `false` | ARG clustering for HGT inference: the assembly's DeepARG hits split by refined bin (no per-bin DeepARG run), then MMseqs2 |
 | `--min_read_sample` | `0` | Integer ≥ 0 | Minimum reads after fastp, counted as single reads (R1 + R2, twice the read pairs; singletons not counted); only with `--quality_control true` (a launch warning says so otherwise) |
+| `--publish_intermediates` | `false` | `true`, `false` | Also publish MEGAHIT's contigs before the length filter and, with ≥2 binners, each binner's bins before Binette refines them |
 | `--store_clean_reads` | `false` | `true`, `false` | Publish the decontaminated reads to `<output>/clean_reads/` (publishing only; `-resume` is the task cache) |
 | `--featurecounts_multimap` | `primary` | `primary`, `all`, `none` | featureCounts multi-mapping policy for gene counts: primary alignments only, every reported alignment (`-M`), or no multi-mapping reads |
 
@@ -400,7 +401,7 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
   profiler and its database must be the same in all of them; a further profiler run
   against different databases is left out of the merged summary, with a note.
 - **Needs:** the profiler's database: sylph `gtdb_r232` 19 GB, Kraken2 `standard-8`
-  7.5 GB (`gtdb_220` 497 GB), sourmash 3.0 GB, mOTUs `v4.1` 5.6 GB to download and
+  7.5 GB (6.0 GB to download; `gtdb_220` 497 GB, **415 GB to download**), sourmash 3.0 GB, mOTUs `v4.1` 5.6 GB to download and
   9.1 GB on disk (table in section 8).
 - **Costs:** Kraken2 needs about 1.1 × its database's `hash.k2d` + 2 GB of RAM, which
   rules out `gtdb_220` on most nodes
@@ -795,8 +796,8 @@ instead of 8 (`docs/benchmarks/coassembly_comebin_bams_2026.md`).
 > [binning benchmark](benchmarks/binning_2026.md) adding it to SemiBin2 + MetaBAT2 gave
 > Binette one more genome and one more high-quality bin on one sample, and the
 > only passing bin on a small one. A failed attempt is retried with smaller
-> batches; if the last attempt fails too, its bin folder holds `FAILED.txt` and
-> the run goes on without it.
+> batches; if the last attempt fails too, the run goes on without it, with a
+> warning and a line in `pipeline_info/binners_without_bins.tsv`.
 
 #### Multi-sample binning and run-level dereplication
 
@@ -1285,7 +1286,6 @@ nextflow run main.nf \
 | `singularity` | Run with Singularity containers |
 | `podman` | Run with Podman containers |
 | `apptainer` | Run with Apptainer containers |
-| `conda` | Run with Conda environments |
 | `slurm` | Submit jobs to SLURM scheduler |
 | `slurm_singularity` | Legacy name for `-profile slurm,singularity` (same settings) |
 | `local_docker` | Legacy name for `-profile docker` (same settings) |
@@ -1410,6 +1410,7 @@ results/
 │   ├── multisample_groups.tsv                  # Each sample's multi-sample binning group (if multisample_group_by is set)
 │   ├── taxonomic_profilers.tsv                 # The profilers of a taxonomic_profiler list, their databases and which is primary (only with two or more)
 │   ├── empty_assemblies.tsv                    # Assemblies with no contig after the length filter, dropped before the contig stages (only when there is one)
+│   ├── binners_without_bins.tsv                # Binners that gave no bins for an assembly, skipped or failed, and why (only when there is one)
 │   └── contig_filtering_summary.txt            # Contig filtering summary (if assembly_mode != 'none')
 ├── 00_summary/                                 # Run-level summary (if results_summary=true)
 │   ├── report/                                 # HTML report: index.html (overview), a page per section, methods,
@@ -1499,17 +1500,17 @@ results/
 │   │   └── {sample}/
 │   │       ├── {sample}_filtered_contigs.fa    # Filtered contigs (≥ bbmap_length bp)
 │   │       ├── {sample}_contig.stats           # Assembly statistics
-│   │       ├── {sample}_contigs.fa             # Raw MEGAHIT contigs
+│   │       ├── {sample}_contigs.fa             # MEGAHIT contigs before the length filter (if publish_intermediates=true)
 │   │       └── {sample}_read_reduction.tsv     # Pairs in/kept, + {sample}_bbnorm.log (if assembly_read_reduction='normalize')
 │   └── coassembly/                             # Co-assembly (if assembly_mode='coassembly')
 │       ├── coassembly_filtered_contigs.fa      # Filtered contigs
 │       ├── coassembly_contig.stats             # Assembly statistics
-│       ├── coassembly_contigs.fa               # Raw MEGAHIT contigs
+│       ├── coassembly_contigs.fa               # MEGAHIT contigs before the length filter (if publish_intermediates=true)
 │       └── coassembly_read_reduction.tsv       # Pairs in/kept, + coassembly_bbnorm.log (if assembly_read_reduction='normalize')
 ├── 04_binning/                                 # Metagenomic binning (if include_binning=true)
 │   ├── per_sample/                             # Per-sample binning (if assembly_mode='assembly')
 │   │   └── {sample}/
-│   │       ├── raw_bins/                       # Raw bins, one folder per selected binner
+│   │       ├── raw_bins/                       # Raw bins, one folder per selected binner (with >= 2 binners only if publish_intermediates=true)
 │   │       │   ├── metabat2/                   # MetaBAT2 bins
 │   │       │   ├── semibin/                    # SemiBin bins
 │   │       │   └── comebin/                    # COMEBin bins
@@ -1521,7 +1522,7 @@ results/
 │   │       │   └── gtdbtk/
 │   │       └── coverage/                       # MAG depth in the sample ({sample}_bin_depth.tsv)
 │   ├── coassembly/                             # Co-assembly binning (if assembly_mode='coassembly'; one {group}/ level per group with coassembly_group_by)
-│   │   ├── raw_bins/                           # Raw bins, one folder per selected binner
+│   │   ├── raw_bins/                           # Raw bins, one folder per selected binner (with >= 2 binners only if publish_intermediates=true)
 │   │   ├── refined_bins/                       # Binette refined bins (if >= 2 binners)
 │   │   ├── quality/                            # CheckM2 quality reports
 │   │   │   ├── checkm2/
@@ -2236,8 +2237,8 @@ BugBuster automatically downloads required databases on first use and stores the
 |----------|------|----------|------------------|---------------|
 | **phiX174 genome (FASTA)** | 5.4 kB | PhiX contamination removal | `quality_control=true` | `--custom_phiX_fasta` (index built in every run) or `--custom_decontamination_index` |
 | **Human host genome T2T-CHM13v2.0 (FASTA)** | 940 MB | Host read removal | `quality_control=true` | `--custom_host_fasta` (index built in every run) or `--custom_decontamination_index` |
-| **Kraken2 Standard-8** | 7.5 GB | Taxonomic profiling | `taxonomic_profiler='kraken2'` | `--custom_kraken_db` |
-| **Kraken2 GTDB r220** | 497 GB; `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory`: several hundred GB for this one | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
+| **Kraken2 Standard-8** | 6.0 GB download, 7.5 GB unpacked | Taxonomic profiling | `taxonomic_profiler='kraken2'` | `--custom_kraken_db` |
+| **Kraken2 GTDB r220** | 415 GB download, 497 GB unpacked (the download task may run 48 h; both need room at once); `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory`: several hundred GB for this one | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
 | **Sourmash GTDB r220** | 3.0 GB | Taxonomic profiling | `taxonomic_profiler='sourmash'` | `--custom_sourmash_db` |
 | **Sylph GTDB r232 (c200 .syl2db) + sylph-tax metadata** | 19 GB + 5.5 MB (`gtdb_r226` 18 GB, `gtdb_r220` 13.1 GB) | Taxonomic profiling | `taxonomic_profiler='sylph'` | `--custom_sylph_db` with `--custom_sylph_taxonomy` |
 | **mOTUs 4.1 marker gene database** | 5.6 GB download, 9.1 GB unpacked | Taxonomic profiling | `taxonomic_profiler` lists `motus` | `--custom_motus_db` (the directory that holds `db_mOTU/`) |
@@ -2934,7 +2935,7 @@ nextflow run main.nf \
 > task, and with the local executor `max_cpus`/`max_memory` are also the run's machine-wide
 > pool. On the command line or in a `-params-file`, they set both. In a `-c` file, the
 > `params` values cap each task, but the pool keeps the profile's values unless the file also
-> has the `executor` block above. Without it, a task asking for more than the pool fails with
+> has `executor { $local { cpus = 32; memory = '256.GB' } }`. Without it, a task asking for more than the pool fails with
 > `Process requirement exceeds available CPUs` (or `memory`). This matters most on top of
 > `-profile test`, whose pool and caps are 2 CPUs / 6 GB / 6 h.
 

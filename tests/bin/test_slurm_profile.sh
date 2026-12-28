@@ -17,6 +17,8 @@
 #   4. A TMPDIR the site sets is mounted in the container; one the node lacks,
 #      which Slurm replaces by /tmp, is not (checked with a stand-in for singularity
 #      that prints its arguments: no container runs here).
+#   5. Two 16-CPU jobs run side by side: the local pool (--max_cpus, --max_memory)
+#      does not cap Slurm (Nextflow >= 26.10 applies executor.cpus / memory to it).
 #
 # No container engine is used, so this says nothing about the images
 # (CONTRIBUTING.md, "Check a separate singularity image by hand").
@@ -46,18 +48,19 @@ singularity.enabled = false
 executor { pollInterval = '2 sec'; queueStatInterval = '4 sec'; exitReadTimeout = '10 sec' }
 EOF
 
-# headers <work dir>: one line per job, "<name>|<partition>|<hours>|<account>|<comment>"
+# headers <work dir>: one line per job, "<name>|<partition>|<hours>|<account>|<comment>|<cpus>"
 headers() {
     local f
     find "$1" -name .command.run | while read -r f; do
         awk '/^#SBATCH/ {
                  if ($2 == "-J") name = $3
                  if ($2 == "-p") part = $3
+                 if ($2 == "-c") cpus = $3
                  if ($2 == "-t") { split($3, t, ":"); hours = t[1] + t[2] / 60 }
                  for (i = 2; i <= NF; i++) { if ($i ~ /^--account=/) acc = $i; if ($i ~ /^--comment=/) com = $i }
              }
              /^NXF_CHDIR|^# NEXTFLOW/ { exit }
-             END { print name "|" part "|" hours "|" acc "|" com }' "${f}"
+             END { print name "|" part "|" hours "|" acc "|" com "|" (cpus ? cpus : 1) }' "${f}"
     done | sort
 }
 
@@ -65,7 +68,7 @@ headers() {
 printf 'sample,r1,r2,s\ntest_sample1,%s,%s,\n' "${REPO_DIR}/tests/data/reads/test_sample1_R1.fastq.gz" \
     "${REPO_DIR}/tests/data/reads/test_sample1_R2.fastq.gz" > samplesheet.csv
 if nextflow run "${REPO_DIR}/main.nf" -stub -profile slurm -c fast.config --input samplesheet.csv --output out \
-    --databases_dir "${TMP_DIR}/dbs" --contig_tax_and_arg --include_binning --binners semibin,metabat2 \
+    --databases_dir "${TMP_DIR}/dbs" --taxonomic_profiler sylph,kraken2 --contig_tax_and_arg --include_binning --binners semibin,metabat2 \
     --contig_level_functional --rgi_prediction --integronfinder_prediction --genomad_prediction \
     --slurm_queue main --slurm_queue_short short --slurm_queue_long long --slurm_queue_download download \
     --slurm_account acc1 --slurm_cluster_options='--comment=bugbuster --nice=1' -w work_stub > stub.log 2>&1; then
@@ -83,6 +86,14 @@ else fail "jobs on a partition too short for them: ${bad}"; fi
 bad=$(grep -E 'FORMAT_|DOWNLOAD_|RGI_LOAD' jobs.txt | grep -vF '|download|' || true)
 if [ -z "${bad}" ] && grep -qF '|download|' jobs.txt; then pass "database downloads on --slurm_queue_download"
 else fail "downloads on another partition: ${bad:-no download job}"; fi
+# hundreds of GB for some registry keys, one core (roadmap Phase 41b)
+for job in FORMAT_KRAKEN_DB DOWNLOAD_GTDBTK_DB FORMAT_SYLPH_DB; do
+    got=$(grep -F "${job}" jobs.txt | cut -d'|' -f3,6)
+    if [ "${got}" = "48|1" ]; then pass "${job} asks for 48 h and one CPU"; else fail "${job}: hours|CPUs = ${got:-no job}"; fi
+done
+got=$(grep -E 'BRACKEN|RGI_REPORT|AGGREGATE_FUNCTIONS' jobs.txt | sed -E 's/.*(BRACKEN|RGI_REPORT|AGGREGATE_FUNCTIONS).*[|]/\1=/' | sort -u | tr '\n' ' ')
+if [ "${got}" = "AGGREGATE_FUNCTIONS=2 BRACKEN=1 RGI_REPORT=2 " ]; then pass "small tasks ask for the CPUs they use"
+else fail "CPUs of the small tasks: ${got}"; fi
 for job in "RGI_BWT|long" "INTEGRONFINDER|main" "MEGAHIT|long"; do
     if grep -qE "${job%|*}[^|]*\\|${job#*|}\\|" jobs.txt; then pass "${job%|*} on ${job#*|}"
     else fail "${job%|*} not on ${job#*|}: $(grep "${job%|*}" jobs.txt)"; fi
@@ -206,6 +217,34 @@ else fail "unset TMPDIR: ${args}"; fi
 args=$(container_args missing TMP_IN_TASK)
 if [ "$(grep -oE 'TMPDIR=\S+' <<< "${args}" | tail -1)" != "TMPDIR=/tmp" ] && [ -n "${args}" ]; then pass "ext.tmpdir_in_task still wins"
 else fail "ext.tmpdir_in_task: ${args}"; fi
+
+# --- 5. The local executor's pool (16 CPUs, 128 GB) is not Slurm's: each job waits for
+# the other one's mark, which it only sees when both run at once
+mkdir marks
+cat > wide.nf <<'EOF'
+process WIDE {
+    label 'process_high'
+    input:
+    tuple val(name), val(other)
+    script:
+    """
+    touch ${params.marks}/${name}
+    for i in \$(seq 60); do
+        if [ -e ${params.marks}/${other} ]; then break; fi
+        sleep 1
+    done
+    # the first of two jobs run in turn never sees the second
+    [ -e ${params.marks}/${other} ] && echo together > ${params.marks}/${name}.result || echo alone > ${params.marks}/${name}.result
+    """
+}
+workflow { WIDE(channel.of(['a', 'b'], ['b', 'a'])) }
+EOF
+if timeout 400 nextflow -log wide.nxf.log run wide.nf -c "${REPO_DIR}/nextflow.config" -c fast.config -profile slurm \
+    --marks "${TMP_DIR}/marks" --output out_wide -w work_wide > wide.log 2>&1; then
+    got=$(cat marks/a.result marks/b.result | tr '\n' ' ')
+    if [ "${got}" = "together together " ]; then pass "two 16-CPU jobs run side by side"
+    else fail "two 16-CPU jobs ran one after the other: ${got}"; fi
+else fail "two 16-CPU jobs: $(tail -5 wide.log)"; fi
 
 echo ""
 echo "Passed: ${PASS}, failed: ${FAIL}"

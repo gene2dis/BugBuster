@@ -247,6 +247,7 @@ and [missing output files](troubleshooting.md#missing-output-files).
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
+| `publish_intermediates` | `false` | Publish MEGAHIT's contigs before the length filter and, with two or more binners, the bins before Binette refines them |
 | `store_clean_reads` | `false` | Publish clean reads to the output dir (BWAMEM3_DECONTAMINATE or BOWTIE2_DECONTAMINATE, publishDir) |
 
 ### Process Settings

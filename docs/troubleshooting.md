@@ -396,6 +396,7 @@ changed option recomputes everything; see
 ```
 Process requirement exceeds available CPUs -- req: 8; avail: 2
 ```
+(`Task requirement exceeds ...` on Nextflow 26.10 or later.)
 
 **Cause:** With the local executor, `--max_cpus`/`--max_memory` set two things: the cap on
 every task, and the run's machine-wide CPU and memory pool. The pool is fixed before a `-c`
@@ -412,8 +413,10 @@ nextflow run main.nf -profile test,docker --max_cpus 32 --max_memory 256.GB --ma
 ```groovy
 // my_config.config, passed with -c
 params   { max_cpus = 32; max_memory = '256.GB'; max_time = '48.h' }
-executor { cpus = 32; memory = '256.GB' }
+executor { $local { cpus = 32; memory = '256.GB' } }
 ```
+The pool is set under `$local`. A file written for an earlier version, with
+`executor { cpus = 32; memory = '256.GB' }`, no longer changes it: add `$local`.
 
 ### The assembly (MEGAHIT) starts hours after the run, while read-level steps run
 
@@ -500,6 +503,23 @@ FATAL: Unable to pull docker://quay.io/biocontainers/...
        pullTimeout = '60 min'
    }
    ```
+
+### "Cannot enable more than one container engine"
+
+**Error:** the run stops at once, before the pipeline prints anything:
+```
+Cannot enable more than one container engine -- Choose either one of: docker, singularity
+```
+
+**Cause:** the profiles of the run turn on two engines:
+- `-profile docker,slurm`, `podman,slurm` or `apptainer,slurm` on Nextflow 26.04 or later. The
+  `slurm` profile turns singularity on, and these versions apply the profiles in the order you
+  write them, so the engine named first is not turned off.
+- A cloud profile (`aws`, `gcp`, `azure`) with `singularity`, `apptainer` or `podman`. The cloud
+  batch services run the tasks in Docker containers, and these profiles turn docker on.
+
+**Solution:** name `slurm` first (`-profile slurm,apptainer`); `-profile slurm` alone runs
+singularity. On a cloud, use the cloud profile alone or with `docker` (`-profile aws,docker`).
 
 ### Container not found
 
@@ -1472,7 +1492,8 @@ authorization error from Azure Batch or Azure Storage.
 ### No bins: empty bin tables, `SKIPPED.txt` instead of bins
 
 **Symptom:** the run succeeds, but `04_binning/` has no bins. A bin folder holds
-only `SKIPPED.txt`. The bin tables (`Mag_quality_summary.csv`,
+only `SKIPPED.txt`, and `pipeline_info/binners_without_bins.tsv` lists the binners
+that gave none, with the reason. The bin tables (`Mag_quality_summary.csv`,
 `MAGs_tax_summary.csv`, `Bin_summary.csv`) have a header and no rows, the plots
 say "No bins were assessed" / "No MAGs were classified", and the log shows
 warnings such as `all CheckM2 quality reports are empty` or
