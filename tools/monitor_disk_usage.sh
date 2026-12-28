@@ -3,7 +3,7 @@
 # Disk Usage Monitor for BugBuster Pipeline
 # Monitors work directory and output directory sizes during pipeline execution
 #
-# Usage: ./monitor_disk_usage.sh [work_dir] [output_dir] [interval_seconds]
+# Usage: tools/monitor_disk_usage.sh [work_dir] [output_dir] [interval_seconds]
 #
 
 set -euo pipefail

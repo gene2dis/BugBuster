@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# bin/monitor_disk_usage.sh keeps running when du reports an error (roadmap
+# tools/monitor_disk_usage.sh keeps running when du reports an error (roadmap
 # Phase 21, RV12; review R6-06): a folder it cannot read (or a file removed
 # while it scans, the normal state of a live work directory) made du exit
 # non-zero while still printing its total, and the monitor stopped at its
@@ -25,7 +25,7 @@ if du -sb "${WORK}/work" > /dev/null 2>&1; then
 fi
 
 cd "${WORK}"
-"${REPO_DIR}/bin/monitor_disk_usage.sh" "${WORK}/work" "${WORK}/results" 1 > monitor.out 2>&1 &
+"${REPO_DIR}/tools/monitor_disk_usage.sh" "${WORK}/work" "${WORK}/results" 1 > monitor.out 2>&1 &
 pid=$!
 sleep 3.5
 if kill -0 "${pid}" 2>/dev/null; then

@@ -11,7 +11,6 @@ process COUNT_READS {
 
     output:
 	tuple val(meta), path(reads), emit: reads
-        path(reads), emit: reads_coassembly
         path("*_fastp_report.tsv"), emit: reads_report
         path "versions.yml", emit: versions
 

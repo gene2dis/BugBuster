@@ -155,7 +155,7 @@ A monitoring script tracks disk usage during pipeline execution:
 
 ```bash
 # Start monitoring in background
-./bin/monitor_disk_usage.sh ./work ./results 60 &
+./tools/monitor_disk_usage.sh ./work ./results 60 &
 MONITOR_PID=$!
 
 # Run pipeline
@@ -176,12 +176,12 @@ The script generates:
 ### Monitor Script Options
 
 ```bash
-./bin/monitor_disk_usage.sh [work_dir] [output_dir] [interval_seconds]
+./tools/monitor_disk_usage.sh [work_dir] [output_dir] [interval_seconds]
 
 # Examples:
-./bin/monitor_disk_usage.sh                    # Default: ./work, ./results, 60s
-./bin/monitor_disk_usage.sh ./work ./results   # Custom dirs, 60s interval
-./bin/monitor_disk_usage.sh ./work ./results 30  # 30s interval
+./tools/monitor_disk_usage.sh                    # Default: ./work, ./results, 60s
+./tools/monitor_disk_usage.sh ./work ./results   # Custom dirs, 60s interval
+./tools/monitor_disk_usage.sh ./work ./results 30  # 30s interval
 ```
 
 ## Resume Functionality

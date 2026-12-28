@@ -814,6 +814,8 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **The disk usage monitor is `tools/monitor_disk_usage.sh`** (roadmap Phase 41c); it was in `bin/`, which holds the
+  scripts that tasks run. Options and output files are the same.
 - *Breaking* (published files): **MEGAHIT's contigs before the length filter and the bins before refinement are no longer
   published** (roadmap Phase 41b): `03_assembly/.../<assembly>_contigs.fa` and, with two or more binners,
   `04_binning/.../raw_bins/`. New option `--publish_intermediates` (default `false`) publishes them as before. The

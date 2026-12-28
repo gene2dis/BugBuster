@@ -48,10 +48,6 @@ output:
       type: file
       description: Clean reads (unmapped to any contaminant)
       pattern: "*_R*_clean.fastq.gz"
-  - reads_coassembly:
-      type: file
-      description: Clean reads for coassembly (without meta)
-      pattern: "*_clean.fastq.gz"
   - report:
       type: file
       description: TSV report with decontamination statistics

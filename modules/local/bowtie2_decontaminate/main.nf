@@ -21,7 +21,6 @@ process BOWTIE2_DECONTAMINATE {
     // Multi-file glob outputs are sorted lexicographically: [R1, R2, Singleton]
     tuple val(meta), path("${meta.id}_{R1,R2,Singleton}_clean.fastq.gz"), emit: reads
     path("*_decontamination_report.tsv")                                , emit: report
-    path("${meta.id}_*_clean.fastq.gz")                                 , emit: reads_coassembly
     path "versions.yml"                                                 , emit: versions
 
     when:
