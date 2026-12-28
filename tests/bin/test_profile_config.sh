@@ -168,6 +168,14 @@ for e in singularity apptainer; do
     else fail "${e} without the options: ${args:-$(tail -3 "${TMP_DIR}/${e}_unset/run.log")}"; fi
 done
 
+# Unset, neither key may be in the resolved config: a null there would replace the
+# value of the user's own ~/.nextflow/config
+for e in singularity apptainer; do
+    if got=$(grep -E "^(singularity|apptainer)\.(cacheDir|runOptions) = " "${TMP_DIR}/${e}.txt"); then
+        fail "${e}: set without the options, over the user's own config: ${got}"
+    else pass "${e}: no image cache or run options of its own"; fi
+done
+
 # --- SLURM: executor and queue size of the profile, labels merged with its queues
 SLURM_LINES=(
     "process.executor = 'slurm'"
