@@ -71,6 +71,7 @@ nextflow_pipeline {
                 taxonomic_profiler      = "none"
                 include_binning         = true
                 binners                 = "semibin,metabat2,comebin"
+                publish_intermediates   = true
                 contig_tax_and_arg      = true
                 genomad_prediction      = true
                 arg_bin_clustering      = true
@@ -120,7 +121,11 @@ nextflow_pipeline {
                 assert path("${o}/03_assembly/coassembly/${g}/${g}_filtered_contigs.fa").exists()
                 assert path("${o}/03_assembly/coassembly/${g}/${g}_contig.stats").exists()
                 assert path("${o}/04_binning/coassembly/${g}/refined_bins/${g}_binette_bins").exists()
+                // --publish_intermediates: the contigs before the filter, each binner's bins
+                assert path("${o}/03_assembly/coassembly/${g}/${g}_contigs.fa").exists()
                 assert path("${o}/04_binning/coassembly/${g}/raw_bins/metabat2/${g}_metabat_bins").exists()
+                assert path("${o}/04_binning/coassembly/${g}/raw_bins/semibin/${g}_semibin_output_bins").exists()
+                assert path("${o}/04_binning/coassembly/${g}/raw_bins/comebin/${g}_comebin_bins/comebin_res/comebin_res_bins").exists()
                 assert path("${o}/04_binning/coassembly/${g}/quality/checkm2/${g}_binette_quality_report.tsv").exists()
                 assert path("${o}/04_binning/coassembly/${g}/taxonomy/gtdbtk/${g}_gtdbtk_bac120.tsv").exists()
                 assert path("${o}/04_binning/coassembly/${g}/summary/Bin_summary.csv").exists()

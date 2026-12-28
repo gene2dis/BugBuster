@@ -467,6 +467,9 @@ nextflow_pipeline {
             assert count("CHECKM2_BATCH") == 1
             assert count("GTDB_TK_BATCH") == 1
             assert path("${outputDir}/../meta/nextflow.log").text.contains("Binners              : metabat2\n")
+            // one binner: its bins are the final ones, published without --publish_intermediates
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/raw_bins/metabat2/test_sample1_metabat_bins/test_sample1_metabat_bin.1.fa").exists()
+            assert !path("${outputDir}/03_assembly/per_sample/test_sample1/test_sample1_contigs.fa").exists()
         }
     }
 
@@ -486,6 +489,7 @@ nextflow_pipeline {
                 assembly_mode      = "assembly"
                 include_binning    = true
                 binners            = "semibin,metabat2"
+                publish_intermediates = true  // metabat2_args.txt is read below
                 taxonomic_profiler = "none"
                 custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
                 custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"

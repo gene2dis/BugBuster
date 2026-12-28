@@ -53,7 +53,7 @@ values = dict(
     dereplicate_ani=96, metal_biocide_min_identity=91, metal_biocide_min_coverage=81, woltka_uniq=True,
     bwamem3_dense_sa=True, summary_top_n=17, summary_group_by="patient's group", summary_order_by="day",
     summary_batch_label="b7", databases_dir="/p38b/dbs", custom_host_fasta="/p38b/host.fa",
-    custom_sourmash_db=["/p38b/k.zip", "/p38b/l.csv"])
+    custom_sourmash_db=["/p38b/k.zip", "/p38b/l.csv"], binners=["semibin", "metabat2"], publish_intermediates=True)
 out = sys.argv[1]
 json.dump(values, open(f"{out}/values.json", "w"))
 def groovy(v):
@@ -79,7 +79,7 @@ with open(sys.argv[2] + "/resources.config", "w") as f:
     f.write("executor { queueSize = 8; $local { cpus = 8; memory = '16.GB' } }\nprocess {\n")
     f.writelines(f"    withName: '.*:{n}' {{ cpus = 1; memory = '1.GB'; time = '1.h'; errorStrategy = 'terminate'; storeDir = null }}\n" for n in names)
     f.write("}\n")
-gated = "BOWTIE2_DECONTAMINATE BWAMEM3_DECONTAMINATE BOWTIE2_BUILD_COMBINED BWAMEM3_BUILD_COMBINED SOURMASH_TAX_PREPARE RGI_LOAD_WILDCARD".split()
+gated = "BOWTIE2_DECONTAMINATE BWAMEM3_DECONTAMINATE BOWTIE2_BUILD_COMBINED BWAMEM3_BUILD_COMBINED SOURMASH_TAX_PREPARE RGI_LOAD_WILDCARD MEGAHIT METABAT2 SEMIBIN COMEBIN".split()
 sample = {"BOWTIE2_DECONTAMINATE": "s1_1_clean.fastq.gz", "BWAMEM3_DECONTAMINATE": "s1_1_clean.fastq.gz",
           "SOURMASH_TAX_PREPARE": "l.sqldb", "RGI_LOAD_WILDCARD": "card_db_with_wildcard"}
 with open(sys.argv[2] + "/main.nf", "w") as f:
@@ -159,7 +159,9 @@ ok=1
 resolve defaults & p1=$!
 resolve params_file -params-file "${TMP_DIR}/values.json" & p2=$!
 resolve c_file -c "${TMP_DIR}/values.config" & p3=$!
-for p in ${p1} ${p2} ${p3}; do wait "${p}" || ok=0; done
+resolve two_binners --binners "semibin, MetaBAT2" & p4=$!
+resolve one_binner_twice --binners metabat2,MetaBAT2 & p5=$!
+for p in ${p1} ${p2} ${p3} ${p4} ${p5}; do wait "${p}" || ok=0; done
 if [ ${ok} -eq 0 ]; then fail "the probe pipeline did not run"
 else
     n=$(cut -d' ' -f2 "${TMP_DIR}/params_file.txt" | sort -u | wc -l)
@@ -173,10 +175,23 @@ else
         if cmp -s <(grep "^PROBE ${p} " "${TMP_DIR}/defaults.txt") <(grep "^PROBE ${p} " "${TMP_DIR}/c_file.txt"); then
             fail "${p}: the -c values do not reach it"; else PASS=$((PASS + 1)); fi
     done
-    for p in BOWTIE2_DECONTAMINATE BWAMEM3_DECONTAMINATE BOWTIE2_BUILD_COMBINED BWAMEM3_BUILD_COMBINED SOURMASH_TAX_PREPARE; do
+    for p in BOWTIE2_DECONTAMINATE BWAMEM3_DECONTAMINATE BOWTIE2_BUILD_COMBINED BWAMEM3_BUILD_COMBINED SOURMASH_TAX_PREPARE MEGAHIT; do
         if grep -qxF "PROBE ${p} publish off" "${TMP_DIR}/defaults.txt" && grep -q "^PROBE ${p} publish ON " "${TMP_DIR}/c_file.txt"; then
             pass "${p}: copy off by default, on from a -c file"
         else fail "${p}: publish rule: $(grep -h "^PROBE ${p} publish" "${TMP_DIR}/defaults.txt" "${TMP_DIR}/c_file.txt" | tr '\n' ';')"; fi
+    done
+    # --publish_intermediates (roadmap Phase 41b): a binner's bins are the final ones
+    # unless Binette refines them, which takes two different binners
+    for p in METABAT2 SEMIBIN COMEBIN; do
+        on="PROBE ${p} publish ON /p38b/out/04_binning/per_sample/s1/raw_bins/${p,,}"
+        got=""
+        for run in defaults two_binners one_binner_twice c_file; do
+            grep -qxF "${on}" "${TMP_DIR}/${run}.txt" && got="${got}${run}=on " || true
+            grep -qxF "PROBE ${p} publish off" "${TMP_DIR}/${run}.txt" && got="${got}${run}=off " || true
+        done
+        if [ "${got}" = "defaults=on two_binners=off one_binner_twice=on c_file=on " ]; then
+            pass "${p}: bins published with one binner, with two only with --publish_intermediates"
+        else fail "${p}: bins before refinement: ${got:-$(grep -h "^PROBE ${p} publish" "${TMP_DIR}/defaults.txt")}"; fi
     done
     if grep -qF "PROBE RESULTS_SUMMARY ext.args" "${TMP_DIR}/c_file.txt" && args=$(sed -n "s/^PROBE RESULTS_SUMMARY ext.args = //p" "${TMP_DIR}/c_file.txt") \
         && eval "set -- ${args}" 2>/dev/null && printf '%s\n' "$@" | grep -qxF "patient's group"; then

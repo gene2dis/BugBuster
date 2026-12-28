@@ -515,6 +515,12 @@ bare number.
 - **Description**: Publish decontaminated reads to `<output>/clean_reads/<sample>/`. This is publishing only, not caching — `-resume` remains the mechanism for reusing completed work.
 - **Example**: `--store_clean_reads true`
 
+### `--publish_intermediates`
+- **Type**: Boolean
+- **Default**: `false`
+- **Description**: Also publish the files that a later step replaces: MEGAHIT's contigs before the `--bbmap_length` filter (`03_assembly/.../<assembly>_contigs.fa`) and, with two or more binners, each binner's bins before Binette refines them (`04_binning/.../raw_bins/`). No later stage reads them from the results. With one binner its bins are the final ones and are always published. To get the files of a finished run, repeat it with this option and `-resume` while its work directory exists (`-profile low_disk` deletes it).
+- **Example**: `--publish_intermediates true`
+
 > **Note**: Automatic work-dir cleanup is not a pipeline parameter — it comes from Nextflow's `cleanup = true` setting, enabled by `-profile low_disk` (or a custom config). See [`DISK_OPTIMIZATION.md`](DISK_OPTIMIZATION.md).
 
 ---

@@ -28,6 +28,7 @@ bold label names the full entry below (search for it).
 - **Bin-level ARGs** come from the assembly's DeepARG run split by bin: the per-bin files keep their paths, with other content. *Breaking (bin-level ARGs)*, Changed.
 - **Gene calling output moved** from `05_arg_prediction/contig_level/prodigal/` to `07_functional_annotation/gene_calling/`. *Breaking (output layout)*, Changed.
 - **Co-assembly CheckM2 and GTDB-Tk reports moved** to `04_binning/coassembly/quality/checkm2/` and `04_binning/coassembly/taxonomy/gtdbtk/`. *Breaking (output layout)*, Changed.
+- **MEGAHIT's unfiltered contigs, bins before Binette**: add `--publish_intermediates` if you use them. *Breaking* (published files), Changed.
 - **`-c` files that size the local pool**: `executor { cpus; memory }` becomes `executor { $local { cpus; memory } }`. *Breaking* (local pool in `-c` files), Changed.
 - **`--azure_max_vms` is removed**: drop it; `--azure_vm_count` is the size of the Azure pool. *Breaking* (Azure), Changed.
 - **`-profile conda` is removed**: use `docker`, `singularity`, `apptainer` or `podman`. *Breaking* (conda), Removed.
@@ -813,6 +814,12 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- *Breaking* (published files): **MEGAHIT's contigs before the length filter and the bins before refinement are no longer
+  published** (roadmap Phase 41b): `03_assembly/.../<assembly>_contigs.fa` and, with two or more binners,
+  `04_binning/.../raw_bins/`. New option `--publish_intermediates` (default `false`) publishes them as before. The
+  filtered contigs, Binette's bins, and the bins of a run with one binner are published as before; no table, report or
+  merge used the removed files. The unfiltered
+  contigs alone were 0.6 of 3.6 GB of results in a reference run.
 - *Breaking* (local pool in `-c` files): **the local executor's CPU and memory pool is set under `executor.$local`**
   (roadmap Phase 41b). A `-c` file that sets it with `executor { cpus = 32; memory = '256.GB' }` no longer changes it:
   write `executor { $local { cpus = 32; memory = '256.GB' } }`. Without the change a task larger than the pool stops

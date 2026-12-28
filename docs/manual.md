@@ -328,6 +328,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--superfocus_aligner` | `diamond` | `diamond`, `mmseqs2` | SUPER-FOCUS search backend (DIAMOND blastx or MMseqs2); selects which DB_90 archive is downloaded |
 | `--arg_bin_clustering` | `false` | `true`, `false` | ARG clustering for HGT inference: the assembly's DeepARG hits split by refined bin (no per-bin DeepARG run), then MMseqs2 |
 | `--min_read_sample` | `0` | Integer ≥ 0 | Minimum reads after fastp, counted as single reads (R1 + R2, twice the read pairs; singletons not counted); only with `--quality_control true` (a launch warning says so otherwise) |
+| `--publish_intermediates` | `false` | `true`, `false` | Also publish MEGAHIT's contigs before the length filter and, with ≥2 binners, each binner's bins before Binette refines them |
 | `--store_clean_reads` | `false` | `true`, `false` | Publish the decontaminated reads to `<output>/clean_reads/` (publishing only; `-resume` is the task cache) |
 | `--featurecounts_multimap` | `primary` | `primary`, `all`, `none` | featureCounts multi-mapping policy for gene counts: primary alignments only, every reported alignment (`-M`), or no multi-mapping reads |
 
@@ -1498,17 +1499,17 @@ results/
 │   │   └── {sample}/
 │   │       ├── {sample}_filtered_contigs.fa    # Filtered contigs (≥ bbmap_length bp)
 │   │       ├── {sample}_contig.stats           # Assembly statistics
-│   │       ├── {sample}_contigs.fa             # Raw MEGAHIT contigs
+│   │       ├── {sample}_contigs.fa             # MEGAHIT contigs before the length filter (if publish_intermediates=true)
 │   │       └── {sample}_read_reduction.tsv     # Pairs in/kept, + {sample}_bbnorm.log (if assembly_read_reduction='normalize')
 │   └── coassembly/                             # Co-assembly (if assembly_mode='coassembly')
 │       ├── coassembly_filtered_contigs.fa      # Filtered contigs
 │       ├── coassembly_contig.stats             # Assembly statistics
-│       ├── coassembly_contigs.fa               # Raw MEGAHIT contigs
+│       ├── coassembly_contigs.fa               # MEGAHIT contigs before the length filter (if publish_intermediates=true)
 │       └── coassembly_read_reduction.tsv       # Pairs in/kept, + coassembly_bbnorm.log (if assembly_read_reduction='normalize')
 ├── 04_binning/                                 # Metagenomic binning (if include_binning=true)
 │   ├── per_sample/                             # Per-sample binning (if assembly_mode='assembly')
 │   │   └── {sample}/
-│   │       ├── raw_bins/                       # Raw bins, one folder per selected binner
+│   │       ├── raw_bins/                       # Raw bins, one folder per selected binner (with >= 2 binners only if publish_intermediates=true)
 │   │       │   ├── metabat2/                   # MetaBAT2 bins
 │   │       │   ├── semibin/                    # SemiBin bins
 │   │       │   └── comebin/                    # COMEBin bins
@@ -1520,7 +1521,7 @@ results/
 │   │       │   └── gtdbtk/
 │   │       └── coverage/                       # MAG depth in the sample ({sample}_bin_depth.tsv)
 │   ├── coassembly/                             # Co-assembly binning (if assembly_mode='coassembly'; one {group}/ level per group with coassembly_group_by)
-│   │   ├── raw_bins/                           # Raw bins, one folder per selected binner
+│   │   ├── raw_bins/                           # Raw bins, one folder per selected binner (with >= 2 binners only if publish_intermediates=true)
 │   │   ├── refined_bins/                       # Binette refined bins (if >= 2 binners)
 │   │   ├── quality/                            # CheckM2 quality reports
 │   │   │   ├── checkm2/

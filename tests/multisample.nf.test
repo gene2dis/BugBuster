@@ -4,7 +4,8 @@
     roadmap Phase 18b, B4)
 
     - Without groups, a per-sample run publishes exactly the paths dev did
-      (tests/data/stub_paths/assembly_dev.txt; the concatenation, its
+      (tests/data/stub_paths/assembly_dev.txt, plus the files of
+      --publish_intermediates, which this test turns on; the concatenation, its
       alignments and depths are intermediate), and MetaBAT2 bins each assembly
       on its split table of the run's concatenation.
     - With groups, one concatenation per group of two or more samples; a
@@ -34,6 +35,7 @@ nextflow_pipeline {
                 taxonomic_profiler      = "none"
                 include_binning         = true
                 binners                 = "semibin,metabat2"
+                publish_intermediates   = true
                 multisample_binning     = true
                 contig_tax_and_arg      = true
                 genomad_prediction      = true
@@ -56,7 +58,19 @@ nextflow_pipeline {
             assert count("MULTISAMPLE_COVERAGE:MULTISAMPLE_CALCULATE_DEPTH (multisample)") == 1
             assert count("MULTISAMPLE_COVERAGE:MULTISAMPLE_SPLIT_DEPTH (multisample)") == 1
             assert TestData.databaseFolders(outputDir) == []
-            assert TestData.publishedPathsDiff(outputDir, projectDir, 'assembly_dev') == [missing: [], unexpected: []]
+            // --publish_intermediates adds these files and no other (the other
+            // tests on this list run without it)
+            def added = []
+            for (s in ["test_sample1", "test_sample2"]) {
+                def raw = "04_binning/per_sample/${s}/raw_bins"
+                added << "03_assembly/per_sample/${s}/${s}_contigs.fa"
+                added << "${raw}/metabat2/${s}_metabat_bins/metabat2_args.txt"
+                for (i in 1..2) {
+                    added << "${raw}/metabat2/${s}_metabat_bins/${s}_metabat_bin.${i}.fa"
+                    added << "${raw}/semibin/${s}_semibin_output_bins/bin.${i}.fa"
+                }
+            }
+            assert TestData.publishedPathsDiff(outputDir, projectDir, 'assembly_dev', added) == [missing: [], unexpected: []]
 
             // each MetaBAT2 task binned on its split table, BIN_DEPTH on the own one
             // (Binette's tasks also stage the MetaBAT2 bins, without a depth table)

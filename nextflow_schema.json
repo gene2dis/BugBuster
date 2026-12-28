@@ -1252,6 +1252,13 @@
                     ],
                     "hidden": true
                 },
+                "publish_intermediates": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also publish MEGAHIT's contigs before the length filter, and each binner's bins when Binette refines them (two or more binners).",
+                    "help_text": "No later stage, summary or merge reads these files from the results. With one binner its bins are the final ones and are always published. A finished run can be repeated with this option and `-resume`: the files are published from the work directory.",
+                    "fa_icon": "fas fa-folder-open"
+                },
                 "store_clean_reads": {
                     "type": "boolean",
                     "default": false,
