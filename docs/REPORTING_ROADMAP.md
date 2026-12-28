@@ -40,7 +40,8 @@ plot fixes (top-k union, natural order, scaled labels), and `results_summary.py`
 
 - **Kraken2 OTU values are Bracken species estimates: verified.** Each sample's OTU column equals the sum of
   Bracken's `new_est_reads` (the `S` rows; Bracken writes no other level by default).
-  - Open (not testable on the default level): `S` is hardcoded even when `--bracken_tax_level` is not `S`.
+  - The tables follow `--bracken_tax_level` (roadmap Phase 41a). Above `S` the summary leaves the species values
+    blank and marks the watchlist's species rows `NA_not_evaluated`.
   - Reads assigned above species are outside the denominator: verified, small (the OTU table holds 97.4-97.7 % of
     the classified reads). Stated in the summary's methods notes.
 - **Sourmash OTU values are abundance-weighted hashes: verified** (`unique_intersect_bp / scaled * average_abund`
@@ -107,7 +108,7 @@ tables match the pipeline's own CPGE matrices exactly.
 
 ## Read-level ARGs: RGI bwt / kmer (verified on a 32-sample batch, 2026-10-16)
 
-`RGI_REPORT` (inline Python in `modules/local/rgi_report/main.nf`) publishes `RGI_summary_report.csv` and four PNGs;
+`RGI_REPORT` (`bin/rgi_report.py`) publishes `RGI_summary_report.csv` and four PNGs;
 `RESULTS_SUMMARY` reads the RGI allele and k-mer gene tables.
 
 Done:
@@ -135,7 +136,9 @@ Still open:
 - **Tier 4 for RGI.** `rgi bwt` reports homolog matches; mutation-dependent genes get `not_checked_rgi`.
 - **RGI_REPORT plots pool all samples.** `value_counts()` counts sample x gene rows, and the per-sample bar is in
   alphabetical order. The summary's figures cover the per-sample view; consider dropping these plots. Left as they
-  are in Phase 11d (owner): they are drawn by inline Python in the module, not on the shared figure style.
+  are in Phase 11d (owner): they are not on the shared figure style. Phase 41a
+  moved the code to `bin/rgi_report.py` and trimmed the drug-class and mechanism names (`a; b` and `a;b` gave two
+  bars for `b`); the figures are otherwise unchanged.
 - **No MAPQ filter.** Reads mapping equally well to several WildCARD sequences are counted for one of them by KMA.
 
 ## Contig-level ARG and taxonomy: DeepARG + Metabuli/BlobTools (verified 2026-11-01)
@@ -171,7 +174,8 @@ The binning reports are `bin/bin_quality_report.py`, `bin/bin_tax_report.py` and
   run (45 MAGs), 3 are MIMAG high (most lack a complete rRNA set); its 4 "Low" MAGs are MIMAG medium
   (contamination 5-10 %).
   - **Fixed (Phase 11b):** the summary's `mags` table gives MIMAG tiers, with rRNA and tRNA genes from Bakta
-    (`tier_basis`; without Bakta at most medium). The stage classes stay as they are (owner decision).
+    (`tier_basis`; without Bakta at most medium). The stage classes come from CheckM2 alone; since Phase 41a
+    Mid has the medium tier's limits (contamination below 10 %, owner decision), so those 4 MAGs are Mid.
   - **Fixed:** the plot legend said "Completeness <50%, Contamination >5%" for Low while the code applies OR; it now
     says "or".
 - **Missing dimensions: verified, superseded.** `Mag_quality_summary.csv` has no sample and `Bin_summary.csv` no

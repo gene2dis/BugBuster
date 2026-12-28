@@ -1,0 +1,44 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    enoughReads(): a sample's reads after fastp against --min_read_sample
+    (roadmap Phase 41a, RX3). The count was read with Integer.parseInt, so a
+    sample with more than 2,147,483,647 reads stopped the run.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_function {
+
+    name "Reads after fastp against --min_read_sample"
+    script "subworkflows/local/utils_params.nf"
+    function "enoughReads"
+
+    test("a count above 2^31 passes the default threshold") {
+        when { function { """input[0] = '3000000000'""" } }
+        then {
+            assert function.success
+            assert function.result == true
+        }
+    }
+
+    test("a threshold above 2^31, given as text, is compared as a number") {
+        when {
+            params { min_read_sample = '3000000000' }
+            function { """input[0] = '2999999999\\n'""" }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+        }
+    }
+
+    test("a count equal to the threshold passes") {
+        when {
+            params { min_read_sample = 1000 }
+            function { """input[0] = '1000'""" }
+        }
+        then {
+            assert function.success
+            assert function.result == true
+        }
+    }
+}

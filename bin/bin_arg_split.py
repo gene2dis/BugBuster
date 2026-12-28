@@ -70,6 +70,8 @@ def main():
         hits = {b: [] for b in bins}
         n_hits = 0
         for line in fh:
+            if not line.strip():
+                continue
             b = contig_bin.get(contig_of(line.rstrip('\n').split('\t')[gene_col]))
             if b is not None:
                 hits[b].append(line)

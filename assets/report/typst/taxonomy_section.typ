@@ -6,7 +6,7 @@
   let k = s.facts.keys
   [
 = #s.title
-Community composition from #s.facts.db#if s.facts.n_species != none [; #s.facts.n_species species were detected in at least one sample]. The heatmaps show the union of each sample's most abundant taxa on a log scale#refs(s, figs: (k.species, k.genus))\; the bars show proportions#refs(s, figs: (k.bars,)).
+Community composition from #s.facts.db#if s.facts.n_species != none [; #s.facts.n_species species were detected in at least one sample]#if s.facts.at("stops_at", default: none) != none [. The profile stops at #s.facts.stops_at level (`--bracken_tax_level`), so there is no species count, diversity or species table, and species of the watchlist are not evaluated]. The heatmaps show the union of each sample's most abundant taxa on a log scale#refs(s, figs: (k.species, k.genus))\; the bars show proportions#refs(s, figs: (k.bars,)).
 
 #if s.facts.several [
   #if s.facts.primary [#s.facts.profiler is the primary profiler of this summary (the first listed in `--taxonomic_profiler`): the sample table#if s.facts.at("motus", default: none) == none [, the read fate] and the overview use it, and its tables are `taxonomy_*`.] else [#s.facts.profiler is a further profiler of this run; the primary one is #s.facts.primary_profiler. Its tables are #raw(s.facts.table_stem + "*") and its sample columns end in #raw("_" + s.facts.profiler).] Each profiler has its own reference database and its own definition of abundance, so their tables are reported side by side and never combined.

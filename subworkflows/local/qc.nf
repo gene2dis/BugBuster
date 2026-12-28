@@ -14,7 +14,7 @@ include { BOWTIE2_DECONTAMINATE      } from '../../modules/local/bowtie2_deconta
 include { BWAMEM3_DECONTAMINATE      } from '../../modules/local/bwamem3_decontaminate/main'
 include { READS_REPORT               } from '../../modules/local/reads_report/main'
 include { NONPAREIL                  } from '../../modules/local/nonpareil/main'
-include { flagOn                     } from './utils_params'
+include { enoughReads; flagOn        } from './utils_params'
 
 workflow QC {
     take:
@@ -106,8 +106,7 @@ workflow QC {
         ch_fastp_reads_filtered = ch_fastp_reads_report.qfilter
             .map { meta, reads_out, read_count_file ->
                 def after_reads = read_count_file.text.trim()
-                // as Integer: numeric CLI params arrive as Strings on Nextflow >= 26.04 (Q13)
-                if ( Integer.parseInt(after_reads) >= (params.min_read_sample as Integer) ) {
+                if ( enoughReads(after_reads) ) {
                     return [meta, reads_out]
                 } else {
                     log.warn "Sample ${meta.id} has ${after_reads} reads after filtering, below threshold ${params.min_read_sample}. Skipping."
@@ -146,6 +145,10 @@ workflow QC {
         //
         // Skip QC - just count reads
         //
+        // --min_read_sample is compared with the reads left after fastp, which does not run here (roadmap Phase 41a, RX7)
+        if ( (params.min_read_sample as Long) > 0 ) {
+            log.warn "--min_read_sample ${params.min_read_sample} has no effect with --quality_control false: it applies to the reads left after fastp. No sample is dropped"
+        }
         ch_count = COUNT_READS(reads)
         ch_versions = ch_versions.mix(ch_count.versions.first())
 

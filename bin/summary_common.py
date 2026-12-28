@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 NA_LOW_DEPTH = "NA_low_depth"
 NA_NOT_RUN = "NA_not_run"
 NA_NO_AGS = "NA_no_ags"
+# a watchlist row at a rank the taxonomy profile does not reach (Bracken at --bracken_tax_level G or higher)
+NA_NOT_EVALUATED = "NA_not_evaluated"
 # the functional profiles' unit as the documents name it: the columns keep the name cpge (copies per genome
 # equivalent), but the value is reads per kb per genome equivalent, proportional to copies (roadmap Phase 24, RV22)
 CPGE_LABEL = "CPGE (reads per kb per genome equivalent)"

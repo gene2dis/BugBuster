@@ -17,6 +17,11 @@
 #   S_L001_R1_001 -> R1    ("001" is not a role)
 #   S1_R1_2 -> R1          (the trailing 2 is a chunk number)
 #   S_1.2_1 -> R1          (no explicit token: last bare 1/2)
+# A name with none of these may carry the role after a hyphen, at its end or
+# before a chunk number of three or more digits:
+#   S1-R2.fastq.gz, S1-R2_001.fastq.gz -> R2
+# Nothing else is split on '-': in S-2_clean the 2 belongs to the id, and in
+# A-R1-2 or A-R1_single the R1 may (a replicate), so those stay errors.
 set -euo pipefail
 
 name=$(basename "$1")
@@ -38,5 +43,13 @@ for (( i = ${#tokens[@]} - 1; i >= 0; i-- )); do
         2) echo R2; exit 0 ;;
     esac
 done
+if [[ "${name,,}" =~ -(r1|r2|singletons?|unpaired)([-_.][0-9]{3,})*$ ]]; then
+    case "${BASH_REMATCH[1]}" in
+        r1) echo R1 ;;
+        r2) echo R2 ;;
+        *)  echo S ;;
+    esac
+    exit 0
+fi
 echo "ERROR: cannot tell the read role of $1 from its name. Co-assembly needs an R1, R2, singleton or unpaired token (or a trailing _1/_2) in each read file name, e.g. sample_R1.fastq.gz, sample_singleton.fastq.gz" >&2
 exit 1

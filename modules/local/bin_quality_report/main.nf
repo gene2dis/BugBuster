@@ -20,7 +20,7 @@ process BIN_QUALITY_REPORT {
 
     script:
     """
-    # bin/ modules imported (resume guard): figure_style.py
+    # bin/ modules imported (resume guard): figure_style.py id_columns.py
     export MPLCONFIGDIR="\$PWD/.mplconfig" XDG_CACHE_HOME="\$PWD/.cache"
     bin_quality_report.py
     

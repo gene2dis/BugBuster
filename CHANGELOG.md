@@ -1700,6 +1700,53 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **A run without bins, or with one binner that found none, no longer stops the summary** (roadmap Phase 41a):
+  `CHECKM2_BATCH`'s empty and stub reports had the 12 columns of an older CheckM2; they have the 14 of 1.1.0.
+- **Samples whose name contains `Singleton` pass the QC filter, and read counts above 2,147,483,647 work**
+  (roadmap Phase 41a): `QFILTER` took fastp's paired and singleton reports by a text match on the name, and the count
+  was read as a 32-bit integer; both stopped the run.
+- **`--bracken_tax_level` above species works** (roadmap Phase 41a): the taxonomy tables kept only species rows, so
+  the run stopped with "No species-level rows found". They now hold the taxa of the chosen level. The summary has no
+  species values for such a profile: `n_species` and `shannon` are blank, the species tables, figure and `diversity`
+  rows are left out, the watchlist's species read `NA_not_evaluated`, and the report names the level.
+- **`--sourmash_tax_rank genus` or `strain` with a built-in database stops at launch** (roadmap Phase 41a) and names
+  `--custom_sourmash_db`: the built-in databases have k-mers of 31 only, and every `SOURMASH` task failed. The docs
+  give the built-in database's real size, 3.0 GB.
+- **Reads or genomes with the same file name in different folders** (roadmap Phase 41a): `--assembly_mode coassembly
+  --quality_control false` and `--custom_host_fasta` lists stopped with a file name collision. Co-assembly also takes
+  hyphenated read names (`sample-R1.fastq.gz`, `sample-R1_001.fastq.gz`); names that already worked keep their role.
+- **Quality class `Mid` of the bin report** (roadmap Phase 41a, owner decision): completeness >= 50 % and
+  contamination < 10 %, the limits of the summary's medium tier; it was contamination <= 5 %, so bins of 5-10 % were
+  `Low` in `Bin_quality_report.csv` / `Mag_quality_summary.csv` and medium in `mags`. Bin names are read as text.
+- **A sample dropped by `--min_read_sample` is marked as dropped** (roadmap Phase 41a): `Reads_report.csv` and
+  `Reads_report_taxonomy.csv` gave it 0 clean reads. Its clean reads are blank now, and a new last column `Status`,
+  written only when a sample was dropped, says `dropped (--min_read_sample)` or `kept`. The summary lists the sample
+  under Attention. With `--quality_control false` the option has no effect, and a launch warning says so.
+- **Bin-level ARG proteins** (`--arg_bin_clustering`, roadmap Phase 41a): a DeepARG field with a space no longer shifts
+  the columns read after it, a blank line in the table no longer stops the split, and the formatter does not write into
+  its input files. A protein with several hits keeps the first one's name in its FASTA header, as before.
+- **`RGI_REPORT`** (roadmap Phase 41a): `; ` between drug classes or mechanisms gave a second bar for the same
+  category in the drug-class and mechanism plots (42 bars for 27 classes in one run); names are trimmed now. An RGI
+  table that cannot be read stops the task with the file's name; it was left out with exit status 0.
+  `RGI_summary_report.csv` is unchanged. The code is now `bin/rgi_report.py`.
+- **Smaller fixes** (roadmap Phase 41a):
+  - The CARD download retries, and a damaged WildCARD file stops `RGI_LOAD`; it was skipped and the index built without it.
+  - `Contig_tax_and_arg_prediction.tsv` keeps an ARG or class name that reads as a number or as `NA`.
+  - `--create_phyloseq_rds` stops with a message on an empty table, a blank count, or tables that hold different taxa or
+    samples; `phyloseq()` dropped what did not match without one.
+  - A run that stops on a samplesheet row leaves the `pipeline_info/` files of the earlier run in `--output`.
+- **The Kraken2 and sourmash taxonomy tables have the same order in every run** (roadmap Phase 41a): the Kraken2 sample
+  columns (and so the rows of its `*_sample_metadata.tsv`) and the taxa's rows of its tables and of sourmash's
+  `*_tax_table.tsv` followed the tasks' work directories and differed between two fresh runs. They follow the sample
+  names now; the values are unchanged.
+- **One-time effect of Phase 41a on `-resume`:** the first `-resume` with this release repeats every task whose script
+  changed, and what depends on it. `QFILTER` passes the reads on, so with `--quality_control true` that is everything
+  after fastp, assembly and binning included. With `--quality_control false`: `MEGAHIT`, `BBNORM`, `BBMAP` and everything
+  after the assembly (among them `CHECKM2_BATCH`, `BIN_QUALITY_REPORT`, `BIN_TAX_REPORT`, `BIN_ARG_SPLIT`,
+  `ARG_FASTA_FORMATTER`, `ARG_CONTIG_LEVEL_REPORT`, `METAL_BIOCIDE_GENES`, `METAL_BIOCIDE_CONTIG_REPORT`), and the report
+  tasks `READS_REPORT`, `TAXONOMY_REPORT`, `TAXONOMY_PHYLOSEQ`, `PHYLOSEQ_CONVERTER`, `RGI_REPORT` and
+  `RESULTS_SUMMARY`. An index built from `--custom_host_fasta` is built again; databases already in `--databases_dir` are
+  not downloaded or built again.
 - **`-profile slurm`** (roadmap Phase 38f):
   - a job SLURM ended without an exit status (over its memory, a node failure, a preemption) stopped the run; it is
     now retried with more memory and time, as the other killed tasks are.

@@ -126,6 +126,17 @@ check_grep() {
     fi
 }
 
+check_no_grep() {
+    # check_no_grep <desc> <path-relative-to-last-workdir> <pattern>: the file exists and holds no match
+    if [ -e "${LAST_WORKDIR}/$2" ] && ! grep -q "$3" "${LAST_WORKDIR}/$2"; then
+        echo "✓ $1"
+        PASS=$((PASS + 1))
+    else
+        echo "✗ $1 — '$3' found in $2 (or no such file)"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
 check_file() {
     # check_file <desc> <path-relative-to-last-workdir>
     if [ -e "${LAST_WORKDIR}/$2" ]; then
@@ -280,6 +291,36 @@ else
 fi
 check_grep "report_unify: contaminants_ctrl row" "Reads_report.csv" "^contaminants_ctrl,1000,900,850$"
 
+# Roadmap Phase 41a, RX7: a sample --min_read_sample dropped after fastp has no decontamination report. It was
+# written with 0 clean reads; its clean reads are blank now, and a Status column says why
+RU_DROP="${WORK}/report_unify_dropped"
+mkdir -p "${RU_DROP}"
+ru_sample "${RU_DROP}" S1; ru_sample "${RU_DROP}" S2
+rm "${RU_DROP}/S2_contaminants_decontamination_report.tsv"
+NEXT_WORKDIR="${RU_DROP}"
+expect_pass "report_unify: a sample dropped by --min_read_sample" report_unify.py contaminants
+check_grep "report_unify: Status column" "Reads_report.csv" "^Id,Raw reads,Fastp,Clean reads (contaminants removed),Status$"
+check_grep "report_unify: the kept sample's row" "Reads_report.csv" "^S1,1000,900,850,kept$"
+check_grep "report_unify: the dropped sample has blank clean reads" "Reads_report.csv" "^S2,1000,900,,dropped (--min_read_sample)$"
+check_no_grep "report_unify: the boxplot has no 0 for the dropped sample" "Box_plot_reads.csv" ",0\(\.0\)\?$"
+RU_ALLDROP="${WORK}/report_unify_all_dropped"
+mkdir -p "${RU_ALLDROP}"
+ru_sample "${RU_ALLDROP}" S1
+rm "${RU_ALLDROP}/S1_contaminants_decontamination_report.tsv"
+NEXT_WORKDIR="${RU_ALLDROP}"
+expect_pass "report_unify: every sample dropped" report_unify.py contaminants
+check_grep "report_unify: every sample dropped, the column stays" "Reads_report.csv" "^S1,1000,900,,dropped (--min_read_sample)$"
+# taxonomy_report.py merges that table: whole numbers and the Status column stay
+TR_DROP="${WORK}/taxonomy_report_dropped"
+mkdir -p "${TR_DROP}"
+cp "${FIXTURES}/sample1.kraken2.report.txt" "${TR_DROP}/"
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Status\nsample1,1000,900,850,kept\nS2,1000,900,,dropped (--min_read_sample)\n' > "${TR_DROP}/reads.csv"
+NEXT_WORKDIR="${TR_DROP}"
+expect_pass "taxonomy_report: reads report with a dropped sample" taxonomy_report.py --profiler kraken2 \
+    --reports sample1.kraken2.report.txt --reads-report reads.csv --db-name standard-8 --output-dir .
+check_grep "taxonomy_report: counts stay whole numbers" "Reads_report.csv" "^sample1,1000,900,850,kept,standard-8,"
+check_grep "taxonomy_report: the dropped sample stays blank" "Reads_report.csv" "^S2,1000,900,,dropped (--min_read_sample),"
+
 # No fastp reports staged: both modes must exit non-zero (the masking bug)
 RU_EMPTY="${WORK}/report_unify_empty_filtered"
 mkdir -p "${RU_EMPTY}"
@@ -323,6 +364,23 @@ check_grep "bin_quality: refined table has Binette MAG" "Refined_Mag_quality_tab
 check_file "bin_quality: quality plot created" "Total_bins_quality_plot.png"
 check_file "bin_quality: quality plot as PDF" "Total_bins_quality_plot.pdf"
 
+# Roadmap Phase 41a, RX6: Mid has the limits of the summary's medium tier (contamination below 10 %, it was 5 %), and
+# a bin named like a number keeps its name
+BQ_CLASS="${WORK}/bin_quality_classes"
+mkdir -p "${BQ_CLASS}"
+printf 'Name\tCompleteness\tContamination\nb1\t95.0\t5.0\nb2\t95.0\t7.5\nb3\t50.0\t9.99\nb4\t99.0\t10.0\nb5\t49.9\t0.0\n' \
+    > "${BQ_CLASS}/s1_binette_quality_report.tsv"
+printf 'Name\tCompleteness\tContamination\n007\t60.0\t6.0\n' > "${BQ_CLASS}/s2_metabat_quality_report.tsv"
+NEXT_WORKDIR="${BQ_CLASS}"
+expect_pass "bin_quality: classes at their limits" bin_quality_report.py
+check_grep "bin_quality: 95 % / 5 % is High" "All_Mag_quality_table.csv" "^s1,Binette,b1,High,"
+check_grep "bin_quality: 95 % / 7.5 % is Mid" "All_Mag_quality_table.csv" "^s1,Binette,b2,Mid,"
+check_grep "bin_quality: 50 % / 9.99 % is Mid" "All_Mag_quality_table.csv" "^s1,Binette,b3,Mid,"
+check_grep "bin_quality: 99 % / 10 % is Low" "All_Mag_quality_table.csv" "^s1,Binette,b4,Low,"
+check_grep "bin_quality: 49.9 % is Low" "All_Mag_quality_table.csv" "^s1,Binette,b5,Low,"
+check_grep "bin_quality: a bin named 007 keeps its name" "All_Mag_quality_table.csv" "^s2,Metabat,007,Mid,"
+check_grep "bin_quality: the figure's legend states the limits" "Total_bins_quality_plot.svg" "contamination &lt; 10 %"
+
 BQ_EMPTY="${WORK}/bin_quality_empty"
 mkdir -p "${BQ_EMPTY}"
 printf 'Name\tCompleteness\tContamination\n' > "${BQ_EMPTY}/sampleA_semibin_quality_report.tsv"
@@ -359,6 +417,15 @@ check_grep "bin_tax: MAG row with parsed ranks" "MAGs_tax_summary.csv" \
     "^sampleA,bin.1,GCF_000009045.1,Bacteria,Bacillota,Bacilli,Bacillales,Bacillaceae,Bacillus,Bacillus subtilis$"
 check_file "bin_tax: taxonomy plot created" "MAGs_tax_plot.png"
 check_file "bin_tax: taxonomy plot source data" "MAGs_tax_plot.csv"
+
+# Roadmap Phase 41a, RX6: a sample id that holds _gtdbtk_, and a bin named like a number
+BT_ID="${WORK}/bin_tax_ids"
+mkdir -p "${BT_ID}"
+printf 'user_genome\tclassification\tclosest_genome_reference\n007\td__Bacteria;p__Bacillota;c__Bacilli;o__Bacillales;f__Bacillaceae;g__Bacillus;s__Bacillus subtilis\tGCF_000009045.1\n' \
+    > "${BT_ID}/lake_gtdbtk_2_gtdbtk_bac120.tsv"
+NEXT_WORKDIR="${BT_ID}"
+expect_pass "bin_tax: sample id holding _gtdbtk_, bin named 007" bin_tax_report.py
+check_grep "bin_tax: both names whole" "MAGs_tax_summary.csv" "^lake_gtdbtk_2,007,GCF_000009045.1,Bacteria,"
 
 BT_LEGACY="${WORK}/bin_tax_legacy"
 mkdir -p "${BT_LEGACY}"
@@ -467,6 +534,38 @@ mkdir -p "${BS_NONE}"
 printf 'user_genome\tclassification\n' > "${BS_NONE}/coassembly_gtdbtk_bac120.tsv"
 NEXT_WORKDIR="${BS_NONE}"
 expect_err "bin_summary: no quality file still fails" "ERROR: No quality report files found (*quality_report.tsv)" bin_summary.py
+
+#
+# rgi_report.py (RGI_REPORT; roadmap Phase 41a, RX9): classes separated by ';' and by '; ' are one category each; a
+# table that cannot be read, or is not an rgi bwt table, stops the script (it was skipped with exit 0). The summary
+# CSV, the cutoffs and the placeholder tables are covered by tests/modules/rgi_report.nf.test
+#
+echo "--- rgi_report.py ---"
+RGR_WORK="${WORK}/rgi_report"
+mkdir -p "${RGR_WORK}"
+printf 'ARO Term\tARO Accession\tPercent Coverage\nA\t3000001\t100\nB\t3000002\t99\nC\t3000003\t98\nD\t3000004\t10\n' \
+    > "${RGR_WORK}/lake_rgi_bwt.allele_mapping_data.txt"
+printf 'ARO Term\tARO Accession\tAll Mapped Reads\tAMR Gene Family\tDrug Class\tResistance Mechanism\nA\t3000001\t5\tfam1\tpenam; cephalosporin\tefflux; inactivation\nB\t3000002\t4\tfam1\tcephalosporin;penam\tinactivation\nC\t3000003\t3\tfam2\tpenam\tefflux\nD\t3000004\t2\tfam3\tmacrolide\tefflux\n' \
+    > "${RGR_WORK}/lake_rgi_bwt.gene_mapping_data.txt"
+NEXT_WORKDIR="${RGR_WORK}"
+expect_pass "rgi_report: a table with '; ' and ';' lists" rgi_report.py 80
+check_grep "rgi_report: summary row" "RGI_summary_report.csv" "^lake,4,14,4,3,3,12,3,2$"
+check_grep "rgi_report: each drug class is one category" "../rgi_report.log" "^Drug classes: penam (3), cephalosporin (2)$"
+check_grep "rgi_report: each mechanism is one category" "../rgi_report.log" \
+    "^Resistance mechanisms: \(efflux (2), inactivation (2)\|inactivation (2), efflux (2)\)$"
+check_file "rgi_report: drug class figure" "RGI_drug_class_profile.png"
+for f in allele gene; do
+    RGR_BAD="${WORK}/rgi_report_unreadable_${f}"
+    mkdir -p "${RGR_BAD}"
+    cp "${RGR_WORK}"/*.txt "${RGR_BAD}/"
+    : > "${RGR_BAD}/pond_rgi_bwt.${f}_mapping_data.txt"
+    NEXT_WORKDIR="${RGR_BAD}"
+    expect_err "rgi_report: an empty ${f} table stops it" \
+        "ERROR: pond_rgi_bwt.${f}_mapping_data.txt cannot be read as an rgi bwt table" rgi_report.py 80
+    printf 'a\tb\n1\t2\n' > "${RGR_BAD}/pond_rgi_bwt.${f}_mapping_data.txt"
+    NEXT_WORKDIR="${RGR_BAD}"
+    expect_err "rgi_report: a ${f} table without the ARO columns stops it" "(not an rgi bwt table?)" rgi_report.py 80
+done
 
 #
 # kmarvel_report.py — real K-MARVEL tables (tests/data/kmarvel: sampleA with
@@ -664,6 +763,18 @@ check_grep "arg_contig_level_report: Viruses (acellular root) is the superkingdo
     "^test_sample2	k141_231	[^	]*	[^	]*	[^	]*	[^	]*	Viruses	Uroviricota	Caudoviricetes	Crassvirales	Suoliviridae	Cohcovirus		genus	"
 check_grep "arg_contig_level_report: unclassified contig kept with empty ranks" "Contig_tax_and_arg_prediction.tsv" \
     "^test_sample2	k141_456		[^	]*	[^	]*	[^	]*								unclassified	0.0	"
+# Roadmap Phase 41a, RX10: DeepARG's names were read with pandas' own types, so an ARG called 0123 came out as 123
+# and a class called NA came out blank
+ACR_TXT="${WORK}/arg_contig_level_report_text_names"
+mkdir -p "${ACR_TXT}"
+cp "${ACR_WORK}"/*.blobDB.table.txt "${ACR_WORK}"/*_classifications.tsv "${ACR_TXT}/"
+awk -F '\t' -v OFS='\t' 'NR > 1 { $1 = "0123"; $5 = "NA" } { print }' \
+    "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG" \
+    > "${ACR_TXT}/test_sample2_contigs_deep_arg.out.mapping.ARG"
+NEXT_WORKDIR="${ACR_TXT}"
+expect_pass "arg_contig_level_report: DeepARG names that read as a number or a missing value" arg_contig_level_report.py
+check_grep "arg_contig_level_report: they stay text" "Contig_tax_and_arg_prediction.tsv" \
+    "^test_sample2	k141_0	k141_0_1	.*	0123	NA	YP_002269113"
 ACR_NOTAX="${WORK}/arg_contig_level_report_notax"
 mkdir -p "${ACR_NOTAX}"
 cp "${REPO_DIR}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt" \
@@ -776,6 +887,58 @@ fi
 NEXT_WORKDIR="${BAS_WORK}"
 expect_err "bin_arg_split: a file that is not a DeepARG table fails" "has no read_id column (not a DeepARG .mapping.ARG file)" bin_arg_split.py test_sampleX \
     test_sample2_contig_bins.tsv test_sample2.faa.gz test_sample2_contig_bins.tsv
+# Roadmap Phase 41a, RX8: a blank line in DeepARG's table is skipped (IndexError before)
+BAS_BLANK="${WORK}/bin_arg_split_blank"
+mkdir -p "${BAS_BLANK}"
+cp "${BAS_WORK}/test_sample2_contig_bins.tsv" "${BAS_WORK}/test_sample2.faa.gz" "${BAS_BLANK}/"
+{
+    cat "${REPO_DIR}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG"
+    printf '\n'
+} > "${BAS_BLANK}/test_sample2_contigs_deep_arg.out.mapping.ARG"
+NEXT_WORKDIR="${BAS_BLANK}"
+expect_pass "bin_arg_split: a blank line in the DeepARG table is skipped" bin_arg_split.py test_sample2 \
+    test_sample2_contig_bins.tsv test_sample2.faa.gz test_sample2_contigs_deep_arg.out.mapping.ARG
+check_grep "bin_arg_split: the hit before the blank line is kept" \
+    "test_sample2_deeparg_results/test_sample2_binette_bin1_deep_arg.out.mapping.ARG" "^ACRA	1	397	k141_0_1	multidrug	"
+
+#
+# extract_sequences.py (ARG_FASTA_FORMATTER; roadmap Phase 41a, RX8): one record per hit protein, columns split on tabs
+# only, the header of a protein with two hits names the first, a rerun writes the same file, inputs stay as they are
+#
+echo "--- extract_sequences.py ---"
+XS_WORK="${WORK}/extract_sequences"
+mkdir -p "${XS_WORK}/in"
+printf '>g_1 # 1 # 9 # 1\nMK\nAA\n>g_2 # 1 # 9 # 1\nMKCC\n>g_3\nMKDD\n>g_4\nMKEE\n' > "${XS_WORK}/in/s_bin1_proteins.faa"
+printf '#ARG\tquery-start\tquery-end\tread_id\tpredicted_ARG-class\tbest-hit\nNA\t1\t4\tg_1\tmulti drug\tx y\n\nTETM\t1\t4\tg_3\ttetracycline\tz\nTETO\t1\t4\tg_3\tother\tz\nVANB\t1\t4\tg_2\tglycopeptide\tw\n' \
+    > "${XS_WORK}/in/s_bin1_deep_arg.out.mapping.ARG"
+XS_SUM=$(cat "${XS_WORK}"/in/* | md5sum)
+for run in first second; do
+    NEXT_WORKDIR="${XS_WORK}"
+    expect_pass "extract_sequences: ${run} run" extract_sequences.py in/s_bin1_proteins.faa in/s_bin1_deep_arg.out.mapping.ARG
+done
+if [ "$(cat "${XS_WORK}/s_bin1_ARGs.faa")" = ">g_1_from_s_bin1_gene_NA_ARG_class_multi_drug
+MKAA
+>g_2_from_s_bin1_gene_VANB_ARG_class_glycopeptide
+MKCC
+>g_3_from_s_bin1_gene_TETM_ARG_class_tetracycline
+MKDD" ] && [ "$(cat "${XS_WORK}"/in/* | md5sum)" = "${XS_SUM}" ]; then
+    echo "✓ extract_sequences: records, headers and unchanged inputs"; PASS=$((PASS + 1))
+else
+    echo "✗ extract_sequences: records, headers and unchanged inputs"; cat "${XS_WORK}/s_bin1_ARGs.faa" || true; FAIL=$((FAIL + 1))
+fi
+head -1 "${XS_WORK}/in/s_bin1_deep_arg.out.mapping.ARG" > "${XS_WORK}/in/s_bin2_deep_arg.out.mapping.ARG"
+cp "${XS_WORK}/in/s_bin1_proteins.faa" "${XS_WORK}/in/s_bin2_proteins.faa"
+NEXT_WORKDIR="${XS_WORK}"
+expect_pass "extract_sequences: a bin without hits" extract_sequences.py in/s_bin2_proteins.faa in/s_bin2_deep_arg.out.mapping.ARG
+if [ ! -e "${XS_WORK}/s_bin2_ARGs.faa" ]; then
+    echo "✓ extract_sequences: a bin without hits writes no file"; PASS=$((PASS + 1))
+else
+    echo "✗ extract_sequences: a bin without hits writes no file"; FAIL=$((FAIL + 1))
+fi
+NEXT_WORKDIR="${XS_WORK}"
+expect_err "extract_sequences: a file that is not a DeepARG table fails" "(not a DeepARG .mapping.ARG file)" \
+    extract_sequences.py in/s_bin1_proteins.faa in/s_bin1_proteins.faa
+
 # An assembly whose contigs give Pyrodigal no gene (roadmap Phase 29, CL5;
 # design doc Q24): an empty FAA and DeepARG's header row alone give every bin
 # an empty protein file and a header-only table

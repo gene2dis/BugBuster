@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from id_columns import read_table
-from summary_common import ACCESSION, NA_LOW_DEPTH, die, norm_taxon, warn
+from summary_common import ACCESSION, NA_LOW_DEPTH, NA_NOT_EVALUATED, die, norm_taxon, warn
 
 
 # profilers of --taxonomic_profiler: a table label is <profiler>_<database>
@@ -190,13 +190,32 @@ def load_watchlist(path):
     return wl
 
 
+def stop_rank(tax, label):
+    """The deepest rank a kraken2 profile names, when it names no species (Bracken at --bracken_tax_level G or
+    higher; its tables' Species column is empty); None for a profile with species, or without any taxon. The other
+    profilers have no such option: a database whose lineages lack species names (viruses) is not a level."""
+    if profiler_of(label) != "kraken2":
+        return None
+    sp = next((c for c in ("Species", "species") if c in tax.columns), None)
+    if sp is None or tax.empty or (tax[sp] != "").any():
+        return None
+    named = [c for c in tax.columns if (tax[c] != "").any()]
+    return named[-1] if named else None
+
+
+def database_and_level(entry):
+    """What must agree for two results directories' profiles to be merged: the database, and the rank they stop at."""
+    stop = stop_rank(entry["tax"], entry["label"])
+    return entry["label"] + (f" at {stop.lower()} level" if stop else "")
+
+
 def build_taxonomy(batches, samples, order):
     """The primary profiler's merged taxonomy. Results directories whose primary profiler or database differ
     cannot be merged."""
     tax_batches = [b["taxonomy"] for b in batches if b["taxonomy"] is not None]
     if not tax_batches:
         return None
-    labels = {t["label"] for t in tax_batches}
+    labels = {database_and_level(t) for t in tax_batches}
     if len(labels) > 1:
         die(f"results directories use different taxonomy profilers/databases: {sorted(labels)}")
     return merge_taxonomy(tax_batches, order)
@@ -212,7 +231,7 @@ def build_other_taxonomies(batches, order):
             by_profiler.setdefault(profiler, []).append(entry)
     built, dropped = {}, []
     for profiler, entries in by_profiler.items():
-        labels = sorted({t["label"] for t in entries})
+        labels = sorted({database_and_level(t) for t in entries})
         if len(labels) > 1:
             dropped.append((profiler, labels))
             continue
@@ -261,7 +280,7 @@ def merge_taxonomy(tax_batches, order):
         wide[rank] = agg
     label = labels.pop()
     return {"label": label, "profiler": profiler_of(label), "rel": rel, "tax": tax, "long": long, "wide": wide,
-            "ranks": ranks, "sylph": sylph is not None}
+            "ranks": ranks, "sylph": sylph is not None, "stop_rank": stop_rank(tax, label)}
 
 
 def species_rank(tx):
@@ -316,9 +335,15 @@ def watchlist_table(tx, watch):
     # normalise each rank column once, not once per watchlist taxon
     norm = {col: long[col].map(norm_taxon) for col in {sp, ge}}
     has_unc = "species_call_uncertain" in long
+    # ranks the profile does not reach (roadmap Phase 41a, RX4): unknown, not absent
+    unreached = {col for col in {sp, ge} if tx["stop_rank"] and not (long[col] != "").any()}
     rows, long_rows = [], []
     for w in watch.itertuples(index=False):
         rank_col = sp if w.rank.lower() == "species" else ge
+        if rank_col in unreached:
+            rows.append({"taxon": w.taxon, "rank": w.rank, "note": w.note, "matched_names": "",
+                         "n_samples_detected": pd.NA, **{s: NA_NOT_EVALUATED for s in samples}})
+            continue
         hit = long[norm[rank_col] == norm_taxon(w.taxon)]
         by_sample = hit.groupby("sample")
         per_sample = by_sample["relative_abundance"].sum()
@@ -332,5 +357,8 @@ def watchlist_table(tx, watch):
             long_rows.append({"taxon": w.taxon, "sample": s, "relative_abundance": ab, "uncertain": bool(uncertain[s])})
     # typed columns even with no rows (an empty watchlist file)
     wide_cols = ["taxon", "rank", "note", "matched_names", "n_samples_detected"] + samples
-    return (pd.DataFrame(rows, columns=wide_cols),
+    wide = pd.DataFrame(rows, columns=wide_cols)
+    if unreached:
+        wide["n_samples_detected"] = wide["n_samples_detected"].astype("Int64")
+    return (wide,
             pd.DataFrame(long_rows, columns=["taxon", "sample", "relative_abundance", "uncertain"]))

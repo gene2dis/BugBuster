@@ -52,6 +52,17 @@ expect "sample2_singletons.fastq.gz"         S
 expect "S1_R1_2.fastq.gz"                    R1
 expect "S1_R2_1.fastq.gz"                    R2
 expect "S1_R1_001_2.fastq.gz"                R1
+# The role after a hyphen (roadmap Phase 41a, RX5): an error before
+expect "sample1-R1.fastq.gz"                 R1
+expect "sample1-R2.fq.gz"                    R2
+expect "sample1-R2_001.fastq.gz"             R2
+expect "sample1-r1-001.fastq"                R1
+expect "sample1-singletons.fastq.gz"         S
+expect "S-2_R1.fastq.gz"                     R1
+# a replicate named R1 / R2 with _1 / _2 mates keeps its mates' roles
+expect "A-R1_1.fastq.gz"                     R1
+expect "A-R1_2.fastq.gz"                     R2
+expect "A-R2_1.fastq.gz"                     R1
 # No role in the name: an error, so the file cannot drop out unnoticed
 expect_error() {
     local name="$1" err
@@ -68,6 +79,14 @@ expect_error() {
 }
 expect_error "sample.fastq.gz"
 expect_error "sampleA_single.fastq.gz"
+# a number or role after a hyphen that may belong to the sample id stays an
+# error, never a guess
+expect_error "S-2_clean.fq"
+expect_error "S-1.fastq.gz"
+expect_error "S-2.fastq.gz"
+expect_error "A-R1-2.fastq.gz"
+expect_error "A-R1_single.fastq.gz"
+expect_error "A-R2_S.fastq.gz"
 
 echo
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="

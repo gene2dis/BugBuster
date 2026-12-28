@@ -204,7 +204,9 @@ feat(modules): add DIAMOND module for protein alignment
   for `[meta, files]` tuples, and sort the grouped lists after `groupTuple`. Plain
   `.collect()`, `.toList()` and `groupTuple` follow task completion order, which changes the
   task's cache key between runs and makes `-resume` re-run it. (`sort: true` orders by work
-  directory path, which is stable while the upstream tasks are cached, not by sample name.)
+  directory path, which is stable while the upstream tasks are cached, not by sample name: it
+  differs between two fresh runs. So a script that reads many samples' files sorts them by
+  file name itself, and its table's rows and columns are the same in every run.)
 - **Every `errorStrategy` starts with the terminate-on-unschedulable prefix.** In
   `nextflow.config`, `config/modules.config` and `conf/` it must start
   with `task.exitStatus == Integer.MAX_VALUE && task.executor == 'local' ? 'terminate' : ...`

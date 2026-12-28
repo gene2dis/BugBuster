@@ -63,6 +63,34 @@ nextflow_process {
         }
     }
 
+    // Roadmap Phase 41a, RX8: the hit table was split on any white space, so a
+    // class with a space lost its second word, and the inputs were copied into
+    // the task folder and deleted there
+    test("a class with a space, and nothing but the outputs written") {
+        setup {
+            def dirs = ["lake_bins_proteins", "lake_deeparg_results"].collect { n -> new File("${outputDir}/${n}") }
+            dirs.each { d -> d.mkdirs() }
+            new File(dirs[0], "lake_bin1_proteins.faa").text = ">c_1_1 # 1 # 12 # 1\nMKAA\n"
+            new File(dirs[1], "lake_bin1_deep_arg.out.mapping.ARG").text =
+                "#ARG\tquery-start\tquery-end\tread_id\tpredicted_ARG-class\tbest-hit\nSYNA\t1\t4\tc_1_1\tmulti drug\tx\n"
+        }
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'lake' ], file("${outputDir}/lake_bins_proteins"), file("${outputDir}/lake_deeparg_results") ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def faa = path(process.out.arg_reports.flatten()[0])
+            assert faa.text == ">c_1_1_from_lake_bin1_gene_SYNA_ARG_class_multi_drug\nMKAA\n"
+            def written = faa.parent.toFile().listFiles().findAll { f -> !f.name.startsWith('.') }.collect { f -> f.name }.sort()
+            assert written == ['lake_bin1_ARGs.faa', 'lake_bins_proteins', 'lake_deeparg_results', 'versions.yml']
+        }
+    }
+
     test("a bin per hit, including two hits of one ARG in different bins") {
         when {
             process {

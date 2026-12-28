@@ -230,4 +230,46 @@ nextflow_workflow {
             assert TaskInputs.upstreamStagedReads(workflow.out.contigs_meta[0][1], "test_sample1_contigs.fa") == full
         }
     }
+
+    // Roadmap Phase 41a, RX5: with --quality_control false the reads keep their
+    // input names, and two samples' files can have the same one. MEGAHIT,
+    // BBNORM and BBMAP stage the pooled files and stopped with "input file
+    // name collision"
+    test("co-assembly of samples whose read files have the same name") {
+        when {
+            params {
+                output                  = "${outputDir}"
+                assembly_mode           = "coassembly"
+                assembly_read_reduction = "normalize"
+                read_aligner            = "bwamem3"
+                contig_level_functional = true
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+            workflow {
+                """
+                def raw = file("${outputDir}/raw")
+                [a: 'test_sample1', b: 'test_sample2'].each { dir, id ->
+                    raw.resolve(dir).mkdirs()
+                    ['R1', 'R2'].each { role ->
+                        file("${projectDir}/tests/data/reads/\${id}_\${role}.fastq.gz").copyTo(raw.resolve("\${dir}/reads_\${role}.fastq.gz"))
+                    }
+                }
+                input[0] = channel.of(
+                    [ [ id: 'sA' ], [ raw.resolve('a/reads_R1.fastq.gz'), raw.resolve('a/reads_R2.fastq.gz') ] ],
+                    [ [ id: 'sB' ], [ raw.resolve('b/reads_R1.fastq.gz'), raw.resolve('b/reads_R2.fastq.gz') ] ]
+                )
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("BBNORM") } == 1
+            assert workflow.out.counting_bam.collect { item -> item[0].id }.sort() == ['sA', 'sB']
+            workflow.out.counting_bam.each { item ->
+                assert TaskInputs.stagedReads(item[1]) == ["reads_R1.fastq.gz", "reads_R2.fastq.gz"]
+            }
+        }
+    }
 }

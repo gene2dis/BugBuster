@@ -1677,6 +1677,110 @@ qc = pd.read_csv("kr/tables/samples_qc.tsv", sep="\t").set_index("sample")
 assert abs(qc.at["k1", "classified_fraction"] - 0.855) < 1e-9 and abs(qc.at["k2", "classified_fraction"] - 0.005) < 1e-9
 PYEOF
 
+# roadmap Phase 41a, RX7: a sample --min_read_sample dropped after fastp has blank clean reads and a Status column
+# (dev: 0 clean reads, low depth). It is named under Attention and is not a low-depth sample
+mkdir -p dropped/results/01_quality_control/summary
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Status\nk1,2000,1900,1800,kept\nk2,200,190,,dropped (--min_read_sample)\n' \
+    > dropped/results/01_quality_control/summary/Reads_report.csv
+check "a sample dropped by --min_read_sample" documented dropped_out --results dropped/results --min-clean-pairs 10
+check "dropped sample: blank clean pairs, an Attention item, not low depth" py - <<'PYEOF'
+import re
+import pandas as pd
+qc = pd.read_csv("dropped_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert qc.at["k1", "clean_pairs"] == "900" and qc.at["k1", "low_depth"] == "False", qc.loc["k1"]
+assert qc.at["k2", "raw_pairs"] == "100" and qc.at["k2", "qc_pass_pairs"] == "95", qc.loc["k2"]
+assert all(qc.at["k2", c] == "" for c in ("clean_pairs", "low_depth", "depth_class", "pct_clean")), qc.loc["k2"]
+text = "1 sample dropped after fastp: k2 (fewer reads than --min_read_sample)"
+readme = open("dropped_out/README.md").read()
+flags = [l for l in readme.splitlines() if l.startswith("- ") and "k2" in l]
+assert len(flags) == 1 and text in flags[0], flags
+page = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("dropped_out/report/index.html").read()))
+assert text in page and "Samples dropped by --min_read_sample" in page
+assert text in re.sub("<[^>]*>", "", open("dropped_out/report/samples/k2.html").read())
+assert text not in re.sub("<[^>]*>", "", open("dropped_out/report/samples/k1.html").read())
+PYEOF
+# the same with a profiler: the reads report is TAXONOMY_REPORT's, with Status before the profiler's columns
+mkdir -p dropped_tax/results/02_taxonomy/tables
+printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Status,Kraken DB,Unclassified,Classified\nk1,2000,1900,1800,kept,std8,20.0,80.0\nk2,200,190,,dropped (--min_read_sample),,,\n' \
+    > dropped_tax/results/02_taxonomy/tables/Reads_report_taxonomy.csv
+printf '\tk1\n562\t600.0\n' > dropped_tax/results/02_taxonomy/tables/kraken2_std8_otu_table.tsv
+printf '\tKingdom\tPhylum\tClass\tOrder\tFamily\tGenus\tSpecies\n562\tBacteria\tPseudomonadota\tGammaproteobacteria\tEnterobacterales\tEnterobacteriaceae\tEscherichia\tEscherichia coli\n' \
+    > dropped_tax/results/02_taxonomy/tables/kraken2_std8_tax_table.tsv
+check "a dropped sample with a profiler" documented dropped_tax_out --results dropped_tax/results --min-clean-pairs 10
+check "dropped sample with a profiler: clean pairs and classified fraction of the kept one only" py - <<'PYEOF'
+import pandas as pd
+qc = pd.read_csv("dropped_tax_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+cols = ["raw_pairs", "qc_pass_pairs", "clean_pairs", "classified_fraction", "n_species"]
+assert list(qc.loc["k1", cols]) == ["1000", "950", "900", "0.8", "1"], qc.loc["k1"]
+assert list(qc.loc["k2", cols[:4]]) == ["100", "95", "", ""], qc.loc["k2"]
+assert "1 sample dropped after fastp: k2 (" in open("dropped_tax_out/README.md").read()
+PYEOF
+
+# roadmap Phase 41a, RX4: Bracken at --bracken_tax_level G. The tables stop at genus: the summary said 0 species were
+# detected with a Shannon index of 0, listed "unassigned species 100 %" and gave the watchlist's species as absent.
+# Now the species values are blank, no species table or figure is written, and the report names the level
+genus_batch() {
+    # genus_batch <results dir> <sample> <sample>: a kraken2 run at genus level, without species names
+    local dir="$1/02_taxonomy/tables"
+    mkdir -p "${dir}"
+    printf '\t%s\t%s\n561\t610.0\t380.0\n1279\t265.0\t0.0\n' "$2" "$3" > "${dir}/kraken2_std8_otu_table.tsv"
+    {
+        printf '\tKingdom\tPhylum\tClass\tOrder\tFamily\tGenus\tSpecies\n'
+        printf '561\tBacteria\tPseudomonadota\tGammaproteobacteria\tEnterobacterales\tEnterobacteriaceae\tEscherichia\t\n'
+        printf '1279\tBacteria\tBacillota\tBacilli\tBacillales\tStaphylococcaceae\tStaphylococcus\t\n'
+    } > "${dir}/kraken2_std8_tax_table.tsv"
+    printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Kraken DB,Unclassified,Classified\n%s,2000,1900,1800,std8,14.5,85.5\n%s,2000,1900,1800,std8,99.5,0.5\n' \
+        "$2" "$3" > "${dir}/Reads_report_taxonomy.csv"
+}
+genus_batch genus/results g1 g2
+printf 'taxon\trank\tnote\nEscherichia coli\tspecies\ttest\nStaphylococcus\tgenus\ttest\n' > genus/watchlist.tsv
+check "kraken2 at genus level: the summary finishes, every column documented" \
+    documented genus_out --results genus/results --min-clean-pairs 10 --watchlist genus/watchlist.tsv
+check "kraken2 at genus level: species values blank, no species table or figure" py - <<'PYEOF'
+import os, re
+import pandas as pd
+tab = "genus_out/tables"
+qc = pd.read_csv(f"{tab}/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("sample")
+assert set(qc["n_species"]) == {""} and set(qc["shannon"]) == {""}, qc[["n_species", "shannon"]]
+assert set(qc["taxonomy_db"]) == {"kraken2_std8"} and qc.at["g1", "classified_fraction"] == "0.855", qc.loc["g1"]
+names = set(os.listdir(tab))
+assert not {"taxonomy_species_wide.tsv", "taxonomy_species_prevalence.tsv", "diversity.tsv"} & names, names
+assert {"taxonomy_genus_wide.tsv", "taxonomy_long.tsv"} <= names, names
+figs = set(os.listdir("genus_out/figures"))
+assert not any("species" in f for f in figs) and "taxonomy_genus_heatmap.svg" in figs, figs
+wl = pd.read_csv(f"{tab}/watchlist.tsv", sep="\t", dtype=str, keep_default_na=False).set_index("taxon")
+assert list(wl.loc["Escherichia coli", ["n_samples_detected", "g1", "g2"]]) == ["", "NA_not_evaluated", "NA_not_evaluated"], wl
+assert wl.at["Staphylococcus", "n_samples_detected"] == "1" and float(wl.at["Staphylococcus", "g1"]) > 0, wl
+page = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("genus_out/report/taxonomy.html").read()))
+assert "The profile stops at genus level (--bracken_tax_level)" in page and "species were detected" not in page, page
+over = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("genus_out/report/index.html").read()))
+assert "species detected" not in over
+readme = open("genus_out/README.md").read()
+assert "re-estimated at genus level by Bracken" in readme and "species level by Bracken" not in readme, readme
+PYEOF
+mkdir -p genus_species/results/02_taxonomy/tables
+sed 's/sampleA\tsampleB/s1\ts2/' "${FIX}/kraken2/kraken2_std8_otu_table.tsv" > genus_species/results/02_taxonomy/tables/kraken2_std8_otu_table.tsv
+cp "${FIX}/kraken2/kraken2_std8_tax_table.tsv" genus_species/results/02_taxonomy/tables/
+check "kraken2 batches at genus and at species level are not merged" \
+    stops_with "['kraken2_std8', 'kraken2_std8 at genus level']" \
+        py "${SUMMARY}" --results genus/results genus_species/results --outdir gs_out --no-excel
+# Only Bracken has a level: a custom viral database without species names, whose deepest named rank differs between two
+# batches, is one database and merges
+viral_batch() {
+    # viral_batch <results dir> <sample> <family> <genus>
+    local dir="$1/02_taxonomy/tables"
+    mkdir -p "${dir}"
+    printf '\t%s\nV1\t100.0\n' "$2" > "${dir}/sylph_viral_otu_table.tsv"
+    printf '\tKingdom\tPhylum\tClass\tOrder\tFamily\tGenus\tSpecies\nV1\tViruses\tUroviricota\tCaudoviricetes\t\t%s\t%s\t\n' \
+        "$3" "$4" > "${dir}/sylph_viral_tax_table.tsv"
+}
+viral_batch viral_a/results v1 Drexlerviridae ""
+viral_batch viral_b/results v2 Drexlerviridae Tunavirus
+check "sylph batches of a database without species names merge" \
+    py "${SUMMARY}" --results viral_a/results viral_b/results --outdir viral_out --no-excel
+check "sylph without species names: no Bracken level in the report" \
+    fails grep -q "bracken_tax_level" viral_out/report/taxonomy.html
+
 # roadmap Phase 20, RV2: a digit-only database label (a custom database named 2024) was read as a number and
 # taken for the last read-count step, so clean_pairs was 1012; and the ids 001 / NA came back as 1 / missing
 mkdir -p numlabel/results/01_quality_control/summary
@@ -2376,6 +2480,22 @@ fl = t("st_asm_out", "function_contig_long")
 assert len(fl) == len(fa) and "abundance_native" not in fl.columns
 assert set(fl.loc[fl["backend"] == "run_dbcan", "ontology"]) == {"cazy_dbcan"}
 PYEOF
+# A run with one binner and no bin (roadmap Phase 41a, RX2): CHECKM2_BATCH's own report has a header row only, taken
+# from the module here. It had the 12 columns of an older CheckM2 and the summary stopped on the missing
+# Total_Contigs. The stub's rows have as many fields as its header
+make_results nobin/results sampleA
+mkdir -p nobin/results/04_binning/per_sample/sampleA/quality/checkm2
+CKM="${REPO_DIR}/modules/local/checkm2_batch/main.nf"
+printf "$(sed -n 's/^.*empty_header = "\(.*\)"$/\1/p' "${CKM}" | sed 's/\\\\/\\/g')" \
+    > nobin/results/04_binning/per_sample/sampleA/quality/checkm2/sampleA_metabat_quality_report.tsv
+check "CHECKM2_BATCH's report without bins: the summary finishes" \
+    documented nobin_out --results nobin/results --min-clean-pairs 10000
+stub_fields() {
+    [ "$(sed -n "s/^ *printf '\(\(Name\|bin\.[12]\)\\\\\\\\t.*\)' >.*/\1/p" "${CKM}" | sed 's/\\\\t/\t/g' \
+        | awk -F'\t' '{print NF}' | tr '\n' ' ')" = "14 14 14 " ]
+}
+check "CHECKM2_BATCH's stub report has CheckM2's 14 fields in every row" stub_fields
+
 # MAG depth from the per-sample bin depth table (roadmap Phase 15, B1: BIN_DEPTH in both modes), which takes the
 # place of the contig-table coverage the run above falls back to (results without that table)
 cp -r st_asm st_asm_bd
@@ -2835,6 +2955,13 @@ check "fonts embedded in the report PDF (Inter)" fonts_embedded out/results_summ
 check "fonts embedded in every figure PDF (Inter, TrueType)" fonts_embedded out/figures/*.pdf st_merge/figures/*.pdf
 poppler pdftotext -layout out/results_summary.pdf out/report.txt
 poppler pdftotext -layout st_merge/results_summary.pdf st_merge/report.txt
+# Bracken at genus level (genus_out, above): the PDF says so too
+poppler pdftotext -layout genus_out/results_summary.pdf genus_out/report.txt
+check "kraken2 at genus level: the PDF names the level" py - <<'PYEOF'
+import re
+text = re.sub(r"\s+", " ", open("genus_out/report.txt").read())
+assert "The profile stops at genus level" in text and "species were detected" not in text, text[:3000]
+PYEOF
 check "figure and table numbers and titles are the same in the PDF and the HTML" py - <<'PYEOF'
 import glob, html, re, subprocess
 def labels(text):

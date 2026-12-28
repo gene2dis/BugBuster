@@ -1,0 +1,84 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    QFILTER Module Test
+
+    The paired and the singleton fastp reports are told apart by their place in
+    the input list. They were found by name (*Singleton*.json), so a sample
+    whose id holds "Singleton" failed without singletons, and with singletons
+    could take the wrong report (roadmap Phase 41a, RX3).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test QFILTER Process"
+    script "../../modules/local/qfilter/main.nf"
+    process "QFILTER"
+
+    // fastp's report layout, as far as QFILTER reads it
+    setup {
+        new File("${outputDir}").mkdirs()
+        [ ['Singleton_A.fastp.json', 3000000000L, 2900000000L], ['Singleton_A_Singleton.fastp.json', 500L, 400L],
+          ['lake.fastp.json', 1000L, 900L], ['lake_Singleton.fastp.json', 50L, 40L] ].each { name, before, after ->
+            new File("${outputDir}/${name}").text = '{\n\t"summary": {\n\t\t"before_filtering": {\n\t\t\t"total_reads":' + before +
+                ',\n\t\t\t"total_bases":1\n\t\t},\n\t\t"after_filtering": {\n\t\t\t"total_reads":' + after +
+                ',\n\t\t\t"total_bases":1\n\t\t}\n\t}\n}\n'
+        }
+    }
+
+    test("a sample id that holds 'Singleton', without singletons") {
+        when {
+            process {
+                """
+                def reads = "${projectDir}/tests/data/reads"
+                input[0] = [ [ id: 'Singleton_A' ],
+                             [ file("\${reads}/test_sample1_R1.fastq.gz"), file("\${reads}/test_sample1_R2.fastq.gz") ],
+                             file("${outputDir}/Singleton_A.fastp.json") ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            // counts above 2^31 are kept as they are
+            assert path(process.out.reads_report[0]).text == "Id\tRaw reads\tFastp\nSingleton_A\t3000000000\t2900000000\n"
+            assert path(process.out.qfilter[0][2]).text == "2900000000"
+        }
+    }
+
+    test("a sample id that holds 'Singleton', with singletons") {
+        when {
+            process {
+                """
+                def reads = "${projectDir}/tests/data/reads"
+                input[0] = [ [ id: 'Singleton_A' ],
+                             [ file("\${reads}/test_sample1_R1.fastq.gz"), file("\${reads}/test_sample1_R2.fastq.gz") ],
+                             [ file("${outputDir}/Singleton_A.fastp.json"), file("${outputDir}/Singleton_A_Singleton.fastp.json") ] ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert path(process.out.reads_report[0]).text ==
+                "Id\tRaw reads\tFastp\tRaw singletons\tFastp singletons\nSingleton_A\t3000000000\t2900000000\t500\t400\n"
+        }
+    }
+
+    test("another sample id, with singletons") {
+        when {
+            process {
+                """
+                def reads = "${projectDir}/tests/data/reads"
+                input[0] = [ [ id: 'lake' ],
+                             [ file("\${reads}/test_sample1_R1.fastq.gz"), file("\${reads}/test_sample1_R2.fastq.gz") ],
+                             [ file("${outputDir}/lake.fastp.json"), file("${outputDir}/lake_Singleton.fastp.json") ] ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert path(process.out.reads_report[0]).text ==
+                "Id\tRaw reads\tFastp\tRaw singletons\tFastp singletons\nlake\t1000\t900\t50\t40\n"
+            assert path(process.out.qfilter[0][2]).text == "900"
+        }
+    }
+}

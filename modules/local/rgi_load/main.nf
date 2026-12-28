@@ -38,9 +38,9 @@ process RGI_LOAD {
         # Download CARD database
         echo "Downloading CARD database version: ${card_version}"
         if [ "${card_version}" = "latest" ]; then
-            wget -O data.tar.bz2 https://card.mcmaster.ca/latest/data
+            wget --tries=5 --waitretry=10 --no-verbose -O data.tar.bz2 https://card.mcmaster.ca/latest/data
         else
-            wget -O data.tar.bz2 https://card.mcmaster.ca/download/0/broadstreet-v${card_version}.tar.bz2
+            wget --tries=5 --waitretry=10 --no-verbose -O data.tar.bz2 https://card.mcmaster.ca/download/0/broadstreet-v${card_version}.tar.bz2
         fi
         
         tar -xjf data.tar.bz2
@@ -75,14 +75,17 @@ process RGI_LOAD {
         # Download and prepare WildCARD if requested
         if [ "${include_wildcard}" = "true" ]; then
             echo "Downloading WildCARD variants..."
-            wget -O wildcard_data.tar.bz2 https://card.mcmaster.ca/latest/variants
+            wget --tries=5 --waitretry=10 --no-verbose -O wildcard_data.tar.bz2 https://card.mcmaster.ca/latest/variants
             
             mkdir -p wildcard
             tar -xjf wildcard_data.tar.bz2 -C wildcard
             rm wildcard_data.tar.bz2
             
-            # Decompress all files
-            gunzip wildcard/*.gz || true
+            # Decompress all files; a damaged one stops the task (it was
+            # skipped, and the index built without it)
+            for gz in wildcard/*.gz; do
+                if [ -e "\$gz" ]; then gunzip "\$gz"; fi
+            done
             
             # Get CARD version from JSON
             # card.json keeps its version under "_version" (one-line JSON)

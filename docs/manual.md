@@ -246,7 +246,8 @@ assembly use singletons as well.
   singleton lists by file name (`bin/read_role.sh`), so each name needs a role.
   The name minus its extension is split on `_` and `.`; the last `R1`, `R2`,
   `singleton`, `singletons` or `unpaired` token wins (any case), otherwise the
-  last bare `1` or `2` (`sample_1.fastq.gz`). A trailing chunk number does not
+  last bare `1` or `2` (`sample_1.fastq.gz`), and last a role after a hyphen at
+  the end of the name (`sample-R1.fastq.gz`, `sample-R1_001.fastq.gz`). A trailing chunk number does not
   override an explicit token (`S1_R1_2.fastq.gz` is R1). A file whose name has
   no role (`sample.fastq.gz`) stops the run with an error. With QC on the clean
   reads are renamed `<sample>_{R1,R2,Singleton}_clean.fastq.gz`, so any input
@@ -326,7 +327,7 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--woltka_uniq` | `false` | `true`, `false` | Woltka: leave reads whose reported alignments hit several ORFs unassigned instead of dividing them 1/k |
 | `--superfocus_aligner` | `diamond` | `diamond`, `mmseqs2` | SUPER-FOCUS search backend (DIAMOND blastx or MMseqs2); selects which DB_90 archive is downloaded |
 | `--arg_bin_clustering` | `false` | `true`, `false` | ARG clustering for HGT inference: the assembly's DeepARG hits split by refined bin (no per-bin DeepARG run), then MMseqs2 |
-| `--min_read_sample` | `0` | Integer ≥ 0 | Minimum reads after fastp, counted as single reads (R1 + R2, twice the read pairs; singletons not counted); only with `--quality_control true` |
+| `--min_read_sample` | `0` | Integer ≥ 0 | Minimum reads after fastp, counted as single reads (R1 + R2, twice the read pairs; singletons not counted); only with `--quality_control true` (a launch warning says so otherwise) |
 | `--store_clean_reads` | `false` | `true`, `false` | Publish the decontaminated reads to `<output>/clean_reads/` (publishing only; `-resume` is the task cache) |
 | `--featurecounts_multimap` | `primary` | `primary`, `all`, `none` | featureCounts multi-mapping policy for gene counts: primary alignments only, every reported alignment (`-M`), or no multi-mapping reads |
 
@@ -399,7 +400,7 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
   profiler and its database must be the same in all of them; a further profiler run
   against different databases is left out of the merged summary, with a note.
 - **Needs:** the profiler's database: sylph `gtdb_r232` 19 GB, Kraken2 `standard-8`
-  7.5 GB (`gtdb_220` 497 GB), sourmash 17 GB, mOTUs `v4.1` 5.6 GB to download and
+  7.5 GB (`gtdb_220` 497 GB), sourmash 3.0 GB, mOTUs `v4.1` 5.6 GB to download and
   9.1 GB on disk (table in section 8).
 - **Costs:** Kraken2 needs about 1.1 × its database's `hash.k2d` + 2 GB of RAM, which
   rules out `gtdb_220` on most nodes
@@ -1749,7 +1750,7 @@ How the summary reports the results:
   - **Accuracy**: The ARGs-OAP curve thins its read hits and was within about 8 % of real subsamples; the K-MARVEL and RGI curves come from a coverage model that was off by up to 23 % on the one sample tested and reads low for RGI. The ratio describes what a method reports under its cutoff, not the genes present in the sample.
 - **Read functional profile and MicrobeCensus.** With `--read_level_functional`, `function_read_long` holds AGGREGATE_READ_FUNCTIONS' table of every batch and `function_read_<ontology>` one wide table per ontology, in CPGE (reads per kb per genome equivalent) when the backend computes it (Woltka, HUMAnN), else in its native unit; a sample without a MicrobeCensus estimate is `NA_no_ags` there. `samples_qc` adds the reads assigned, the annotated fraction, the MicrobeCensus average genome size and genome equivalents. A COG-category heatmap gives an overview. An ORF can carry several terms, so the tables are not compositional.
 - **Assembly.** With an assembly, `assembly_stats` gives each assembly's contigs, length, N50 / L50, GC and the contigs the length filter kept, and `assembly_read_use` the share of each sample's reads on the contigs and on their predicted genes (with `--contig_level_functional`; `NA_not_run` otherwise). Reads not on contigs are outside every contig-based table.
-- **MAGs.** With binning, `mags` has one row per refined MAG: CheckM2 completeness and contamination, a MIMAG tier (`quality_tier`: high needs completeness > 90 %, contamination < 5 %, 23S + 16S + 5S rRNA and at least 18 tRNA amino acids; medium completeness >= 50 %, contamination < 10 %), the GTDB-Tk lineage and, with `--mag_level_functional`, Bakta's rRNA, tRNA, CDS and CRISPR counts. Without Bakta the rRNA/tRNA part is unchecked and a MAG is at most medium (`tier_basis checkm2_only`). The High/Mid/Low classes of `04_binning/` are an older, different scheme. `mag_abundance` gives each MAG's depth per sample and `pct_sample_bases` (depth x MAG size / bases sequenced): the length-weighted mean of its contigs' MetaBAT2 depths (alignments at >= 97 % identity), for every sample under co-assembly and for the MAG's own sample under per-sample assembly. With `--dereplicate_mags`, `mag_clusters` gives each MAG's run-level cluster and representative (galah) and `mag_cluster_abundance` each representative's share of every sample's reads (CoverM); both cover this run's samples only.
+- **MAGs.** With binning, `mags` has one row per refined MAG: CheckM2 completeness and contamination, a MIMAG tier (`quality_tier`: high needs completeness > 90 %, contamination < 5 %, 23S + 16S + 5S rRNA and at least 18 tRNA amino acids; medium completeness >= 50 %, contamination < 10 %), the GTDB-Tk lineage and, with `--mag_level_functional`, Bakta's rRNA, tRNA, CDS and CRISPR counts. Without Bakta the rRNA/tRNA part is unchecked and a MAG is at most medium (`tier_basis checkm2_only`). The High/Mid/Low classes of `04_binning/` come from CheckM2 alone: High is not the MIMAG high tier. `mag_abundance` gives each MAG's depth per sample and `pct_sample_bases` (depth x MAG size / bases sequenced): the length-weighted mean of its contigs' MetaBAT2 depths (alignments at >= 97 % identity), for every sample under co-assembly and for the MAG's own sample under per-sample assembly. With `--dereplicate_mags`, `mag_clusters` gives each MAG's run-level cluster and representative (galah) and `mag_cluster_abundance` each representative's share of every sample's reads (CoverM); both cover this run's samples only.
 - **Contig ARGs (linkage).** With `--contig_tax_and_arg`, `arg_contig_long` lists every DeepARG hit with its contig's Metabuli taxon (lowest rank reached), bin, MIMAG tier and geNomad class, and `arg_contig_hosts` the ARG genes per host genus. The ARG and the taxon are on one assembled contig, unlike the read-level candidate hosts; the counts are genes on contigs, not read abundance.
   - **Reads on the genes**: With `--contig_level_functional`, `arg_contig_abundance` adds each gene's reads per sample (count, TPM, CPGE).
   - **DeepARG and CARD (argNorm)**: `arg_deeparg_card` gives every DeepARG hit (contig and bin) the CARD ARO argNorm maps its best hit to (`ARGNORM_DEEPARG`), with the CARD gene, tier, drug classes and the contig's bin; Loose mappings get no tier.
@@ -1793,7 +1794,9 @@ The same script summarises several finished results directories (batches) withou
 `01_quality_control/summary/Reads_report.csv` has one row per sample (`Id`) and one
 column per step: `Raw reads`, `Fastp` (after quality filtering) and
 `Clean reads (contaminants removed)`, plus the same columns for the singleton file when
-a sample has one. It counts **single reads**: both mates of a pair count, so a column is
+a sample has one. When `--min_read_sample` dropped a sample, a `Status` column reads
+`dropped (--min_read_sample)` on its row and `kept` on the others, and its clean reads are
+blank: they were not counted, which is not 0. It counts **single reads**: both mates of a pair count, so a column is
 twice the read pairs; the summary's `samples_qc` divides by two. `Box_plot_reads.*`
 draws it. With a profiler, `02_taxonomy/tables/Reads_report_taxonomy.csv` is the same
 table with the profiler's columns added (next point).
@@ -1912,11 +1915,11 @@ mapping and the drug classes.
   `Bin name`, `Quality classify`, `Completeness`, `Contamination` (CheckM2, %);
   `Mag_quality_summary.csv` counts the bins per binner and class
   (`Total_bins_quality_plot.*` draws it). The classes are this report's own, from
-  CheckM2 alone: **High** completeness ≥ 90 % and contamination ≤ 5 %, **Mid**
-  completeness ≥ 50 % and contamination ≤ 5 %, **Low** everything else. They are not
-  the MIMAG tiers of the summary's `mags` table (`quality_tier`, below and 7.2), which
-  also need rRNA and tRNA genes for high quality and allow up to 10 % contamination for
-  medium.
+  CheckM2 alone: **High** completeness ≥ 90 % and contamination ≤ 5 %, **Mid** the other
+  bins with completeness ≥ 50 % and contamination < 10 %, **Low** everything else. They
+  are not the MIMAG tiers of the summary's `mags` table (`quality_tier`, below and 7.2):
+  its medium tier has the same limits as Mid, but its high tier also needs rRNA and tRNA
+  genes, so a High bin can be medium there.
 - `MAGs_tax_summary.csv`: `sample`, `bin_name`, `closest_genome_reference` and the GTDB-Tk
   ranks `Domain` to `Species` (`MAGs_tax_plot.*` counts MAGs per phylum).
 
@@ -2235,7 +2238,7 @@ BugBuster automatically downloads required databases on first use and stores the
 | **Human host genome T2T-CHM13v2.0 (FASTA)** | 940 MB | Host read removal | `quality_control=true` | `--custom_host_fasta` (index built in every run) or `--custom_decontamination_index` |
 | **Kraken2 Standard-8** | 7.5 GB | Taxonomic profiling | `taxonomic_profiler='kraken2'` | `--custom_kraken_db` |
 | **Kraken2 GTDB r220** | 497 GB; `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory`: several hundred GB for this one | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
-| **Sourmash GTDB r220** | 17 GB | Taxonomic profiling | `taxonomic_profiler='sourmash'` | `--custom_sourmash_db` |
+| **Sourmash GTDB r220** | 3.0 GB | Taxonomic profiling | `taxonomic_profiler='sourmash'` | `--custom_sourmash_db` |
 | **Sylph GTDB r232 (c200 .syl2db) + sylph-tax metadata** | 19 GB + 5.5 MB (`gtdb_r226` 18 GB, `gtdb_r220` 13.1 GB) | Taxonomic profiling | `taxonomic_profiler='sylph'` | `--custom_sylph_db` with `--custom_sylph_taxonomy` |
 | **mOTUs 4.1 marker gene database** | 5.6 GB download, 9.1 GB unpacked | Taxonomic profiling | `taxonomic_profiler` lists `motus` | `--custom_motus_db` (the directory that holds `db_mOTU/`) |
 | **Metabuli refseq_standard** | 80 GB download, 110 GB unpacked | Contig taxonomy; its own NCBI taxdump (2026-04-03) feeds BlobTools | `contig_tax_and_arg=true` | `--custom_metabuli_db` |

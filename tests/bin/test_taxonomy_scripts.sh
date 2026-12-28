@@ -289,6 +289,80 @@ expect_pass "kraken2 phyloseq: top-n 1 plot" taxonomy_phyloseq.py --profiler kra
 check_grep "kraken2 phyloseq: species left out of the plot pooled into Other" "kraken2_standard-8_species_bar.csv" \
     "^Other,sample1,[1-9]"
 
+# Roadmap Phase 41a, RX11: the kraken2 sample columns, and the taxa's rows of
+# both profilers' taxonomy table, followed the order the files were given in,
+# which is their work directories' in the pipeline and so differed between two
+# fresh runs. They follow the file names now
+same_tables() {
+    # same_tables <desc> <dir1> <dir2> <file...>: byte-identical in both
+    local desc="$1" d1="$2" d2="$3" f
+    shift 3
+    for f in "$@"; do
+        if ! cmp -s "${d1}/${f}" "${d2}/${f}"; then
+            echo "✗ ${desc} — ${f} differs or is missing"; FAIL=$((FAIL + 1)); return
+        fi
+    done
+    echo "✓ ${desc}"; PASS=$((PASS + 1))
+}
+for order in fwd rev; do
+    PH_ORD="${WORK}/taxonomy_phyloseq_order_${order}"
+    mkdir -p "${PH_ORD}"
+    cp "${FIXTURES}/sample1.kraken2.report_bracken.txt" "${FIXTURES}/sample2.kraken2.report_bracken.txt" "${PH_ORD}/"
+    # one genome each: the taxonomy table's rows followed the file order
+    sed 2d "${FIXTURES}/sampleA_smgather_gtdb.with-lineages.csv" > "${PH_ORD}/s1_smgather_gtdb.with-lineages.csv"
+    sed 3d "${FIXTURES}/sampleA_smgather_gtdb.with-lineages.csv" > "${PH_ORD}/s2_smgather_gtdb.with-lineages.csv"
+    if [ "${order}" = fwd ]; then first=1 second=2; else first=2 second=1; fi
+    NEXT_WORKDIR="${PH_ORD}"
+    expect_pass "kraken2 phyloseq: files given in ${order} order" taxonomy_phyloseq.py --profiler kraken2 \
+        --input-files "sample${first}.kraken2.report_bracken.txt" "sample${second}.kraken2.report_bracken.txt" \
+        --db-name standard-8 --output-dir . --format tables
+    NEXT_WORKDIR="${PH_ORD}"
+    expect_pass "sourmash phyloseq: files given in ${order} order" taxonomy_phyloseq.py --profiler sourmash \
+        --input-files "s${first}_smgather_gtdb.with-lineages.csv" "s${second}_smgather_gtdb.with-lineages.csv" \
+        --db-name gtdb --output-dir . --format tables
+done
+same_tables "kraken2 phyloseq: the same tables whatever the file order" "${WORK}/taxonomy_phyloseq_order_fwd" \
+    "${WORK}/taxonomy_phyloseq_order_rev" kraken2_standard-8_otu_table.tsv kraken2_standard-8_tax_table.tsv
+same_tables "sourmash phyloseq: the same tables whatever the file order" "${WORK}/taxonomy_phyloseq_order_fwd" \
+    "${WORK}/taxonomy_phyloseq_order_rev" sourmash_gtdb_otu_table.tsv sourmash_gtdb_tax_table.tsv
+
+# Roadmap Phase 41a, RX4: the parser kept only species rows, so a report of
+# Bracken at --bracken_tax_level G (no row below genus) stopped the task
+PH_GENUS="${WORK}/taxonomy_phyloseq_kraken2_genus"
+mkdir -p "${PH_GENUS}"
+for s in 1 2; do
+    awk -F '\t' -v OFS='\t' '$4 == "S" { next } $4 == "G" { $3 = $2 } { print }' \
+        "${FIXTURES}/sample${s}.kraken2.report_bracken.txt" > "${PH_GENUS}/sample${s}.kraken2.report_bracken.txt"
+done
+NEXT_WORKDIR="${PH_GENUS}"
+expect_pass "kraken2 phyloseq: bracken reports at genus level" taxonomy_phyloseq.py --profiler kraken2 \
+    --input-files sample1.kraken2.report_bracken.txt sample2.kraken2.report_bracken.txt \
+    --db-name standard-8 --output-dir . --format tables --bracken-level G
+check_grep "kraken2 phyloseq: genus counts" "kraken2_standard-8_otu_table.tsv" "^561"$'\t'"610.0"$'\t'"380.0$"
+check_grep "kraken2 phyloseq: genus lineage, no species" "kraken2_standard-8_tax_table.tsv" \
+    "Enterobacteriaceae"$'\t'"Escherichia"$'\t'"$"
+check_file "kraken2 phyloseq: genus plot" "kraken2_standard-8_genus_bar.png"
+# a level above genus: the ranks below it are empty
+PH_FAMILY="${WORK}/taxonomy_phyloseq_kraken2_family"
+mkdir -p "${PH_FAMILY}"
+for s in 1 2; do
+    awk -F '\t' -v OFS='\t' '$4 == "S" || $4 == "G" { next } $4 == "F" { $3 = $2 } { print }' \
+        "${FIXTURES}/sample${s}.kraken2.report_bracken.txt" > "${PH_FAMILY}/sample${s}.kraken2.report_bracken.txt"
+done
+NEXT_WORKDIR="${PH_FAMILY}"
+expect_pass "kraken2 phyloseq: bracken reports at family level" taxonomy_phyloseq.py --profiler kraken2 \
+    --input-files sample1.kraken2.report_bracken.txt sample2.kraken2.report_bracken.txt \
+    --db-name standard-8 --output-dir . --bracken-level F
+check_grep "kraken2 phyloseq: family counts" "kraken2_standard-8_otu_table.tsv" "^543"$'\t'"610.0"$'\t'
+check_grep "kraken2 phyloseq: family lineage, no genus" "kraken2_standard-8_tax_table.tsv" \
+    "^543"$'\t'".*"$'\t'"Enterobacteriaceae"$'\t'$'\t'"$"
+NEXT_WORKDIR="${PH_GENUS}"
+expect_err "kraken2 phyloseq: a genus-level report read as species names the option" \
+    "ValueError: No species-level rows (rank code S) found in any kraken/bracken report; phyloseq tables cannot be built. Check the kraken2 database and bracken settings (--bracken_tax_level)." \
+    taxonomy_phyloseq.py --profiler kraken2 \
+    --input-files sample1.kraken2.report_bracken.txt sample2.kraken2.report_bracken.txt \
+    --db-name standard-8 --output-dir . --format tables
+
 # Roadmap Phase 20, RV6 (R6-03): an NCBI lineage holds a domain (D) and, below
 # it, a kingdom (K); K overwrote D, so Kingdom said Bacillati where the sylph
 # and sourmash paths say Bacteria. The first (the domain) is kept now

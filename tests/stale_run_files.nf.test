@@ -74,4 +74,35 @@ nextflow_pipeline {
             }
         }
     }
+
+    // The rows were checked by a channel operator, after the files were
+    // removed (roadmap Phase 41a, RX10)
+    test("A run that stops on a samplesheet row keeps them") {
+        options "-stub"
+
+        setup {
+            def info = new File("${outputDir}/pipeline_info")
+            info.mkdirs()
+            ["coassembly_groups.tsv", "taxonomic_profilers.tsv", "empty_assemblies.tsv"].each { f -> new File(info, f).text = "old\n" }
+            new File("${outputDir}/bad_row.csv").text = "sample,r1,r2,s\n" +
+                "sampleX,${projectDir}/tests/data/reads/test_sample1_R1.fastq.gz,${projectDir}/tests/data/reads/no_such_file_R2.fastq.gz,\n"
+        }
+
+        when {
+            params {
+                input  = "${outputDir}/bad_row.csv"
+                output = "${outputDir}"
+                assembly_mode      = "assembly"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("no_such_file_R2.fastq.gz")
+            ["coassembly_groups.tsv", "taxonomic_profilers.tsv", "empty_assemblies.tsv"].each { f ->
+                assert path("${outputDir}/pipeline_info/${f}").exists(), f
+            }
+        }
+    }
 }

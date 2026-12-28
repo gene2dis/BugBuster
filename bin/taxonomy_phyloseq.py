@@ -52,7 +52,8 @@ class PhyloseqTableGenerator:
         db_name: str,
         output_dir: Path,
         plot_levels: List[str],
-        top_n: int = 10
+        top_n: int = 10,
+        bracken_level: str = 'S'
     ):
         """
         Initialize the phyloseq table generator.
@@ -63,7 +64,10 @@ class PhyloseqTableGenerator:
             output_dir: Output directory
             plot_levels: Taxonomic levels to plot
             top_n: Number of top taxa to show in plots
+            bracken_level: Rank code Bracken re-estimated at (its -l, --bracken_tax_level);
+                kraken2 only
         """
+        self.bracken_level = bracken_level
         self.profiler = profiler.lower()
         self.db_name = db_name
         self.output_dir = Path(output_dir)
@@ -111,7 +115,10 @@ class PhyloseqTableGenerator:
         per_sample_counts = {}
         tax_rows = {}
 
-        for report_file in report_files:
+        # by file name, as the sylph and mOTUs parsers do: the pipeline lists the
+        # files by work directory, so the sample columns (and the taxa's rows)
+        # changed place between two fresh runs (roadmap Phase 41a, RX11)
+        for report_file in sorted(report_files, key=lambda f: f.name):
             sample_name = report_file.name
             for suffix in ('.txt', '_bracken', '.report', '.kraken2'):
                 if sample_name.endswith(suffix):
@@ -136,7 +143,7 @@ class PhyloseqTableGenerator:
                     while stack and stack[-1][0] >= depth:
                         stack.pop()
                     stack.append((depth, rank, name.strip()))
-                    if rank == 'S':
+                    if rank == self.bracken_level:
                         try:
                             clade_count = int(clade_reads)
                         except ValueError:
@@ -158,9 +165,10 @@ class PhyloseqTableGenerator:
 
         if not any(per_sample_counts.values()):
             raise ValueError(
-                "No species-level rows found in any kraken/bracken report; "
+                f"No {self.KRAKEN_RANK_MAP[self.bracken_level].lower()}-level rows (rank code "
+                f"{self.bracken_level}) found in any kraken/bracken report; "
                 "phyloseq tables cannot be built. Check the kraken2 database "
-                "and bracken settings."
+                "and bracken settings (--bracken_tax_level)."
             )
 
         # Outer-join samples on taxid; taxa absent from a sample get 0, and the
@@ -193,7 +201,8 @@ class PhyloseqTableGenerator:
         """
         all_data = []
 
-        for gather_file in gather_files:
+        # by file name, as in parse_kraken_reports
+        for gather_file in sorted(gather_files, key=lambda f: f.name):
             try:
                 # genome names and lineages as text: a digit-only name was a
                 # number and an empty lineage a float NaN (R6-10)
@@ -912,6 +921,13 @@ Examples:
     )
     
     parser.add_argument(
+        '--bracken-level',
+        default='S',
+        choices=['D', 'P', 'C', 'O', 'F', 'G', 'S'],
+        help='kraken2: the rank Bracken re-estimated at (its -l); the taxa of the tables are that rank\'s (default: S)'
+    )
+    
+    parser.add_argument(
         '--top-n',
         type=int,
         default=10,
@@ -944,7 +960,8 @@ def main():
         db_name=args.db_name,
         output_dir=args.output_dir,
         plot_levels=plot_levels,
-        top_n=args.top_n
+        top_n=args.top_n,
+        bracken_level=args.bracken_level
     )
     
     # Process

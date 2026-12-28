@@ -174,7 +174,8 @@ def taxonomyDbLabels(profilers) {
 
 // The launch error of the listed profilers' custom databases, or null:
 // sylph's database and sylph-tax metadata must come together, sourmash's
-// custom database is a pair of files, mOTUs' is the parent of db_mOTU/ with
+// custom database is a pair of files and its registry database serves only
+// --sourmash_tax_rank species, mOTUs' is the parent of db_mOTU/ with
 // its marker file, and with --create_phyloseq_rds two
 // profilers cannot share a database label (<label>_phyloseq.RDS)
 def taxonomyDatabaseError(profilers) {
@@ -189,6 +190,14 @@ def taxonomyDatabaseError(profilers) {
     // pair (sourmashCustomFiles). One entry would leave the lineages unset
     if ('sourmash' in profilers && params.custom_sourmash_db && sourmashCustomFiles().size() != 2) {
         return "--custom_sourmash_db needs exactly two files, the sourmash k-mer database and its lineages CSV, got ${sourmashCustomFiles().size()}: ${sourmashCustomFiles().join(', ') ?: '(none)'}. On the command line: --custom_sourmash_db 'kmers.zip,lineages.csv' (or '[\"kmers.zip\",\"lineages.csv\"]'); in a params file, a list of two paths".toString()
+    }
+    // The SOURMASH module takes the k-mer size from the rank (genus 21, species
+    // 31, strain 51) and the registry's databases are built with k = 31: gather
+    // stopped every sample's task with "no compatible signatures found"
+    // (roadmap Phase 41a, RX4)
+    def sourmash_rank = params.sourmash_tax_rank.toString().toLowerCase()
+    if ('sourmash' in profilers && !params.custom_sourmash_db && sourmash_rank != 'species') {
+        return "--sourmash_tax_rank ${params.sourmash_tax_rank} needs a sourmash database of k-mer size ${sourmash_rank == 'genus' ? 21 : 51}, and --sourmash_db ${params.sourmash_db} is built with 31 (species). Give a database of that k-mer size with --custom_sourmash_db, or use --sourmash_tax_rank species".toString()
     }
     // motus profile -db takes the parent of db_mOTU/ and refuses a database
     // without the empty marker file "motus downloadMGDB" writes: a tarball
@@ -375,6 +384,13 @@ def decontaminationIndexError(aligner, index_path) {
 // (roadmap Phase 21, RV10), and the geNomad filter in main.nf uses it too
 def hasFastaRecord(fasta) {
     return fasta.withReader { reader -> reader.readLine()?.startsWith('>') ?: false }
+}
+
+// Whether a sample's reads after fastp (QFILTER's count, as text) reach
+// --min_read_sample. Long: a count above 2,147,483,647 stopped the run as an
+// Integer (roadmap Phase 41a, RX3)
+def enoughReads(read_count) {
+    return (read_count.toString().trim() as Long) >= (params.min_read_sample as Long)
 }
 
 // --bbmap_length as BBMAP reads it: an Integer, 0 included (roadmap Phase 21, RV11)

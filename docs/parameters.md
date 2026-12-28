@@ -318,7 +318,7 @@ bare number.
 - **Type**: Integer
 - **Default**: `0`
 - **Minimum**: `0`
-- **Description**: Minimum number of reads per sample after fastp filtering, counted as single reads: R1 + R2 of the paired files (fastp's `after_filtering` total), so twice the read pairs; singleton reads do not count. Samples below it are dropped with a warning before decontamination. `0` disables the filter. Only with `--quality_control true` (the default): the filter is part of the QC step. Not the unit of the summary's `--summary_min_clean_pairs`, which counts read pairs after decontamination.
+- **Description**: Minimum number of reads per sample after fastp filtering, counted as single reads: R1 + R2 of the paired files (fastp's `after_filtering` total), so twice the read pairs; singleton reads do not count. Samples below it are dropped with a warning before decontamination; `Reads_report.csv` marks them in a `Status` column with blank clean reads, and the summary lists them under Attention. `0` disables the filter. Only with `--quality_control true` (the default): the filter is part of the QC step, and with `false` a launch warning says it has no effect. Not the unit of the summary's `--summary_min_clean_pairs`, which counts read pairs after decontamination.
 - **Example**: `--min_read_sample 20000000` (keeps samples with at least 10 M read pairs after fastp)
 
 ---
@@ -354,7 +354,7 @@ bare number.
 - **Type**: String
 - **Default**: `gtdb_220_k31`
 - **Description**: Sourmash database selection
-- **Size**: 17 GB
+- **Size**: 3.0 GB
 - **Example**: `--sourmash_db gtdb_220_k31`
 
 ### `--sylph_db`
@@ -740,15 +740,15 @@ FastP's filters below; the switches are `--quality_control` and `--nonpareil` (s
 - **Type**: String
 - **Default**: `S`
 - **Options**: `D`, `P`, `C`, `O`, `F`, `G`, `S`
-- **Description**: Taxonomic level for Bracken (D=Domain, P=Phylum, C=Class, O=Order, F=Family, G=Genus, S=Species)
+- **Description**: Taxonomic level for Bracken (D=Domain, P=Phylum, C=Class, O=Order, F=Family, G=Genus, S=Species). The taxonomy tables hold the taxa of this level. Above `S` there are no species: in the summary `n_species` and `shannon` are blank, the profiler has no species table, species figure or `diversity` row, and the watchlist's species rows read `NA_not_evaluated`
 - **Example**: `--bracken_tax_level G`
 
 ### `--sourmash_tax_rank`
 - **Type**: String
 - **Default**: `species`
 - **Options**: `genus`, `species`, `strain`
-- **Description**: Taxonomic rank for Sourmash classification
-- **Example**: `--sourmash_tax_rank genus`
+- **Description**: Taxonomic rank for Sourmash classification, which sets the k-mer size: `genus` 21, `species` 31, `strain` 51. The `--sourmash_db` databases are built with 31, so `genus` and `strain` need a `--custom_sourmash_db` of that k-mer size (checked at launch)
+- **Example**: `--sourmash_tax_rank species`
 
 ### `--sylph_read_seq_id`
 - **Type**: Number (percent, > 0 and <= 100)

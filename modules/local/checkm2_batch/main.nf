@@ -140,7 +140,7 @@ process CHECKM2_BATCH {
 
     	meta_ids = "${meta_ids}".split()
     	binners = sorted(set(open("binners.txt").read().split()))
-    	empty_header = "Name\\tCompleteness\\tContamination\\tCompleteness_Model_Used\\tTranslation_Table_Used\\tCoding_Density\\tContig_N50\\tAverage_Gene_Length\\tGenome_Size\\tGC_Content\\tTotal_Coding_Sequences\\tAdditional_Notes\\n"
+    	empty_header = "Name\\tCompleteness\\tContamination\\tCompleteness_Model_Used\\tTranslation_Table_Used\\tCoding_Density\\tContig_N50\\tAverage_Gene_Length\\tGenome_Size\\tGC_Content\\tTotal_Coding_Sequences\\tTotal_Contigs\\tMax_Contig_Length\\tAdditional_Notes\\n"
 
     	with open("bin_map.tsv") as f:
     	    bin_map = {row["name"]: row for row in csv.DictReader(f, delimiter="\\t")}
@@ -180,7 +180,7 @@ process CHECKM2_BATCH {
     def staged_ids = [bin_paths, meta_list].transpose().collect { p, m -> "'${p}' '${m instanceof Map ? m.id : m}'" }.join(' ')
     """
     # Reports for the binners that were staged, as the script writes them
-    # (not a fixed metabat/semibin/comebin set), with CheckM2's 12 columns
+    # (not a fixed metabat/semibin/comebin set), with CheckM2 1.1.0's 14 columns
     # (review R4-13)
     printf '%s\\t%s\\n' ${staged_ids} > staged_ids.tsv
     : > binners.txt
@@ -193,9 +193,9 @@ process CHECKM2_BATCH {
     done
     for meta_id in ${meta_ids}; do
         for binner in \$(sort -u binners.txt); do
-            printf 'Name\\tCompleteness\\tContamination\\tCompleteness_Model_Used\\tTranslation_Table_Used\\tCoding_Density\\tContig_N50\\tAverage_Gene_Length\\tGenome_Size\\tGC_Content\\tTotal_Coding_Sequences\\tAdditional_Notes\\n' > \${meta_id}_\${binner}_quality_report.tsv
-            printf 'bin.1\\t95.5\\t2.1\\tGradient Boost (General Model)\\t11\\t0.9\\t50000\\t300\\t2000000\\t0.5\\t1800\\tNone\\n' >> \${meta_id}_\${binner}_quality_report.tsv
-            printf 'bin.2\\t87.3\\t1.5\\tGradient Boost (General Model)\\t11\\t0.88\\t30000\\t290\\t1500000\\t0.48\\t1400\\tNone\\n' >> \${meta_id}_\${binner}_quality_report.tsv
+            printf 'Name\\tCompleteness\\tContamination\\tCompleteness_Model_Used\\tTranslation_Table_Used\\tCoding_Density\\tContig_N50\\tAverage_Gene_Length\\tGenome_Size\\tGC_Content\\tTotal_Coding_Sequences\\tTotal_Contigs\\tMax_Contig_Length\\tAdditional_Notes\\n' > \${meta_id}_\${binner}_quality_report.tsv
+            printf 'bin.1\\t95.5\\t2.1\\tGradient Boost (General Model)\\t11\\t0.9\\t50000\\t300\\t2000000\\t0.5\\t1800\\t60\\t120000\\tNone\\n' >> \${meta_id}_\${binner}_quality_report.tsv
+            printf 'bin.2\\t87.3\\t1.5\\tGradient Boost (General Model)\\t11\\t0.88\\t30000\\t290\\t1500000\\t0.48\\t1400\\t75\\t90000\\tNone\\n' >> \${meta_id}_\${binner}_quality_report.tsv
         done
     done
     

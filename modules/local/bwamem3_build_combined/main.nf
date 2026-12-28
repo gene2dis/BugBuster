@@ -22,7 +22,9 @@ process BWAMEM3_BUILD_COMBINED {
     label 'process_medium'
 
     input:
-    path(fasta_files)
+    // fasta1/, fasta2/, ...: two genomes can have the same file name
+    // (--custom_host_fasta a/genome.fa,b/genome.fa; roadmap Phase 41a, RX5)
+    path(fasta_files, stageAs: 'fasta?/*')
     val index_name
 
     output:

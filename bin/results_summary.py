@@ -182,14 +182,29 @@ def whole_counts(df):
     return df
 
 
+def reads_report_path(root):
+    path = root / "02_taxonomy" / "tables" / "Reads_report_taxonomy.csv"
+    if not path.exists():
+        path = root / "01_quality_control" / "summary" / "Reads_report.csv"
+    return path if path.exists() else None
+
+
+def load_dropped_samples(root):
+    """Samples --min_read_sample dropped after fastp: the reads report's Status column, which exists only in a run
+    that dropped one (roadmap Phase 41a, RX7)."""
+    path = reads_report_path(root)
+    if path is None or "Status" not in pd.read_csv(path, nrows=0).columns:
+        return []
+    df = read_table(path, ["Id", "Status"])
+    return df.loc[df["Status"].str.startswith("dropped"), "Id"].tolist()
+
+
 def load_reads_report(root):
     """Read counts per step; with a taxonomic profiler, TAXONOMY_REPORT's copy (02_taxonomy/tables/
     Reads_report_taxonomy.csv) adds the classified fraction. Results from before it had its own name may hold
     that copy at the QC path instead."""
-    path = root / "02_taxonomy" / "tables" / "Reads_report_taxonomy.csv"
-    if not path.exists():
-        path = root / "01_quality_control" / "summary" / "Reads_report.csv"
-    if not path.exists():
+    path = reads_report_path(root)
+    if path is None:
         return None
     # Id and the profiler's "<Tool> DB" label as text: a digit-only label
     # was read as a number and taken for the last read-count step (R5-07)
@@ -403,7 +418,7 @@ def outside_comparison(calls_by, comparison):
 
 
 def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_samples=(), min_coverage=None,
-                    empty_asm=(), dropped_profilers=(), arg_depth=None, named=None):
+                    empty_asm=(), dropped_profilers=(), arg_depth=None, named=None, dropped_samples=()):
     """Short findings for the report header: [(kind, text, anchor)].
 
     named: a list that receives, per finding and in the same order, the samples it names (the per-sample report
@@ -468,6 +483,12 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
             flags.append((kind, text + (f" - {note}" if note else ""), "compare" if kind != "tier1" and
                           comparison is not None else "args"))
             named.append(list(sub["sample"]))
+    if dropped_samples:
+        n = len(dropped_samples)
+        flags.append(("dropped_samples", f"{n} sample{'s' if n > 1 else ''} dropped after fastp: "
+                                         f"{', '.join(dropped_samples)} (fewer reads than --min_read_sample): no clean "
+                                         "read count and no results after read QC", "qc"))
+        named.append(list(dropped_samples))
     if low_samples:
         flags.append(("low_depth", f"{len(low_samples)} low-depth sample{'s' if len(low_samples) > 1 else ''}: "
                                    f"{', '.join(low_samples)} (absence of a gene or taxon there is not informative)",
@@ -571,9 +592,13 @@ def method_notes(ctx):
                               else " ratio is a model estimate and raises") + " no Attention item"
                            if ad["threshold"] > 0 and set(ad["methods"]) - {"args_oap"} else "") + "."))
     if "diversity" in ctx["tables"]:
+        # a profile that stops above species has no row there
+        units = set(ctx["tables"]["diversity"][0]["counted_unit"])
+        sources = (["the profiler's named species"] if "species" in units or not s.get("taxonomy_stop_rank") else []) \
+            + ["each read-level ARG method's counted genes"]
         notes.append("Alpha diversity (diversity): richness, Shannon (natural logarithm), Gini-Simpson, Hill numbers "
-                     "of order 1 and 2 and Pielou's evenness, per sample and method, from the profiler's named "
-                     "species and from each read-level ARG method's counted genes; never combined across methods.")
+                     "of order 1 and 2 and Pielou's evenness, per sample and method, from "
+                     + " and from ".join(sources) + "; never combined across methods.")
     if ctx.get("functional"):
         f = ctx["functional"]
         notes.append(f"Read functional profile: {f['backend']} ({', '.join(f['ontologies'])}), in "
@@ -581,9 +606,15 @@ def method_notes(ctx):
                      "Reported apart from any contig-level functional profile.")
     t = ctx["tables"]
     if "taxonomy_long" in t:
-        what = {"kraken2": "Kraken2 read classification re-estimated at species level by Bracken (relative abundance "
-                           "= Bracken species reads; reads Bracken leaves above species are outside it, and the "
-                           "classified fraction is Kraken2's, before Bracken)",
+        # the rank Bracken re-estimated at: species, or the rank a profile without species names stops at
+        stops = ctx["summary"].get("taxonomy_stop_rank") or {}
+        level = (stops.get("kraken2") or stops.get("") or "species").lower()
+        what = {"kraken2": f"Kraken2 read classification re-estimated at {level} level by Bracken (relative abundance "
+                           f"= Bracken {level} reads; reads Bracken leaves above {level} are outside it, and the "
+                           "classified fraction is Kraken2's, before Bracken"
+                           + ("" if level == "species" else
+                              f"; the profile stops at {level} (--bracken_tax_level), so there is no species count, "
+                              "diversity or species table, and watchlist species are not evaluated") + ")",
                 "sourmash": "sourmash gather against genome sketches (relative abundance = abundance-weighted share "
                             "of the k-mers of the matched genomes)",
                 "sylph": "sylph against genome sketches (relative abundance = sylph's taxonomic abundance)",
@@ -917,6 +948,7 @@ def main(argv=None):
         fig_cols, fig_groups = order, [""] * len(order)
 
     # ---- QC
+    dropped_samples = {s for b in batches for s in load_dropped_samples(b["root"])}
     reads = [b["reads"] for b in batches if b["reads"] is not None]
     if reads:
         r = pd.concat(reads).set_index("sample")
@@ -958,7 +990,9 @@ def main(argv=None):
 
     def add_taxonomy(tx, other=None):
         """One profiler's sample columns, tables and figures; other: a further profiler's name. Returns
-        ({sample: species}, number of species)."""
+        ({sample: species}, number of species). A profile that stops above species (tx["stop_rank"]; Bracken at
+        --bracken_tax_level G or higher) has no species values: blank columns, no species table or figure, no
+        diversity row, None species (owner decision, roadmap Phase 41a, RX4)."""
         sfx = f"_{other}" if other else ""
         name = f"taxonomy_{other}_" if other else "taxonomy_"
         by_sample = {}
@@ -978,20 +1012,26 @@ def main(argv=None):
         # a merged results directory without a profile: no profiler label either
         samples.loc[no_tax, [f"taxonomy_db{sfx}", f"n_species{sfx}", f"shannon{sfx}"]] = np.nan
         with_tax = [s for s in order if s not in no_tax]
-        diversity_parts.append(summary_depth.taxonomy_diversity(
-            tx["profiler"], p[with_tax].fillna(0), samples.loc[with_tax, f"n_species{sfx}"].to_dict(),
-            samples.loc[with_tax, f"shannon{sfx}"].to_dict()))
+        if tx["stop_rank"]:
+            samples[[f"n_species{sfx}", f"shannon{sfx}"]] = np.nan
+        else:
+            diversity_parts.append(summary_depth.taxonomy_diversity(
+                tx["profiler"], p[with_tax].fillna(0), samples.loc[with_tax, f"n_species{sfx}"].to_dict(),
+                samples.loc[with_tax, f"shannon{sfx}"].to_dict()))
         long = with_meta(tx["long"], samples, meta_cols, order, ["relative_abundance"], ascending=[False],
                          lead=["taxon_id"] + tx["ranks"])
         tables[f"{name}long"] = (long, False)
         tcols_all = list(tx["rel"].columns)
         for rank, wide in tx["wide"].items():
+            if rank == sp and tx["stop_rank"]:
+                continue
             tables[f"{name}{rank.lower()}_wide"] = (mark_low_depth(wide[wide.sum(axis=1) > 0], low, tcols_all),
                                                     True)
         # the pooled 'unassigned species' row is not a species: left out here as from n_species (R5-13)
-        tables[f"{name}species_prevalence"] = (
-            prevalence_table(tx["wide"][sp][~tx["wide"][sp].index.astype(str).str.startswith("unassigned ")],
-                             samples, args.group_by, low).rename_axis(sp), True)
+        if not tx["stop_rank"]:
+            tables[f"{name}species_prevalence"] = (
+                prevalence_table(tx["wide"][sp][~tx["wide"][sp].index.astype(str).str.startswith("unassigned ")],
+                                 samples, args.group_by, low).rename_axis(sp), True)
         for s, sub in long.groupby("sample"):
             agg = sub.groupby(sp)["relative_abundance"].sum()
             by_sample[s] = {norm_taxon(n): (strip_gtdb(n), ab) for n, ab in agg.items() if n}
@@ -1004,12 +1044,13 @@ def main(argv=None):
         fig_taxonomy(figs, tx, tcols, tgroups, low, args.taxa_per_sample, tx["label"], other)
         fig_watchlist(figs, wl_wide, wl_long, tcols, tgroups, low, Path(args.watchlist).name,
                       ani_interval="species_call_uncertain" in tx["long"].columns, profiler=other)
-        return by_sample, int((spw > 0).any(axis=1).sum())
+        return by_sample, None if tx["stop_rank"] else int((spw > 0).any(axis=1).sum())
 
     tx = build_taxonomy(batches, samples, order)
     species_by_sample = {}
     if tx is not None:
         species_by_sample, summary["n_species"] = add_taxonomy(tx)
+        summary["taxonomy_stop_rank"] = {"": tx["stop_rank"]} if tx["stop_rank"] else {}
     other_tx, dropped_tx = build_other_taxonomies(batches, order)
     if tx is None and (other_tx or dropped_tx):
         die("a results directory has a further profiler's tables but no primary profiler's")
@@ -1018,6 +1059,8 @@ def main(argv=None):
                                           "n_species": summary["n_species"]}]
     for profiler, otx in other_tx.items():
         _, n_species = add_taxonomy(otx, profiler)
+        if otx["stop_rank"]:
+            summary["taxonomy_stop_rank"][profiler] = otx["stop_rank"]
         cls = [b["tax_classified"][profiler] for b in batches if b["tax_classified"].get(profiler) is not None]
         if cls:
             samples[f"classified_fraction_{profiler}"] = pd.concat(cls).reindex(order)
@@ -1523,7 +1566,8 @@ def main(argv=None):
                                            summary.get("low_coverage_samples", ()), args.min_nonpareil_coverage,
                                            summary.get("empty_assemblies", ()),
                                            summary.get("taxonomy_dropped", ()), summary.get("arg_depth"),
-                                           named=summary["attention_samples"])
+                                           named=summary["attention_samples"],
+                                           dropped_samples=[s for s in order if s in dropped_samples])
 
     qc_lead = ["batch"] + meta_cols
     qc = whole_counts(samples[qc_lead + [c for c in samples.columns if c not in qc_lead]].copy())

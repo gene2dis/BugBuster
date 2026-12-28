@@ -19,18 +19,18 @@ process ARG_FASTA_FORMATTER {
     script:
 
     """
-    cp -r ${proteins}/* . 
-    cp -r ${deeparg}/* .
-    for file in *_deep_arg.out.mapping.ARG; do \\
-             file_name=`echo \$file | sed 's/_deep_arg.out.mapping.ARG//g'`
-             protein_file=`echo \$file | sed 's/_deep_arg.out.mapping.ARG/_proteins.faa/g'`
-             cat \$file | tail -n +2 | awk '{print \$4"\t"\$1"\t"\$5"\t"\$6}' > tmp_list  
-             if [[ `cat tmp_list` != "" ]]; then extract_sequences.py \$protein_file tmp_list; fi
-             rm -f tmp_list
+    # The per-bin files are read where they are staged (nothing is copied or
+    # deleted); a bin without a hit writes no file
+    shopt -s nullglob
+    tables=(${deeparg}/*_deep_arg.out.mapping.ARG)
+    if [ \${#tables[@]} -eq 0 ]; then
+        echo "ERROR: no *_deep_arg.out.mapping.ARG file in ${deeparg}" >&2
+        exit 1
+    fi
+    for table in "\${tables[@]}"; do
+        bin_id=\$(basename "\$table" _deep_arg.out.mapping.ARG)
+        extract_sequences.py "${proteins}/\${bin_id}_proteins.faa" "\$table"
     done
-    rm -f *mapping.potential.ARG
-    rm -f *out.mapping.ARG
-    rm -f *_proteins.faa
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

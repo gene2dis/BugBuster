@@ -14,17 +14,30 @@ workflow INPUT_CHECK {
 
     main:
     check_sample_ids(samplesheet)
+    // Every row is checked here, before the workflow goes on: main.nf then
+    // removes the files an earlier run left (removeStaleRunFiles), and a run
+    // that stops on a row must leave them (roadmap Phase 41a, RX10). As a
+    // channel operator the check ran after that
+    def samples = read_samples(samplesheet)
 
     emit:
     // channel: [ val(meta), [ reads ] ] (the one emit, unnamed: INPUT_CHECK.out)
-    channel
-        .fromPath(samplesheet)
-        .ifEmpty { error "Cannot find samplesheet file: ${samplesheet}" }
-        .splitCsv(header: true, sep: ',', strip: true)
-        .map { row -> validate_input(row) }
-        // A header-only (or empty) samplesheet previously yielded a
-        // "successful" run that processed nothing
-        .ifEmpty { error "Samplesheet contains no samples: ${samplesheet}" }
+    channel.fromList(samples)
+}
+
+/**
+ * The samplesheet's samples, each row checked by validate_input
+ * @param samplesheet Path to samplesheet CSV
+ * @return List of [meta, [reads]]
+ */
+def read_samples(samplesheet) {
+    def rows = file(samplesheet).splitCsv(header: true, sep: ',', strip: true)
+    // A header-only (or empty) samplesheet previously yielded a "successful"
+    // run that processed nothing
+    if (!rows) {
+        error "Samplesheet contains no samples: ${samplesheet}"
+    }
+    return rows.collect { row -> validate_input(row) }
 }
 
 /**

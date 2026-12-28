@@ -50,7 +50,8 @@ TABLE_DOCS = {
         "columns": SAMPLE_KEY + [
             ("raw_pairs, qc_pass_pairs, clean_pairs", "read pairs before QC, after fastp, after host/contaminant "
                                                       "removal (Reads_report.csv counts single reads; these are "
-                                                      "reads / 2)"),
+                                                      "reads / 2). clean_pairs is blank for a sample "
+                                                      "--min_read_sample dropped after fastp"),
             ("classified_fraction", "fraction of reads the taxonomic profiler classified (sylph: skewed upward when "
                                     "--sylph_read_seq_id is not set and many reads come from genomes absent from "
                                     "the database)"),
@@ -73,7 +74,9 @@ TABLE_DOCS = {
                                       "sequencing would still find new sequence diversity"),
             ("taxonomy_db", "taxonomic profiler and database label of the taxonomy tables"),
             ("n_species, shannon", "named species detected and Shannon index (natural log) of their relative "
-                                    "abundance, renormalised over them; taxa without a species name are left out"),
+                                    "abundance, renormalised over them; taxa without a species name are left out. "
+                                    "Blank when the profile stops above species (Bracken at --bracken_tax_level G or "
+                                    "higher)"),
             ("arg_status", "ok, NA_low_depth or NA_not_run (no output of the primary ARG method for the sample)"),
             ("n_arg_calls_tier1, n_arg_calls_tier2, n_arg_calls_tier3, n_arg_calls_tier4",
              "calls of the primary ARG method per tier (allele rows; tier 4 = mutation dependent, only "
@@ -240,9 +243,10 @@ TABLE_DOCS = {
                        "suffixes removed.",
         "columns": [("taxon, rank, note", "the watchlist entry and its source"),
                     ("matched_names", "profiler names that matched (GTDB names with suffixes)"),
-                    ("n_samples_detected", "samples where the taxon is detected"),
+                    ("n_samples_detected", "samples where the taxon is detected (blank when not evaluated)"),
                     ("<sample>", "relative abundance %; 0 = not detected; NA_low_depth = not detected in a low-depth "
-                                 "sample. A sample with no taxon detected has no column")],
+                                 "sample; NA_not_evaluated = the profile stops above the taxon's rank (Bracken at "
+                                 "--bracken_tax_level G or higher). A sample with no taxon detected has no column")],
     },
     "arg_long": {
         "title": "ARG calls of the CARD-based methods, long format",
@@ -1366,7 +1370,8 @@ UNITS = [
              "(RPKM x clean read pairs / 1e6 / genome equivalents): the CPGE scale with read pairs, so a single-copy "
              "gene found in full is about 500 / read length"),
     ("relative abundance", "taxonomy: % of the profiled (classified) community; each sample sums to 100. What is "
-                           "profiled differs by profiler: Kraken2 + Bracken species read estimates, sourmash's "
+                           "profiled differs by profiler: Kraken2 + Bracken read estimates (species, unless "
+                           "--bracken_tax_level says otherwise), sourmash's "
                            "abundance-weighted k-mer share of the matched genomes, sylph's taxonomic abundance; their "
                            "classified fractions (samples_qc) are not comparable between profilers"),
     ("MIMAG tier", "mags quality_tier: high / medium / low (Bowers et al. 2017); tier_basis says whether Bakta's "
@@ -1376,6 +1381,8 @@ UNITS = [
     ("NA_low_depth", "not detected in a sample below --summary_min_clean_pairs: unknown, not absent"),
     ("NA_not_run", "the method did not run on the sample (its output is missing)"),
     ("NA_no_ags", "CPGE table: the sample has no MicrobeCensus estimate"),
+    ("NA_not_evaluated", "watchlist: the taxonomy profile stops above the taxon's rank (Bracken at "
+                         "--bracken_tax_level G or higher): unknown, not absent"),
 ]
 
 PITFALLS = [
@@ -1413,7 +1420,7 @@ PITFALLS = [
     "genomes are missing, and DeepARG calls below 80 % identity are common. Under co-assembly the contig depth is "
     "pooled over all samples; arg_contig_abundance gives each sample's reads on the gene.",
     "MAG quality: the mags quality_tier is MIMAG; the High/Mid/Low classes of the run's 04_binning plots and tables "
-    "are another, older scheme. MAGs of different per-sample assemblies are not dereplicated unless --dereplicate_mags ran "
+    "come from CheckM2 alone, so High there is not the MIMAG high tier. MAGs of different per-sample assemblies are not dereplicated unless --dereplicate_mags ran "
     "(mag_clusters).",
     "MAG depth (mag_abundance) is MetaBAT2's contig depth (alignments at >= 97 % identity) averaged over the MAG's "
     "contigs weighted by their length, the same in both assembly modes; compare samples with pct_sample_bases "
@@ -1688,7 +1695,7 @@ def llm_guide(ctx):
             "2. Long tables (`*_long.tsv`) hold one row per sample and feature with every annotation column; wide "
             "tables hold one column per sample. Join on `sample` (summary tables) and, for metadata, on the columns "
             "listed in run facts.",
-            "3. Wide-table cells are numbers or the codes NA_low_depth, NA_not_run, NA_no_ags (see Units). Convert "
+            "3. Wide-table cells are numbers or the codes NA_low_depth, NA_not_run, NA_no_ags, NA_not_evaluated (see Units). Convert "
             "them to missing, not to 0, before statistics.",
             "4. The per-sample tool outputs (raw hits, tool reports) are not in this folder; they stay in the "
             "pipeline's results directory of each batch.", "",

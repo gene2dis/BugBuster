@@ -29,6 +29,11 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
 warnings.filterwarnings('ignore')
 
 
+# The column the decontamination modules write, and the Status of a sample that did not reach them
+CLEAN_COLUMN = 'Clean reads (contaminants removed)'
+DROPPED = 'dropped (--min_read_sample)'
+
+
 def read_tsv_files(pattern):
     """Read and concatenate TSV files matching pattern."""
     files = sorted(glob.glob(pattern))
@@ -85,10 +90,20 @@ def process_reports_with_filtering(filter_args):
         # Merge with fastp reports
         all_reports = pd.merge(fastp_reports, all_decontam, on='Id', how='left')
     else:
-        all_reports = fastp_reports
+        all_reports = fastp_reports.copy()
     
-    # Fill NaN with 0
+    # A sample with a fastp report and no decontamination report was dropped between the two, by --min_read_sample:
+    # its clean reads are not known, not 0 (roadmap Phase 41a, RX7). The Status column is written only when there is
+    # such a sample. Any other blank is a count a sample does not have (no singletons): 0
+    decontam_ids = set().union(*(df['Id'] for df in decontam_dfs.values())) if decontam_dfs else set()
+    dropped = ~all_reports['Id'].isin(decontam_ids)
+    if not decontam_dfs:
+        all_reports[CLEAN_COLUMN] = np.nan
+    clean_cols = [c for c in all_reports.columns if c not in fastp_reports.columns]
     all_reports = all_reports.fillna(0)
+    if dropped.any():
+        for col in clean_cols:
+            all_reports[col] = all_reports[col].astype('Int64').mask(dropped)
     
     # Sort columns by total reads (descending)
     numeric_cols = all_reports.select_dtypes(include=[np.number]).columns
@@ -96,12 +111,17 @@ def process_reports_with_filtering(filter_args):
     ordered_cols = ['Id'] + col_sums.index.tolist()
     all_reports_order = all_reports[ordered_cols]
     
-    # Prepare data for plotting
+    # Prepare data for plotting (a dropped sample has no point after the fastp step)
     data_plot = all_reports_order.melt(
         id_vars=['Id'],
         var_name='Process',
         value_name='Reads'
     )
+    if dropped.any():
+        data_plot = data_plot.dropna(subset=['Reads']).reset_index(drop=True)
+        data_plot['Reads'] = data_plot['Reads'].astype('int64')
+        all_reports_order = all_reports_order.assign(Status=np.where(dropped, DROPPED, 'kept'))
+        print(f"Dropped by --min_read_sample: {', '.join(all_reports['Id'][dropped])}")
     
     # Classify read types
     data_plot['Read_type'] = data_plot['Process'].apply(
