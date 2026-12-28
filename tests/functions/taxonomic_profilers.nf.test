@@ -16,6 +16,7 @@ nextflow_function {
 
     name "Taxonomic profiler list"
     script "subworkflows/local/utils_params.nf"
+    tag "quick"
 
     test("one profiler gives a one-entry list") {
         function "taxonomicProfilers"

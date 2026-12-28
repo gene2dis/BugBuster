@@ -975,7 +975,7 @@ check_dtv() {
     # check_dtv <description> <image> <tool> <extended regex for the whole output>
     local got
     got=$(dtv "$2" "$3" 2>&1) || got="exit $?: ${got}"
-    if printf '%s\n' "${got}" | grep -qxE "$4"; then
+    if grep -qxE "$4" <<< "${got}"; then
         echo "✓ $1 (${got})"
         PASS=$((PASS + 1))
     else

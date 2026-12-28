@@ -1,0 +1,55 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    ARG_CONTIG_LEVEL_REPORT Module Test (roadmap Phase 41c, RX19)
+
+    The real script in the report image, on the BlobTools, Metabuli and DeepARG
+    tables of tests/data/reports. The joins are tested column by column in
+    tests/bin/test_report_scripts.sh; here an ARG that reads as a number and a
+    class that reads as a missing value stay as they are (Phase 41a, RX10).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test ARG_CONTIG_LEVEL_REPORT Process"
+    script "../../modules/local/arg_contig_level_report/main.nf"
+    process "ARG_CONTIG_LEVEL_REPORT"
+
+    test("one row per contig, DeepARG's names as text") {
+        setup {
+            def deeparg = new File("${projectDir}/tests/data/reports/test_sample2_contigs_deep_arg.out.mapping.ARG").readLines()
+            def hit = deeparg[1].split('\t', -1)
+            hit[0] = '0123'
+            hit[4] = 'NA'
+            def dir = new File("${outputDir}/in")
+            dir.mkdirs()
+            new File(dir, "test_sample2_contigs_deep_arg.out.mapping.ARG").text = deeparg[0] + '\n' + hit.join('\t') + '\n'
+        }
+        when {
+            process {
+                """
+                input[0] = [
+                    file("${projectDir}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt", checkIfExists: true),
+                    file("${projectDir}/tests/data/reports/test_sample2_classifications.tsv", checkIfExists: true),
+                    file("${outputDir}/in/test_sample2_contigs_deep_arg.out.mapping.ARG", checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def rows = path(process.out.arg_reports.get(0)).readLines().collect { l -> l.split('\t', -1) as List }
+            def col = { row, name -> row[rows[0].indexOf(name)] }
+            def contigs = new File("${projectDir}/tests/data/reports/test_sample2_Blob_table.test_sample2.blobDB.table.txt")
+                .readLines().findAll { l -> !l.startsWith('#') }.collect { l -> l.split('\t')[0] }
+            assert rows.tail().collect { r -> col(r, 'contig_name') }.sort() == contigs.sort()
+            def arg = rows.tail().findAll { r -> col(r, 'gene_id') }
+            assert arg.collect { r -> [col(r, 'contig_name'), col(r, 'gene_id'), col(r, 'ARG_gene'), col(r, 'genus')] } ==
+                [['k141_0', 'k141_0_1', '0123', 'Acinetobacter']]
+            assert arg[0].contains('NA')
+            def versions = new groovy.yaml.YamlSlurper().parseText(path(process.out.versions.get(0)).text)
+            assert versions['ARG_CONTIG_LEVEL_REPORT'].keySet() == ['python', 'pandas'] as Set
+        }
+    }
+}

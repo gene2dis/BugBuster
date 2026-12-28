@@ -814,6 +814,8 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- **The disk usage monitor is `tools/monitor_disk_usage.sh`** (roadmap Phase 41c); it was in `bin/`, which holds the
+  scripts that tasks run. Options and output files are the same.
 - *Breaking* (published files): **MEGAHIT's contigs before the length filter and the bins before refinement are no longer
   published** (roadmap Phase 41b): `03_assembly/.../<assembly>_contigs.fa` and, with two or more binners,
   `04_binning/.../raw_bins/`. New option `--publish_intermediates` (default `false`) publishes them as before. The
@@ -1723,6 +1725,8 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **RGI database guide** (`docs/RGI_WILDCARD_USAGE.md`, roadmap Phase 41c): the commands that build the KMA index once in
+  the database made an empty folder with the index's own name beside the four index files.
 - **Quality control runs under Singularity and Apptainer again** (roadmap Phase 41b): `QFILTER` named its ubuntu image
   with a tag and a digest, which Apptainer cannot pull, so every run with `--quality_control` stopped there.
   It, `COUNT_READS` and `CONTIG_FILTER_SUMMARY` now use the same image by digest alone, under every engine.

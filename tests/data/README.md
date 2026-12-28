@@ -37,8 +37,8 @@ Nothing here is real sample data. The CARD-layout and DeepARG-layout fixtures ar
 | `nonpareil/` | generated | `make_nonpareil_fixtures.sh` | `modules/nonpareil`, `test_results_summary.sh` |
 | `reads/test_sample{1,2}_*` | generated | `make_test_read_fixtures.sh`: the first 500 pairs of the nf-core reads `assets/test_samplesheet.csv` points to (with `make_motus_fixtures.sh`, the only generators that need the network) | every pipeline-level nf-test, the CI profile runs (`--input`), `test_resource_limits.sh` |
 | `reads/singleton_test_*` | generated | `make_singleton_fixtures.py`: 10 pairs (4 from lambda) and 10 singletons (6 from lambda), and plain copies of the mates | the QC tests, `modules/*_decontaminate`, `bowtie2_samtools`, `calculate_depth`, `sylph_profile`, `count_reads` |
-| `reports/` | hand-written | report-stage inputs in each tool's layout | `modules/contig_filter_summary`, `reads_report`, `test_report_scripts.sh` |
-| `rgi/wildcard_mini/` | generated | `make_rgi_wildcard_fixture.sh` (synthetic CARD + WildCARD, and three Pyrodigal-style proteins) | `modules/rgi_load_wildcard`, `modules/rgi_main` |
+| `reports/` | hand-written | report-stage inputs in each tool's layout | `modules/contig_filter_summary`, `reads_report`, `arg_contig_level_report`, `test_report_scripts.sh` |
+| `rgi/wildcard_mini/` | generated | `make_rgi_wildcard_fixture.sh` (synthetic CARD + WildCARD, and three Pyrodigal-style proteins) | `modules/rgi_load`, `rgi_load_wildcard`, `rgi_main` |
 | `rgi/` (other files) | hand-written | RGI bwt tables, an empty k-mer JSON, and a `localDB/` without k-mers | `modules/rgi_kmer`, `rgi_bwt`, `rgi_report` |
 | `semibin/` | generated | `make_semibin_fixtures.sh`: random (seeded) contig sets on which SemiBin2 2.6.0 finds no bins (none of 2,500 bp; none of 4,000 bp), each with a BAM of 100 bp reads tiled along the contigs | `modules/semibin` |
 | `sourmash/two_genome_*`, `sm_test_R*.fastq.gz` | generated | `make_sourmash_fixtures.sh`: two seeded genomes (120 / 100 kb), their lineages, and reads from one. The zip holds sourmash's timestamps, so a rebuild differs in bytes but not in content | `modules/sourmash` |

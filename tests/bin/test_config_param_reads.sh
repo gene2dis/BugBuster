@@ -194,7 +194,7 @@ else
         else fail "${p}: bins before refinement: ${got:-$(grep -h "^PROBE ${p} publish" "${TMP_DIR}/defaults.txt")}"; fi
     done
     if grep -qF "PROBE RESULTS_SUMMARY ext.args" "${TMP_DIR}/c_file.txt" && args=$(sed -n "s/^PROBE RESULTS_SUMMARY ext.args = //p" "${TMP_DIR}/c_file.txt") \
-        && eval "set -- ${args}" 2>/dev/null && printf '%s\n' "$@" | grep -qxF "patient's group"; then
+        && eval "set -- ${args}" 2>/dev/null && words=$(printf '%s\n' "$@") && grep -qxF "patient's group" <<< "${words}"; then
         pass "a column name with a quote stays one shell word (--summary_group_by)"
     else fail "a column name with a quote breaks the summary's command line"; fi
 fi

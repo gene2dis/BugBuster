@@ -1,0 +1,49 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    BIN_TAX_REPORT Module Test (roadmap Phase 41c, RX19)
+
+    The real script in the report image: the sample id is what stands before
+    the file's own _gtdbtk_, and a bin named like a number keeps its name
+    (Phase 41a, RX6).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test BIN_TAX_REPORT Process"
+    script "../../modules/local/bin_tax_report/main.nf"
+    process "BIN_TAX_REPORT"
+
+    test("ranks per bin, sample ids and bin names whole") {
+        setup {
+            def dir = new File("${outputDir}/in")
+            dir.mkdirs()
+            def header = "user_genome\tclassification\tclosest_genome_reference\n"
+            new File(dir, "lake_gtdbtk_2_gtdbtk_bac120.tsv").text = header +
+                "007\td__Bacteria;p__Bacillota;c__Bacilli;o__Bacillales;f__Bacillaceae;g__Bacillus;s__Bacillus subtilis\tGCF_000009045.1\n"
+            new File(dir, "s1_gtdbtk_bac120.tsv").text = header + "bin.1\td__Bacteria;p__;c__;o__;f__;g__;s__\t\n"
+        }
+        when {
+            process {
+                """
+                input[0] = ['lake_gtdbtk_2', 's1'].collect { n -> file("${outputDir}/in/" + n + "_gtdbtk_bac120.tsv", checkIfExists: true) }
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.mag_report.get(0)).readLines() == [
+                'sample,bin_name,closest_genome_reference,Domain,Phylum,Class,Order,Family,Genus,Species',
+                'lake_gtdbtk_2,007,GCF_000009045.1,Bacteria,Bacillota,Bacilli,Bacillales,Bacillaceae,Bacillus,Bacillus subtilis',
+                's1,bin.1,,Bacteria,,,,,,'
+            ]
+            def figure = process.out.gtdb_tax.get(0).collectEntries { f -> [file(f).name, f] }
+            assert figure.keySet() == ['csv', 'pdf', 'png', 'svg'].collect { e -> "MAGs_tax_plot.${e}".toString() } as Set
+            // a bin without a phylum is counted, not dropped
+            assert path(figure['MAGs_tax_plot.csv']).readLines() == ['Phylum,mags', 'Bacillota,1', 'unclassified,1']
+            def versions = new groovy.yaml.YamlSlurper().parseText(path(process.out.versions.get(0)).text)
+            assert versions['BIN_TAX_REPORT'].keySet() == ['python', 'pandas', 'matplotlib'] as Set
+        }
+    }
+}

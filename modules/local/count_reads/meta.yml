@@ -24,9 +24,6 @@ output:
   - reads:
       type: file
       description: Tuple of meta and the input reads, unchanged
-  - reads_coassembly:
-      type: file
-      description: The input reads without meta, for co-assembly pooling
   - reads_report:
       type: file
       description: Per-sample read count table (Id, Raw reads, and Raw reads singletons when present)

@@ -20,6 +20,7 @@ nextflow_function {
     name "Cloud profile work directory check"
     script "subworkflows/local/utils_params.nf"
     function "cloudWorkdirError"
+    tag "quick"
 
     test("-profile gcp accepts -work-dir gs://") {
         when {
