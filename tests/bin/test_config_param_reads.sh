@@ -76,7 +76,7 @@ for sel in re.findall(r"withName:\s*'?([^'{\n]+?)'?\s*\{", text):
             names.append(name)
 # resources are not under test, and several memory closures read staged inputs
 with open(sys.argv[2] + "/resources.config", "w") as f:
-    f.write("executor { cpus = 8; memory = '16.GB'; queueSize = 8 }\nprocess {\n")
+    f.write("executor { queueSize = 8; $local { cpus = 8; memory = '16.GB' } }\nprocess {\n")
     f.writelines(f"    withName: '.*:{n}' {{ cpus = 1; memory = '1.GB'; time = '1.h'; errorStrategy = 'terminate'; storeDir = null }}\n" for n in names)
     f.write("}\n")
 gated = "BOWTIE2_DECONTAMINATE BWAMEM3_DECONTAMINATE BOWTIE2_BUILD_COMBINED BWAMEM3_BUILD_COMBINED SOURMASH_TAX_PREPARE RGI_LOAD_WILDCARD".split()

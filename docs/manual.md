@@ -2933,7 +2933,7 @@ nextflow run main.nf \
 > task, and with the local executor `max_cpus`/`max_memory` are also the run's machine-wide
 > pool. On the command line or in a `-params-file`, they set both. In a `-c` file, the
 > `params` values cap each task, but the pool keeps the profile's values unless the file also
-> has the `executor` block above. Without it, a task asking for more than the pool fails with
+> has `executor { $local { cpus = 32; memory = '256.GB' } }`. Without it, a task asking for more than the pool fails with
 > `Process requirement exceeds available CPUs` (or `memory`). This matters most on top of
 > `-profile test`, whose pool and caps are 2 CPUs / 6 GB / 6 h.
 

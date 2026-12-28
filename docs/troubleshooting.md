@@ -396,6 +396,7 @@ changed option recomputes everything; see
 ```
 Process requirement exceeds available CPUs -- req: 8; avail: 2
 ```
+(`Task requirement exceeds ...` on Nextflow 26.10 or later.)
 
 **Cause:** With the local executor, `--max_cpus`/`--max_memory` set two things: the cap on
 every task, and the run's machine-wide CPU and memory pool. The pool is fixed before a `-c`
@@ -412,8 +413,10 @@ nextflow run main.nf -profile test,docker --max_cpus 32 --max_memory 256.GB --ma
 ```groovy
 // my_config.config, passed with -c
 params   { max_cpus = 32; max_memory = '256.GB'; max_time = '48.h' }
-executor { cpus = 32; memory = '256.GB' }
+executor { $local { cpus = 32; memory = '256.GB' } }
 ```
+The pool is set under `$local`. A file written for an earlier version, with
+`executor { cpus = 32; memory = '256.GB' }`, no longer changes it: add `$local`.
 
 ### The assembly (MEGAHIT) starts hours after the run, while read-level steps run
 

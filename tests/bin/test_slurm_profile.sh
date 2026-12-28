@@ -17,6 +17,8 @@
 #   4. A TMPDIR the site sets is mounted in the container; one the node lacks,
 #      which Slurm replaces by /tmp, is not (checked with a stand-in for singularity
 #      that prints its arguments: no container runs here).
+#   5. Two 16-CPU jobs run side by side: the local pool (--max_cpus, --max_memory)
+#      does not cap Slurm (Nextflow >= 26.10 applies executor.cpus / memory to it).
 #
 # No container engine is used, so this says nothing about the images
 # (CONTRIBUTING.md, "Check a separate singularity image by hand").
@@ -206,6 +208,34 @@ else fail "unset TMPDIR: ${args}"; fi
 args=$(container_args missing TMP_IN_TASK)
 if [ "$(grep -oE 'TMPDIR=\S+' <<< "${args}" | tail -1)" != "TMPDIR=/tmp" ] && [ -n "${args}" ]; then pass "ext.tmpdir_in_task still wins"
 else fail "ext.tmpdir_in_task: ${args}"; fi
+
+# --- 5. The local executor's pool (16 CPUs, 128 GB) is not Slurm's: each job waits for
+# the other one's mark, which it only sees when both run at once
+mkdir marks
+cat > wide.nf <<'EOF'
+process WIDE {
+    label 'process_high'
+    input:
+    tuple val(name), val(other)
+    script:
+    """
+    touch ${params.marks}/${name}
+    for i in \$(seq 60); do
+        if [ -e ${params.marks}/${other} ]; then break; fi
+        sleep 1
+    done
+    # the first of two jobs run in turn never sees the second
+    [ -e ${params.marks}/${other} ] && echo together > ${params.marks}/${name}.result || echo alone > ${params.marks}/${name}.result
+    """
+}
+workflow { WIDE(channel.of(['a', 'b'], ['b', 'a'])) }
+EOF
+if timeout 400 nextflow -log wide.nxf.log run wide.nf -c "${REPO_DIR}/nextflow.config" -c fast.config -profile slurm \
+    --marks "${TMP_DIR}/marks" --output out_wide -w work_wide > wide.log 2>&1; then
+    got=$(cat marks/a.result marks/b.result | tr '\n' ' ')
+    if [ "${got}" = "together together " ]; then pass "two 16-CPU jobs run side by side"
+    else fail "two 16-CPU jobs ran one after the other: ${got}"; fi
+else fail "two 16-CPU jobs: $(tail -5 wide.log)"; fi
 
 echo ""
 echo "Passed: ${PASS}, failed: ${FAIL}"

@@ -1336,7 +1336,8 @@ Bowtie2 parameters for read alignment during host filtering (`--read_aligner bow
 Every task's request is capped at these values. With the local executor, `max_cpus` and
 `max_memory` are also the run's machine-wide pool. Set them on the command line or in a
 `-params-file` to change both. A `-c` config file that sets them in `params {}` changes the
-per-task caps but not the pool, so it must also set `executor { cpus = ...; memory = ... }`.
+per-task caps but not the pool, so it must also set
+`executor { $local { cpus = ...; memory = ... } }`.
 Otherwise a task asking for more than the pool fails with `Process requirement exceeds
 available CPUs` (or `memory`); see manual §11.1. `-profile test` sets 2 CPUs / 6 GB / 6 h.
 

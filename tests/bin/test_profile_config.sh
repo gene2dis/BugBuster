@@ -104,8 +104,11 @@ for p in ${PROFILES}; do
 done
 
 # --- No profile: the local pool from the max_* defaults, no database storage
-expect - "executor.name = 'local'" "executor.cpus = 16" "executor.memory = '128.GB'" \
+expect - "executor.name = 'local'" "executor.\$local.cpus = 16" "executor.\$local.memory = '128.GB'" \
     "executor.queueSize = 16" "params.databases_dir = null"
+# nf-test's config doubles that pool (tests/nextflow.config says why)
+(cd "${TMP_DIR}" && nextflow -C "${REPO_DIR}/tests/nextflow.config" config -flat "${REPO_DIR}/tests" > nf-test.txt 2> nf-test.err) || true
+expect nf-test "executor.\$local.cpus = 32" "executor.\$local.memory = '256 GB'" "executor.queueSize = 16"
 
 # --- Container engines (local_docker is the docker profile)
 for p in docker local_docker; do
@@ -275,7 +278,7 @@ done
 
 # --- Test profile: its own pool, and databases_dir from its output
 for p in test test,docker; do
-    expect "${p}" "executor.cpus = 2" "executor.memory = '6.GB'" "executor.queueSize = 2" \
+    expect "${p}" "executor.\$local.cpus = 2" "executor.\$local.memory = '6.GB'" "executor.queueSize = 2" \
         "params.output = 'test_results'" "params.databases_dir = 'test_results/../databases'"
 done
 
@@ -294,6 +297,10 @@ for p in ${PROFILES}; do
     done
     [ -z "${missing}" ] || fail "${p}: stored without a publishDir of its own (base.config's default would copy them):${missing}"
     [ -z "${bad}${missing}" ] && pass "${p}: error strategies and database publishing"
+    # the local pool is the local executor's alone: Nextflow >= 26.10 applies
+    # executor.cpus / memory to the grid executors too (roadmap Phase 41b)
+    bad=$(grep -E "^executor\.(cpus|memory) = " "${file}" | tr '\n' ' ' || true)
+    if [ -z "${bad}" ]; then pass "${p}: no CPU or memory pool outside the local executor"; else fail "${p}: a pool for every executor: ${bad}"; fi
 done
 
 # --- conf/ files that are not profiles (templates included with -c)

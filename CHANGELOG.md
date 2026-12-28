@@ -28,6 +28,7 @@ bold label names the full entry below (search for it).
 - **Bin-level ARGs** come from the assembly's DeepARG run split by bin: the per-bin files keep their paths, with other content. *Breaking (bin-level ARGs)*, Changed.
 - **Gene calling output moved** from `05_arg_prediction/contig_level/prodigal/` to `07_functional_annotation/gene_calling/`. *Breaking (output layout)*, Changed.
 - **Co-assembly CheckM2 and GTDB-Tk reports moved** to `04_binning/coassembly/quality/checkm2/` and `04_binning/coassembly/taxonomy/gtdbtk/`. *Breaking (output layout)*, Changed.
+- **`-c` files that size the local pool**: `executor { cpus; memory }` becomes `executor { $local { cpus; memory } }`. *Breaking* (local pool in `-c` files), Changed.
 - **`--azure_max_vms` is removed**: drop it; `--azure_vm_count` is the size of the Azure pool. *Breaking* (Azure), Changed.
 - **`-profile conda` is removed**: use `docker`, `singularity`, `apptainer` or `podman`. *Breaking* (conda), Removed.
 - **KARGA and KARGVA are removed**: drop `--karga_db`, `--kargva_db`, `--custom_karga_db` and `--custom_kargva_db` from params files; `--read_arg_prediction` now runs ARGs-OAP only (use `--args_oap_prediction`). *Breaking* (KARGA and KARGVA), Removed.
@@ -812,6 +813,11 @@ bold label names the full entry below (search for it).
 
 ### Changed
 
+- *Breaking* (local pool in `-c` files): **the local executor's CPU and memory pool is set under `executor.$local`**
+  (roadmap Phase 41b). A `-c` file that sets it with `executor { cpus = 32; memory = '256.GB' }` no longer changes it:
+  write `executor { $local { cpus = 32; memory = '256.GB' } }`. Without the change a task larger than the pool stops
+  the run with "requirement exceeds available CPUs". `--max_cpus` / `--max_memory` on the command line or in a
+  `-params-file` set the pool as before, and `executor { queueSize = N }` and `-qs` work as before.
 - *Breaking* (Azure): **`--azure_max_vms` is removed** (roadmap Phase 41b); a run that passes it stops at launch. It never
   had an effect: the profile's pool has a fixed size, `--azure_vm_count` VMs, and its scale formula was not used,
   because autoscaling was never turned on. The formula is deleted and the docs say that the pool does not grow.
@@ -1708,6 +1714,10 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **SLURM runs on Nextflow 26.10 or later are no longer limited to `--max_cpus` CPUs and `--max_memory` in total**
+  (roadmap Phase 41b): from that version Nextflow applies `executor.cpus` / `executor.memory` to the grid executors
+  too, and the pipeline set them for the local executor under every profile. With the defaults (16 CPUs, 128 GB)
+  one 16-CPU job ran at a time, whatever `--slurm_queue_size` said.
 - **`--singularity_cache` and `--singularity_run_options` work without `-profile slurm`** (roadmap Phase 41b): with
   `-profile singularity` or `apptainer` alone they were accepted and ignored.
 - **A run without bins, or with one binner that found none, no longer stops the summary** (roadmap Phase 41a):
@@ -2545,7 +2555,7 @@ bold label names the full entry below (search for it).
   now read at task time, so `-c`, `-params-file` and the command line all work. The local
   executor's pool still follows only the command line and `-params-file` (executor settings
   are fixed at parse time): a `-c` file that raises the limits must also set
-  `executor { cpus; memory }`. Otherwise the run fails with "Process requirement exceeds
+  `executor { $local { cpus; memory } }`. Otherwise the run fails with "Process requirement exceeds
   available CPUs" and stops: a local task that never gets an exit status because it can
   never be scheduled now ends the run (`terminate`) instead of the default `finish`, which waited forever for
   queued tasks that could not run either (the same applies to the download labels, `RGI_BWT` and
