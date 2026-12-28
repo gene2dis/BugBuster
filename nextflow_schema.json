@@ -1681,8 +1681,9 @@
                 },
                 "azure_vm_count": {
                     "type": "integer",
-                    "description": "Number of VMs in the auto pool. The pool keeps this size: it does not scale with the queue.",
+                    "description": "Number of VMs in the auto pool, 1 or more. The pool keeps this size: it does not scale with the queue.",
                     "default": 1,
+                    "minimum": 1,
                     "hidden": true
                 },
                 "azure_spot": {

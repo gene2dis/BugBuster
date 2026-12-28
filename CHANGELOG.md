@@ -829,6 +829,7 @@ bold label names the full entry below (search for it).
 - *Breaking* (Azure): **`--azure_max_vms` is removed** (roadmap Phase 41b); a run that passes it stops at launch. It never
   had an effect: the profile's pool has a fixed size, `--azure_vm_count` VMs, and its scale formula was not used,
   because autoscaling was never turned on. The formula is deleted and the docs say that the pool does not grow.
+  `--azure_vm_count` must be 1 or more: `0` gave a pool in which no task could run, and now stops the launch.
 - **SLURM partitions** (`-profile slurm`, roadmap Phase 38f): `--slurm_queue` has no default any more (it was
   `normal`, which many clusters do not have): without it the jobs go to the cluster's own default partition. Pass
   `--slurm_queue normal` to keep the old one. A task's partition now follows the time it asks for (up to 8 h
@@ -2190,8 +2191,7 @@ bold label names the full entry below (search for it).
   value arrives as a String, any `--bbmap_length` other than 0 stopped every
   BBMAP task ("Cannot compare java.lang.String with java.lang.Integer"). The
   value is now read with `!= null` and converted. The same holds for
-  `--rgi_min_kmer_coverage 0` (RGI_KMER used 10) and `--azure_vm_count 0`
-  (the Azure pool started with 1 VM).
+  `--rgi_min_kmer_coverage 0` (RGI_KMER used 10).
 - **Sample ids, bin names and database labels are read back as text**
   (roadmap Phase 20). pandas inferred their type when the report scripts read
   a table back: READS_REPORT reads one file per sample, so a sample `001` was

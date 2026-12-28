@@ -272,6 +272,13 @@ for p in aws gcp azure docker,slurm podman,slurm apptainer,slurm; do
         --input ../samplesheet.csv --output out > launch.log 2>&1 || true) &
 done
 wait
+# An Azure pool of no VMs would leave every task waiting: the schema refuses it
+mkdir "${TMP_DIR}/launch_azure0"
+(cd "${TMP_DIR}/launch_azure0" && timeout 300 nextflow run "${REPO_DIR}/main.nf" -profile azure -preview --azure_vm_count 0 \
+    --input ../samplesheet.csv --output out > launch.log 2>&1 || true)
+if grep -qE -- '--azure_vm_count .*: 0 is less than 1' "${TMP_DIR}/launch_azure0/launch.log"; then
+    pass "azure: --azure_vm_count 0 stops the launch"
+else fail "azure: --azure_vm_count 0 does not stop the launch with the schema's message: $(grep -a -m1 -A3 ERROR "${TMP_DIR}/launch_azure0/launch.log" || tail -3 "${TMP_DIR}/launch_azure0/launch.log")"; fi
 for p in aws gcp azure; do
     if grep -qF -- "-profile ${p} requires an object-storage work directory: pass --${p}_workdir" "${TMP_DIR}/launch_${p}/launch.log"; then
         pass "${p}: the launch reaches the work directory check"
