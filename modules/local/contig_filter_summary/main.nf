@@ -24,9 +24,8 @@ process CONTIG_FILTER_SUMMARY {
     tag "contig_filter_summary"
     label 'process_single'
     
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/ubuntu:24.04' :
-        'docker.io/library/ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac' }"
+    // ubuntu 24.04, for every engine. By digest alone: apptainer refuses a tag with a digest
+    container 'docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac'
     
     input:
     path(filter_reports)

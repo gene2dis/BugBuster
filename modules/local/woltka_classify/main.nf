@@ -50,7 +50,7 @@ process WOLTKA_CLASSIFY {
     tag "${meta.id}"
     label 'process_medium'
 
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/woltka:0.1.7--pyhdfd78af_0' :
         'quay.io/biocontainers/woltka:0.1.7--pyhdfd78af_0' }"
 

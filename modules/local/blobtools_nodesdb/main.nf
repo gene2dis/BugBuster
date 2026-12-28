@@ -1,5 +1,5 @@
 process BLOBTOOLS_NODESDB {
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/blobtools:1.1.1--py_1' :
         'quay.io/biocontainers/blobtools:1.1.1--py_1' }"
 

@@ -219,7 +219,8 @@ feat(modules): add DIAMOND module for protein alignment
   `task.exitStatus == ['google-batch': 14, 'azurebatch': 50001, 'slurm': Integer.MAX_VALUE][task.executor]` (as in
   `nextflow.config`'s default rule): a `withLabel` or `withName` rule replaces the default
   one under every profile, so a profile cannot add them. The slurm and cloud profiles set
-  only `maxRetries` and leave the rule to `nextflow.config`
+  only `maxRetries` (3 on the clouds) and leave the rule to `nextflow.config`, so a `withName`
+  block sets no `maxRetries`, and its rule counts with `task.maxRetries`
 - **Settings a profile may override go before the `profiles {}` block** of
   `nextflow.config` (the default `process` rules, `conf/base.config`): with the strict
   config parser a later block wins, and placed after the profiles they replaced the slurm
@@ -237,6 +238,9 @@ feat(modules): add DIAMOND module for protein alignment
   every command the script calls, and run the process once under apptainer. Also remember
   that a singularity/apptainer image is read-only: a tool must not write inside its own
   install directory
+- **Pin an image by tag or by digest, not both.** Docker takes `ubuntu:24.04@sha256:...`,
+  Apptainer refuses to pull it: write `docker.io/library/ubuntu@sha256:...` and name the
+  version in a comment (`tests/bin/test_module_meta.sh` checks it)
 - **Test the engine with `in ['singularity', 'apptainer']`.** A container directive or
   config setting that picks the singularity image tests
   `workflow.containerEngine in ['singularity', 'apptainer']`, never `== 'singularity'`:

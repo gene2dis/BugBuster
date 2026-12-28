@@ -237,6 +237,15 @@ for p in azure azure,docker docker,azure; do
     expect "${p}" "process.executor = 'azurebatch'" "executor.name = 'azurebatch'" "executor.queueSize = 100" "process.maxRetries = 3" "docker.enabled = true"
 done
 
+# --- Retries: a process that sets its own maxRetries does not get the profile's (3 on
+# the clouds, where a spot node can go away at any time) (roadmap Phase 41b)
+for p in aws gcp azure; do
+    expect "${p}" "process.maxRetries = 3"
+    if got=$(grep -E "^process\.'withName:.*maxRetries = " "${TMP_DIR}/${p}.txt"); then
+        fail "${p}: processes that do not follow its maxRetries: ${got}"
+    else pass "${p}: every process follows its maxRetries"; fi
+done
+
 # --- Azure pool: a fixed size. Without autoScale Nextflow ignores a scale formula
 # and a maximum, so neither may be there to promise otherwise (roadmap Phase 41b)
 expect azure "azure.batch.pools.auto.vmCount = 1" "azure.batch.pools.auto.lowPriority = false"

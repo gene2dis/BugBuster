@@ -3,7 +3,8 @@ process QFILTER {
     tag "${meta.id}"
     label 'process_single'
 
-    container 'docker.io/library/ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac'
+    // ubuntu 24.04, for every engine. By digest alone: apptainer refuses a tag with a digest
+    container 'docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac'
 
     input:
         tuple val(meta), path(reads), path(json)

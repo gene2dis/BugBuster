@@ -1,6 +1,6 @@
 process METABULI_CLASSIFY {
     tag "${meta.id}"
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/metabuli:1.2.0--pl5321h0bb26bb_0' :
         'quay.io/biocontainers/metabuli:1.2.0--pl5321h0bb26bb_0' }"
 

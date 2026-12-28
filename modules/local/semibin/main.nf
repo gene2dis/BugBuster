@@ -123,8 +123,6 @@ process SEMIBIN {
             rm -rf output contig_output semibin.log
         fi
         
-        chmod 777 -R ${prefix}_semibin_output_bins
-        
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
             semibin: \$(SemiBin2 --version 2>&1 | sed 's/SemiBin2 //')
@@ -163,8 +161,6 @@ process SEMIBIN {
             semibin_collect_bins.sh "\$status" ${prefix}_semibin_bins/output_bins ${prefix}_semibin_output_bins semibin.log ${prefix}
             rm -rf ${prefix}_semibin_bins semibin.log
         fi
-        
-        chmod 777 -R ${prefix}_semibin_output_bins
         
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":

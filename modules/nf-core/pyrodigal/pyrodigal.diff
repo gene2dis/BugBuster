@@ -11,10 +11,14 @@ Changes in 'pyrodigal/main.nf':
  
      when:
      task.ext.when == null || task.ext.when
-@@ -38,6 +38,12 @@
+@@ -37,7 +37,15 @@
+         -a ${prefix}.faa \\
          -s ${prefix}.score
  
-     pigz -nmf ${prefix}*
+-    pigz -nmf ${prefix}*
++    rm pigz_fasta.fna
++
++    pigz -nmf -p ${task.cpus} ${prefix}.${output_format} ${prefix}.fna ${prefix}.faa ${prefix}.score
 +
 +    cat <<-END_VERSIONS > versions.yml
 +    "${task.process}":
@@ -24,7 +28,7 @@ Changes in 'pyrodigal/main.nf':
      """
  
      stub:
-@@ -47,5 +53,11 @@
+@@ -47,5 +55,11 @@
      echo "" | gzip > ${prefix}.fna.gz
      echo "" | gzip > ${prefix}.faa.gz
      echo "" | gzip > ${prefix}.score.gz

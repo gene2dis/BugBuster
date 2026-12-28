@@ -1,6 +1,6 @@
 process SYLPH_TAXPROF {
     tag "${meta.id}"
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/sylph-tax:1.9.2--pyhdfd78af_0' :
         'quay.io/biocontainers/sylph-tax:1.9.2--pyhdfd78af_0' }"
 

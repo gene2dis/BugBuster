@@ -1721,6 +1721,18 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **Quality control runs under Singularity and Apptainer again** (roadmap Phase 41b): `QFILTER` named its ubuntu image
+  with a tag and a digest, which Apptainer cannot pull, so every run with `--quality_control` stopped there.
+  It, `COUNT_READS` and `CONTIG_FILTER_SUMMARY` now use the same image by digest alone, under every engine.
+- **Retries follow the profile** (roadmap Phase 41b): `NONPAREIL`, `COMEBIN`, `MICROBECENSUS` and `RGI_BWT` kept 2 retries
+  under `-profile aws`, `gcp` and `azure`, which give 3 because a spot node can be taken away.
+- **`ext.singularity_pull_docker_container` works for every local module with an image of its own for Singularity and
+  Apptainer** (roadmap Phase 41b; 13 more modules), so a site that cannot reach depot.galaxyproject.org can take the
+  docker images. Not for the two eggNOG-mapper tasks, whose docker image is a different build.
+- **Gene calling compresses its own four outputs only** (roadmap Phase 41b): `NFCORE_PYRODIGAL` also compressed a copy of
+  the contigs, left an uncompressed one in the work directory and used every core of the machine for it. The outputs
+  are the same.
+- **SemiBin2's bins are no longer writable by everybody** in the work directory (`chmod 777`; roadmap Phase 41b).
 - **The GTDB-Tk and Kraken2 database downloads get 48 hours instead of 4** (roadmap Phase 41b): `--kraken2_db gtdb_220`
   is a 415 GB download, GTDB-Tk's package 61 GB. Without `--slurm_queue_download` these two now go to the partition for
   jobs over 24 h. The docs state the download sizes.

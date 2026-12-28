@@ -38,7 +38,7 @@ process WOLTKA_ALIGN {
     // config/modules.config (roadmap Phase 31, RF2), not process_high_memory
     label 'process_high'
 
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/bowtie2:2.5.5--ha27dd3b_0' :
         'quay.io/biocontainers/bowtie2:2.5.5--ha27dd3b_0' }"
 

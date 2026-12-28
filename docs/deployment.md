@@ -286,7 +286,7 @@ nextflow run main.nf \
 
 ### With Spot Instances
 
-A task killed by a spot reclaim is retried under the pipeline-wide rule in `nextflow.config` (exit statuses 130–145 and 104, up to 2 retries). The `errorStrategy` and `maxRetries = 3` in `conf/aws.config` are currently overridden by that rule ([#31](https://github.com/gene2dis/BugBuster/issues/31)). Nextflow's own spot handling is set with `aws.batch.maxSpotAttempts` in a `-c` config.
+A task killed by a spot reclaim is retried under the pipeline-wide rule in `nextflow.config` (exit statuses 130–145 and 104), up to 3 times (`conf/aws.config`). Nextflow's own spot handling is set with `aws.batch.maxSpotAttempts` in a `-c` config.
 
 ### Fusion Filesystem (Recommended for Performance)
 

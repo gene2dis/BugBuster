@@ -45,7 +45,7 @@ process FEATURECOUNTS_GENES {
     tag "${meta.id}"
     label 'process_medium'
 
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/subread:2.1.1--h577a1d6_0' :
         'quay.io/biocontainers/subread:2.1.1--h577a1d6_0' }"
 

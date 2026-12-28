@@ -40,7 +40,7 @@ process NONPAREIL {
     tag "${meta.id}"
     label 'process_low'
 
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/nonpareil:3.5.5--r44h077b44d_2' :
         'quay.io/biocontainers/nonpareil:3.5.5--r44h077b44d_2' }"
 

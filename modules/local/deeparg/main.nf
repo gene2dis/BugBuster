@@ -1,5 +1,5 @@
 process DEEPARG_CONTIGS {
-    container "${ workflow.containerEngine in ['singularity', 'apptainer'] ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/deeparg:1.0.4--pyhdfd78af_0' :
         'quay.io/biocontainers/deeparg:1.0.4--pyhdfd78af_0' }"
 
