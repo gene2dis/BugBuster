@@ -400,7 +400,7 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
   profiler and its database must be the same in all of them; a further profiler run
   against different databases is left out of the merged summary, with a note.
 - **Needs:** the profiler's database: sylph `gtdb_r232` 19 GB, Kraken2 `standard-8`
-  7.5 GB (`gtdb_220` 497 GB), sourmash 3.0 GB, mOTUs `v4.1` 5.6 GB to download and
+  7.5 GB (6.0 GB to download; `gtdb_220` 497 GB, **415 GB to download**), sourmash 3.0 GB, mOTUs `v4.1` 5.6 GB to download and
   9.1 GB on disk (table in section 8).
 - **Costs:** Kraken2 needs about 1.1 × its database's `hash.k2d` + 2 GB of RAM, which
   rules out `gtdb_220` on most nodes
@@ -2235,8 +2235,8 @@ BugBuster automatically downloads required databases on first use and stores the
 |----------|------|----------|------------------|---------------|
 | **phiX174 genome (FASTA)** | 5.4 kB | PhiX contamination removal | `quality_control=true` | `--custom_phiX_fasta` (index built in every run) or `--custom_decontamination_index` |
 | **Human host genome T2T-CHM13v2.0 (FASTA)** | 940 MB | Host read removal | `quality_control=true` | `--custom_host_fasta` (index built in every run) or `--custom_decontamination_index` |
-| **Kraken2 Standard-8** | 7.5 GB | Taxonomic profiling | `taxonomic_profiler='kraken2'` | `--custom_kraken_db` |
-| **Kraken2 GTDB r220** | 497 GB; `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory`: several hundred GB for this one | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
+| **Kraken2 Standard-8** | 6.0 GB download, 7.5 GB unpacked | Taxonomic profiling | `taxonomic_profiler='kraken2'` | `--custom_kraken_db` |
+| **Kraken2 GTDB r220** | 415 GB download, 497 GB unpacked (the download task may run 48 h; both need room at once); `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory`: several hundred GB for this one | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
 | **Sourmash GTDB r220** | 3.0 GB | Taxonomic profiling | `taxonomic_profiler='sourmash'` | `--custom_sourmash_db` |
 | **Sylph GTDB r232 (c200 .syl2db) + sylph-tax metadata** | 19 GB + 5.5 MB (`gtdb_r226` 18 GB, `gtdb_r220` 13.1 GB) | Taxonomic profiling | `taxonomic_profiler='sylph'` | `--custom_sylph_db` with `--custom_sylph_taxonomy` |
 | **mOTUs 4.1 marker gene database** | 5.6 GB download, 9.1 GB unpacked | Taxonomic profiling | `taxonomic_profiler` lists `motus` | `--custom_motus_db` (the directory that holds `db_mOTU/`) |

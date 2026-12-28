@@ -346,7 +346,7 @@ bare number.
 - **Default**: `standard-8`
 - **Options**: `standard-8`, `gtdb_220`
 - **Description**: Kraken2 database selection
-- **Size**: 7.5 GB (standard-8), 497 GB (gtdb_220)
+- **Size**: `standard-8` 6.0 GB to download, 7.5 GB on disk; `gtdb_220` **415 GB to download**, 497 GB on disk. The download may take up to 48 h before the task is stopped and tried again from the start: for `gtdb_220`, download it once yourself and pass it with `--custom_kraken_db`, or keep `--databases_dir` between runs
 - **Memory**: `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory` (default 128 GB): `gtdb_220` needs a node with several hundred GB of RAM ([KRAKEN2 is killed ...](troubleshooting.md#kraken2-is-killed-exit-137-or-runs-for-hours-with-a-large-kraken2-database))
 - **Example**: `--kraken2_db standard-8`
 

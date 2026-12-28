@@ -1714,6 +1714,12 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **The GTDB-Tk and Kraken2 database downloads get 48 hours instead of 4** (roadmap Phase 41b): `--kraken2_db gtdb_220`
+  is a 415 GB download, GTDB-Tk's package 61 GB. Without `--slurm_queue_download` these two now go to the partition for
+  jobs over 24 h. The docs state the download sizes.
+- **Tasks ask for the CPUs they use** (roadmap Phase 41b, from the measured use of a reference run): the large database
+  downloads 1 instead of 4, `BRACKEN` 1 instead of 4, `AGGREGATE_FUNCTIONS`, `AGGREGATE_READ_FUNCTIONS` and
+  `RGI_REPORT` 2 instead of 4. Results are the same and `-resume` reuses the finished tasks.
 - **SLURM runs on Nextflow 26.10 or later are no longer limited to `--max_cpus` CPUs and `--max_memory` in total**
   (roadmap Phase 41b): from that version Nextflow applies `executor.cpus` / `executor.memory` to the grid executors
   too, and the pipeline set them for the local executor under every profile. With the defaults (16 CPUs, 128 GB)

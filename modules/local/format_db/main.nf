@@ -7,7 +7,8 @@ process FORMAT_KRAKEN_DB {
     tag "format_kraken_db"
     container 'community.wave.seqera.io/library/wget:1.21.4--c8b4f4320c34b13d'
 
-    label 'process_download'
+    // gtdb_220 is a 415 GB download: 4 hours are not enough
+    label 'process_download_extensive'
 
     input:
         val(db)
@@ -556,7 +557,8 @@ process DOWNLOAD_GTDBTK_DB {
     tag "download_gtdbtk_db"
     container 'community.wave.seqera.io/library/wget:1.21.4--c8b4f4320c34b13d'
 
-    label 'process_download'
+    // 61 GB to download, and as much again to unpack
+    label 'process_download_extensive'
 
     input:
         val(db)
