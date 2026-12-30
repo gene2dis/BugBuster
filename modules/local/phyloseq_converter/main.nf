@@ -2,23 +2,21 @@ process PHYLOSEQ_CONVERTER {
     tag "$db_name"
     label 'process_single'
     
-    conda "bioconda::bioconductor-phyloseq=1.44.0 conda-forge::r-optparse=1.7"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/bioconductor-phyloseq:1.46.0--r43hdfd78af_0' :
-        'quay.io/biocontainers/bioconductor-phyloseq:1.46.0--r43hdfd78af_0' }"
+    conda "bioconda::bioconductor-phyloseq=1.54.0"
+    // phyloseq 1.54.0 biocontainer, pinned for every engine: depot.galaxyproject.org
+    // has no 1.54 singularity image (CONTRIBUTING)
+    container 'quay.io/biocontainers/bioconductor-phyloseq:1.54.0--r45hdfd78af_0'
     
     input:
-    path(otu_table)
-    path(tax_table)
-    path(sample_metadata)
-    val(db_name)
+    // TAXONOMY_PHYLOSEQ's phyloseq_tables: one item per profiler
+    tuple val(profiler), val(db_name), path(otu_table), path(tax_table), path(sample_metadata)
     
     output:
     path("*.RDS"), emit: phyloseq_rds
     path("versions.yml"), emit: versions
     
     when:
-    params.create_phyloseq_rds
+    params.create_phyloseq_rds.toString().toBoolean()
     
     script:
     """
@@ -38,6 +36,10 @@ process PHYLOSEQ_CONVERTER {
     stub:
     """
     touch ${db_name}_phyloseq.RDS
-    touch versions.yml
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        r-base: 4.5.2
+        bioconductor-phyloseq: 1.54.0
+    END_VERSIONS
     """
 }

@@ -1,0 +1,6 @@
+PanGene	display_name	has_length	member_of_PanGeneCluster	is_from_database	same_as_OriginalGene	is_discarded	discard_reason	AntibioticResistanceMechanism	AntibioticResistanceClass	AntibioticResistancePhenotype	ResistanceType
+pan_3617	qacEdelta1	348	pan_cl3617	AMRFinderPlus|CARD|MegaRes	QACEDELTA1|qacEdelta1	0		Antibiotic_Efflux	Disinfecting_Agents_And_Antiseptics|Quaternary_Ammonium_Compounds_(Qacs)		BiocideResistanceGene
+pan_4223	qacE	333	pan_cl4223	AMRFinderPlus|CARD|MegaRes	QACE|qacE	0		Antibiotic_Efflux	Disinfecting_Agents_And_Antiseptics|Quaternary_Ammonium_Compounds_(Qacs)		BiocideResistanceGene
+pan_1	blaOXA-347	825	pan_cl1	AMRFinderPlus|ARGANNOT|CARD|MegaRes|ResFinder|ResFinderFG	JN086160.1|OXA|OXA-347|blaOXA-347|blaOXA-347_1_ACWG01000053	0		Antibiotic_Inactivation|Enzymatic_Inactivation	Beta_Lactam	Amoxycillin|Carbapenem|Cephalosporin|Penam	AntimicrobialResistanceGene
+pan_4956	dsbA	627	pan_cl4956	MegaRes|MetalRes	DSBA|dsbA_AAC43534.1	0				Cadmium|Mercury|Zinc	MetalResistanceGene
+pan_2624	qacB	1545	pan_cl2624	AMRFinderPlus|CARD|MegaRes	QACAB|qacB	0		Antibiotic_Efflux	Quaternary_Ammonium_Compounds_(Qacs)|Quinolone		AntimicrobialResistanceGene|BiocideResistanceGene

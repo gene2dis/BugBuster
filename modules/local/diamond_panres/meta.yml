@@ -1,0 +1,45 @@
+name: diamond_panres
+description: DIAMOND blastp of an assembly's Pyrodigal proteins on PanRes's metal / biocide resistance proteins, for --metal_biocide_contigs (roadmap Phase 36b, MR3). Builds the DIAMOND database of the 748 proteins in the task and writes every hit with a header line; a header-only table for an assembly without proteins or without a hit
+keywords:
+  - metal resistance
+  - biocide resistance
+  - diamond
+  - blastp
+  - contigs
+tools:
+  - diamond:
+      description: Accelerated BLAST compatible local sequence aligner
+      homepage: https://github.com/bbuchfink/diamond
+      documentation: https://github.com/bbuchfink/diamond/wiki
+      doi: "10.1038/s41592-021-01101-x"
+      licence: ["GPL-3.0-or-later"]
+
+input:
+  - meta:
+      type: map
+      description: Assembly metadata; id is the sample name, coassembly or the co-assembly group's label
+  - proteins:
+      type: file
+      description: The assembly's Pyrodigal proteins (plain or gzipped FASTA; headers start with the gene id <contig>_<n>)
+      pattern: "*.faa.gz"
+  - panres_faa:
+      type: file
+      description: PanRes's metal / biocide proteins (PANRES_METAL_BIOCIDE)
+      pattern: "panres_metal_biocide.faa"
+  - panres_labels:
+      type: file
+      description: Their labels; staged with the proteins and not read here
+      pattern: "panres_metal_biocide_labels.tsv"
+
+output:
+  - tsv:
+      type: file
+      description: The hits, tab-separated with a header (qseqid, sseqid, pident, length, qlen, slen, qstart, qend, sstart, send, evalue, bitscore); up to five targets per protein at e <= 1e-5, no identity or coverage filter
+      pattern: "*.panres.blastp.tsv"
+  - versions:
+      type: file
+      description: Software versions (diamond)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

@@ -1,0 +1,38 @@
+name: metal_biocide_read_db
+description: PanRes's metal / biocide resistance proteins as an ARGs-OAP 4.0.0 custom database for --metal_biocide_reads (args_oap make_db, DIAMOND and BLAST indexes beside the FASTA) with the structure file stage two needs, written from the labels table (gene = PanRes protein id, subtype = class__gene, type = class). Built once per run, not stored
+keywords:
+  - metal resistance
+  - biocide resistance
+  - panres
+  - args-oap
+  - database
+tools:
+  - args_oap:
+      description: Online Analysis Pipeline for antibiotic resistance gene detection from metagenomic data (ARGs-OAP 4.0.0); make_db indexes a custom database
+      homepage: https://github.com/xinehc/args_oap
+      documentation: https://github.com/xinehc/args_oap/blob/main/README.md
+      doi: "10.1016/j.eng.2022.10.011"
+      licence: ["MIT"]
+
+input:
+  - panres_faa:
+      type: file
+      description: The metal / biocide proteins of PanRes (PANRES_METAL_BIOCIDE), headers = PanRes protein ids
+      pattern: "panres_metal_biocide.faa"
+  - panres_labels:
+      type: file
+      description: Their labels table (id, gene, class, also_drug, compound, ...), one row per protein of the FASTA
+      pattern: "panres_metal_biocide_labels.tsv"
+
+output:
+  - db:
+      type: directory
+      description: metal_biocide_read_db/ - metal_biocide.faa with args_oap make_db's indexes, and structure.txt (gene, subtype, type)
+      pattern: "metal_biocide_read_db"
+  - versions:
+      type: file
+      description: Software versions (args_oap, diamond)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

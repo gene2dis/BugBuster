@@ -1,37 +1,58 @@
 #!/usr/bin/env python3
 """
-Report Unify - Python Migration
-Consolidates QC reports from fastp and bowtie2 filtering steps.
+Report Unify
+Consolidates the QC reports of fastp and the host-removal step (the
+decontamination aligner, bwa-mem3 by default or Bowtie2 with --read_aligner
+bowtie2; both write the same <id>_<filter>_decontamination_report.tsv).
 Generates CSV summary and high-quality scientific boxplot visualization.
 
-Original R script: Report_unify.R
-Migrated to Python for QC subworkflow simplification.
+Python port of Report_unify.R.
 """
 
 import sys
 import glob
-import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
-import numpy as np
-from pathlib import Path
 import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import figure_style as fs  # noqa: E402
+from id_columns import read_table  # noqa: E402
+
+fs.setup()
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
+
 warnings.filterwarnings('ignore')
+
+
+# The column the decontamination modules write, and the Status of a sample that did not reach them
+CLEAN_COLUMN = 'Clean reads (contaminants removed)'
+DROPPED = 'dropped (--min_read_sample)'
 
 
 def read_tsv_files(pattern):
     """Read and concatenate TSV files matching pattern."""
-    files = glob.glob(pattern)
+    files = sorted(glob.glob(pattern))
     if not files:
         return pd.DataFrame()
     
     dfs = []
     for file in files:
         try:
-            df = pd.read_csv(file, sep='\t')
-            dfs.append(df)
+            # Id as text: one file per sample, so pandas would read 001 as 1
+            df = read_table(file, ['Id'], sep='\t')
         except Exception as e:
-            print(f"Warning: Could not read {file}: {e}", file=sys.stderr)
+            # stop, as taxonomy_report.py does: skipping it dropped the sample from Reads_report.csv (a fastp
+            # report) or wrote 0 reads for its step (a decontamination report), with exit 0 (roadmap Phase 38a,
+            # RW7; review W6-02). Every module writes a header and a row, so no caller relies on the skip
+            sys.exit(f"ERROR: {file} cannot be read as a per-sample read report: {e}")
+        if 'Id' not in df.columns or df.empty:
+            sys.exit(f"ERROR: {file} has no Id column or no sample row")
+        dfs.append(df)
     
     if dfs:
         return pd.concat(dfs, ignore_index=True)
@@ -40,13 +61,15 @@ def read_tsv_files(pattern):
 
 def process_reports_with_filtering(filter_args):
     """Process reports when QC filtering was performed."""
-    # Read bowtie reports for each filter type
-    bowtie_dfs = {}
+    # Read the decontamination reports of each filter type
+    decontam_dfs = {}
     for arg in filter_args:
-        pattern = f"*{arg}*"
+        # the decontamination report's own suffix: a substring match on the
+        # whole name also caught a sample named after the alias (R6-09)
+        pattern = f"*_{arg}_decontamination_report.tsv"
         df = read_tsv_files(pattern)
         if not df.empty:
-            bowtie_dfs[f"bowtie_{arg}"] = df
+            decontam_dfs[f"decontam_{arg}"] = df
     
     # Read fastp reports
     fastp_reports = read_tsv_files("*fastp_report.tsv")
@@ -55,35 +78,50 @@ def process_reports_with_filtering(filter_args):
         print("Error: No fastp reports found", file=sys.stderr)
         return None, None
     
-    # Merge all bowtie reports
-    if bowtie_dfs:
-        all_bowtie = None
-        for df in bowtie_dfs.values():
-            if all_bowtie is None:
-                all_bowtie = df
+    # Merge all decontamination reports
+    if decontam_dfs:
+        all_decontam = None
+        for df in decontam_dfs.values():
+            if all_decontam is None:
+                all_decontam = df
             else:
-                all_bowtie = pd.merge(all_bowtie, df, on='Id', how='left')
+                all_decontam = pd.merge(all_decontam, df, on='Id', how='left')
         
         # Merge with fastp reports
-        all_reports = pd.merge(fastp_reports, all_bowtie, on='Id', how='left')
+        all_reports = pd.merge(fastp_reports, all_decontam, on='Id', how='left')
     else:
-        all_reports = fastp_reports
+        all_reports = fastp_reports.copy()
     
-    # Fill NaN with 0
+    # A sample with a fastp report and no decontamination report was dropped between the two, by --min_read_sample:
+    # its clean reads are not known, not 0 (roadmap Phase 41a, RX7). The Status column is written only when there is
+    # such a sample. Any other blank is a count a sample does not have (no singletons): 0
+    decontam_ids = set().union(*(df['Id'] for df in decontam_dfs.values())) if decontam_dfs else set()
+    dropped = ~all_reports['Id'].isin(decontam_ids)
+    if not decontam_dfs:
+        all_reports[CLEAN_COLUMN] = np.nan
+    clean_cols = [c for c in all_reports.columns if c not in fastp_reports.columns]
     all_reports = all_reports.fillna(0)
+    if dropped.any():
+        for col in clean_cols:
+            all_reports[col] = all_reports[col].astype('Int64').mask(dropped)
     
     # Sort columns by total reads (descending)
     numeric_cols = all_reports.select_dtypes(include=[np.number]).columns
-    col_sums = all_reports[numeric_cols].sum().sort_values(ascending=False)
+    col_sums = all_reports[numeric_cols].sum().sort_values(ascending=False, kind="stable")
     ordered_cols = ['Id'] + col_sums.index.tolist()
     all_reports_order = all_reports[ordered_cols]
     
-    # Prepare data for plotting
+    # Prepare data for plotting (a dropped sample has no point after the fastp step)
     data_plot = all_reports_order.melt(
         id_vars=['Id'],
         var_name='Process',
         value_name='Reads'
     )
+    if dropped.any():
+        data_plot = data_plot.dropna(subset=['Reads']).reset_index(drop=True)
+        data_plot['Reads'] = data_plot['Reads'].astype('int64')
+        all_reports_order = all_reports_order.assign(Status=np.where(dropped, DROPPED, 'kept'))
+        print(f"Dropped by --min_read_sample: {', '.join(all_reports['Id'][dropped])}")
     
     # Classify read types
     data_plot['Read_type'] = data_plot['Process'].apply(
@@ -126,108 +164,40 @@ def process_reports_no_filtering():
     return fastp_reports, None
 
 
-def create_boxplot(data_plot, output_file="Box_plot_reads.png"):
-    """Create high-quality scientific boxplot matching R ggplot2 style."""
+def create_boxplot(data_plot, key="Box_plot_reads"):
+    """Reads per sample after each step (box and points), one panel per read type, in the shared figure style:
+    <key>.pdf / .svg / .png and the plotted values as <key>.csv."""
     if data_plot is None or data_plot.empty:
         print("Warning: No data to plot", file=sys.stderr)
         return
-    
-    # Calculate y-axis limits
-    max_reads = data_plot['Reads'].max()
-    max_round = np.ceil(max_reads / 5000000) * 5000000
-    
-    # Set publication-quality style
-    plt.rcParams['font.size'] = 20
-    plt.rcParams['axes.linewidth'] = 1.0
-    plt.rcParams['xtick.major.size'] = 5
-    plt.rcParams['ytick.major.size'] = 5
-    plt.rcParams['xtick.major.width'] = 1.0
-    plt.rcParams['ytick.major.width'] = 1.0
-    
-    # Create figure with facets
-    read_types = data_plot['Read_type'].unique()
-    n_facets = len(read_types)
-    
-    fig, axes = plt.subplots(1, n_facets, figsize=(16, 8), sharey=True)
-    if n_facets == 1:
-        axes = [axes]
-    
-    # Get unique processes for color palette
-    processes = data_plot['Process'].cat.categories
-    colors = sns.color_palette("husl", len(processes))
-    color_map = dict(zip(processes, colors))
-    
-    for idx, read_type in enumerate(sorted(read_types)):
-        ax = axes[idx]
+    read_types = sorted(data_plot['Read_type'].unique())
+    processes = list(data_plot['Process'].cat.categories)
+    pal = dict(zip(processes, (fs.CATEGORY * 3)[:len(processes)]))
+    width = "single" if len(read_types) * len(processes) <= 8 else "double"
+    fig, axes = plt.subplots(1, len(read_types), figsize=fs.figsize(width, 62), sharey=True, layout="constrained",
+                             squeeze=False)
+    rng = np.random.default_rng(1)  # fixed jitter: a rerun draws the same figure
+    for ax, read_type in zip(axes[0], read_types):
         subset = data_plot[data_plot['Read_type'] == read_type]
-        
-        # Create boxplot
-        positions = range(len(processes))
-        box_data = [subset[subset['Process'] == proc]['Reads'].values 
-                   for proc in processes]
-        
-        bp = ax.boxplot(
-            box_data,
-            positions=positions,
-            widths=0.6,
-            patch_artist=True,
-            showfliers=True,
-            flierprops=dict(marker='o', markerfacecolor='blue', markersize=8, 
-                          linestyle='none', markeredgecolor='blue', alpha=0.6),
-            boxprops=dict(linewidth=1.5),
-            whiskerprops=dict(linewidth=1.5),
-            capprops=dict(linewidth=1.5),
-            medianprops=dict(linewidth=2, color='black')
-        )
-        
-        # Color boxes
+        box_data = [subset[subset['Process'] == proc]['Reads'].values for proc in processes]
+        bp = ax.boxplot(box_data, positions=range(len(processes)), widths=0.55, patch_artist=True,
+                        showfliers=False, boxprops={"linewidth": 0.5}, whiskerprops={"linewidth": 0.5},
+                        capprops={"linewidth": 0.5}, medianprops={"linewidth": 0.8, "color": "black"})
         for patch, process in zip(bp['boxes'], processes):
-            patch.set_facecolor(color_map[process])
-            patch.set_alpha(0.7)
-        
-        # Add jittered points
+            patch.set_facecolor(pal[process])
+            patch.set_alpha(0.35)
         for i, process in enumerate(processes):
-            y_data = subset[subset['Process'] == process]['Reads'].values
-            if len(y_data) > 0:
-                x_data = np.random.normal(i, 0.04, size=len(y_data))
-                ax.scatter(x_data, y_data, alpha=0.4, s=80, 
-                         color=color_map[process], zorder=3)
-        
-        # Styling
-        ax.set_xlabel('Process', fontsize=20, fontweight='normal')
-        if idx == 0:
-            ax.set_ylabel('Total reads', fontsize=20, fontweight='normal')
-        
-        # Y-axis formatting
-        y_ticks = np.arange(0, max_round + 5000000, 5000000)
-        ax.set_ylim(0, max_round)
-        ax.set_yticks(y_ticks)
-        ax.set_yticklabels([f'{int(y/1e6)}M' for y in y_ticks])
-        
-        # X-axis
-        ax.set_xticks(positions)
-        ax.set_xticklabels(processes, rotation=60, ha='right', va='top')
-        
-        # Facet label with custom background
-        ax.text(0.5, 0.98, read_type, transform=ax.transAxes,
-               fontsize=20, ha='center', va='top',
-               bbox=dict(boxstyle='round,pad=0.5', 
-                       facecolor='#CDDEFF', edgecolor='#CDDEFF', linewidth=0))
-        
-        # Grid and spines
-        ax.grid(True, axis='y', alpha=0.3, linestyle='-', linewidth=0.5)
-        ax.set_axisbelow(True)
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.spines['left'].set_linewidth(1.0)
-        ax.spines['bottom'].set_linewidth(1.0)
-    
-    plt.tight_layout()
-    plt.savefig(output_file, dpi=300, bbox_inches='tight', facecolor='white')
-    plt.close()
-    
-    print(f"Boxplot saved to {output_file}")
-    
+            y = subset[subset['Process'] == process]['Reads'].values
+            if len(y):
+                ax.scatter(i + rng.uniform(-0.12, 0.12, len(y)), y, s=5, lw=0, color=pal[process], zorder=3)
+        ax.set_ylim(bottom=0)
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: fs.short_count(y) if y else "0"))
+        ax.set_xticks(range(len(processes)), processes, rotation=45, ha="right")
+        ax.set_title(str(read_type), fontsize=fs.BASE_PT, fontweight="normal")
+    axes[0][0].set_ylabel("reads per sample")
+    fs.save(fig, ".", key, data_plot[["Id", "Process", "Read_type", "Reads"]] if "Id" in data_plot else data_plot)
+    print(f"Boxplot saved to {key}.png / .pdf / .svg")
 
 
 def main():

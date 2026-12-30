@@ -2,7 +2,7 @@
 """
 Unified Taxonomy Report Generator for BugBuster Pipeline
 
-Generates classification reports and plots for both Kraken2 and Sourmash taxonomic profilers.
+Generates classification reports and plots for the Kraken2, Sourmash, Sylph and mOTUs taxonomic profilers.
 Replaces Tax_unify_report.R and SM_unify_report.R with improved performance and maintainability.
 
 Author: BugBuster Development Team
@@ -15,15 +15,28 @@ import sys
 from pathlib import Path
 from typing import List, Tuple
 import pandas as pd
-import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
-from matplotlib import rcParams
 
-# Set matplotlib parameters for publication-quality plots
-rcParams['font.size'] = 20
-rcParams['axes.linewidth'] = 1.5
-rcParams['xtick.major.width'] = 1.5
-rcParams['ytick.major.width'] = 1.5
+# natural_key is shared with bin/results_summary.py (bin/summary_common.py); the figure style with every
+# BugBuster figure (bin/figure_style.py)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+from summary_common import natural_key  # noqa: E402
+import figure_style as fs  # noqa: E402
+from id_columns import read_table  # noqa: E402
+from motus_tables import is_unassigned, read_motus_table  # noqa: E402
+
+fs.setup()
+import matplotlib.pyplot as plt  # noqa: E402
+
+# Per profiler: plot title label, database column in Reads_report.csv, plot file
+PROFILERS = {
+    'kraken2': ('Kraken2', 'Kraken DB', 'Kraken_plot.png'),
+    'sourmash': ('Sourmash', 'Sourmash DB', 'sourmash_tax_classified_reads.png'),
+    'sylph': ('Sylph', 'Sylph DB', 'sylph_tax_classified_reads.png'),
+    # mOTUs' Classified is a share of marker-gene inserts, not of reads: its
+    # plot says so in its name, axis and legend
+    'motus': ('mOTUs', 'mOTUs DB', 'motus_assigned_marker_inserts.png'),
+}
 
 
 class TaxonomyReportGenerator:
@@ -34,7 +47,7 @@ class TaxonomyReportGenerator:
         Initialize the report generator.
         
         Args:
-            profiler: Taxonomic profiler used ('kraken2' or 'sourmash')
+            profiler: Taxonomic profiler used ('kraken2', 'sourmash', 'sylph' or 'motus')
             db_name: Database name for labeling
             output_dir: Output directory for reports and plots
         """
@@ -43,8 +56,8 @@ class TaxonomyReportGenerator:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
-        if self.profiler not in ['kraken2', 'sourmash']:
-            raise ValueError(f"Profiler must be 'kraken2' or 'sourmash', got '{profiler}'")
+        if self.profiler not in PROFILERS:
+            raise ValueError(f"Profiler must be one of {', '.join(PROFILERS)}, got '{profiler}'")
     
     def parse_kraken2_reports(self, report_files: List[Path]) -> pd.DataFrame:
         """
@@ -102,43 +115,99 @@ class TaxonomyReportGenerator:
 
         return pd.DataFrame(rows, columns=['Id', 'Kraken DB', 'Unclassified', 'Classified'])
     
-    def parse_sourmash_reports(self, report_files: List[Path]) -> pd.DataFrame:
+    def parse_per_sample_reports(self, report_files: List[Path]) -> pd.DataFrame:
         """
-        Parse Sourmash report TSV files.
+        Parse the per-sample report TSV files written by the SOURMASH and
+        SYLPH_PROFILE modules.
         
-        Expected format: Id, Sourmash DB, Unclassified, Classified
+        Expected format: Id, <Tool> DB, Unclassified, Classified (fractions);
+        any further column (SYLPH_PROFILE's 'Read pairs', used by
+        taxonomy_phyloseq.py) is dropped so it does not reach Reads_report.csv.
+        A report missing one of the four columns raises: skipping it would
+        leave that sample's classification blank in Reads_report.csv
         
         Args:
-            report_files: List of Sourmash report TSV files
+            report_files: List of per-sample report TSV files
             
         Returns:
-            DataFrame with combined Sourmash reports
+            DataFrame with combined reports
         """
+        label, db_col, _plot_name = PROFILERS[self.profiler]
+        columns = ['Id', db_col, 'Unclassified', 'Classified']
         all_reports = []
         
         for report_file in report_files:
             try:
-                df = pd.read_csv(
-                    report_file,
-                    sep='\t',
-                    dtype={
-                        'Id': str,
-                        'Sourmash DB': str,
-                        'Unclassified': float,
-                        'Classified': float
-                    }
-                )
-                all_reports.append(df)
+                # Id and the database label as text (NA, None or a digit-only
+                # label would otherwise become a missing value or a number)
+                df = read_table(report_file, ['Id', db_col], sep='\t')
+                df = df.astype({c: float for c in ('Unclassified', 'Classified') if c in df.columns})
             except Exception as e:
-                print(f"Warning: Failed to parse {report_file}: {e}", file=sys.stderr)
-                continue
+                # raise, as for a missing column below: skipping it left that
+                # sample's classification blank in Reads_report.csv with exit 0
+                # (roadmap Phase 21, RV12; review R6-11)
+                raise ValueError(f"{report_file} cannot be parsed as a {label} report: {e}") from e
+            missing = [c for c in columns if c not in df.columns]
+            if missing:
+                raise ValueError(f"{report_file} is missing report columns {missing} (expected {columns})")
+            all_reports.append(df[columns])
         
         if not all_reports:
-            raise ValueError("No valid Sourmash reports found")
+            raise ValueError(f"No valid {label} reports found")
         
         combined = pd.concat(all_reports, ignore_index=True)
         return combined
     
+    def parse_motus_profiles(self, report_files: List[Path]) -> pd.DataFrame:
+        """
+        Parse the MOTUS_PROFILE tables of every sample:
+        <id>_motus_<db>.motus.relab (relative abundances, the unassigned row
+        included) and <id>_motus_<db>.motus.mgc (one row per marker gene
+        cluster). <db> = --db-name, stripped as an exact suffix.
+
+        Unclassified is the unassigned row's share and Classified 1 minus it:
+        shares of the marker-gene inserts, not of the reads (a sample with no
+        mOTU has Classified 0). Marker inserts is the sum of INSERT_RAW over
+        the marker gene clusters: the number of inserts the profile rests on.
+
+        Returns:
+            DataFrame with columns Id, mOTUs DB, Unclassified, Classified,
+            Marker inserts
+        """
+        relab_suffix = f"_motus_{self.db_name}.motus.relab"
+        mgc_suffix = f"_motus_{self.db_name}.motus.mgc"
+        relabs = sorted(f for f in report_files if f.name.endswith('.motus.relab'))
+        mgcs = {}
+        for f in report_files:
+            if f.name.endswith('.motus.mgc'):
+                if not f.name.endswith(mgc_suffix) or f.name == mgc_suffix:
+                    raise ValueError(f"{f} is not named <sample>{mgc_suffix}")
+                mgcs[f.name[:-len(mgc_suffix)]] = f
+        if not relabs:
+            raise ValueError("No .motus.relab files among the mOTUs inputs")
+        rows = []
+        for relab in relabs:
+            if not relab.name.endswith(relab_suffix) or relab.name == relab_suffix:
+                raise ValueError(f"{relab} is not named <sample>{relab_suffix}")
+            sample = relab.name[:-len(relab_suffix)]
+            df = read_motus_table(relab)
+            total = df['value'].sum()
+            unassigned = df.loc[is_unassigned(df['motu']), 'value'].sum()
+            unclassified = unassigned / total if total > 0 else 1.0
+            if sample not in mgcs:
+                raise ValueError(f"No marker gene cluster table (<sample>{mgc_suffix}) for sample {sample}")
+            mgc = pd.read_csv(mgcs[sample], sep='\t', comment='#')
+            if 'INSERT_RAW' not in mgc.columns:
+                raise ValueError(f"{mgcs[sample]} has no INSERT_RAW column")
+            rows.append({
+                'Id': sample,
+                'mOTUs DB': self.db_name,
+                'Unclassified': round(float(unclassified), 6),
+                'Classified': round(1.0 - float(unclassified), 6),
+                'Marker inserts': int(round(float(mgc['INSERT_RAW'].sum()))),
+            })
+        return pd.DataFrame(rows, columns=['Id', 'mOTUs DB', 'Unclassified', 'Classified', 'Marker inserts'])
+
     def merge_with_reads_report(
         self,
         taxonomy_data: pd.DataFrame,
@@ -155,12 +224,21 @@ class TaxonomyReportGenerator:
             Merged DataFrame
         """
         try:
-            reads_report = pd.read_csv(reads_report_path)
+            # Id (and any earlier '... DB' label) as text: READS_REPORT wrote
+            # them as text, and pandas would read 001 back as 1
+            header = pd.read_csv(reads_report_path, nrows=0).columns
+            reads_report = read_table(reads_report_path, ['Id'] + [c for c in header if c.endswith(' DB')])
         except Exception as e:
             raise ValueError(
                 f"Required reads report {reads_report_path} is missing or "
                 f"unreadable: {e}"
             )
+        # A sample dropped by --min_read_sample has blank clean reads, which
+        # makes pandas read the column as floats: counts stay whole numbers
+        for col in reads_report.columns:
+            values = reads_report[col]
+            if pd.api.types.is_float_dtype(values) and values.isna().any() and (values.dropna() % 1 == 0).all():
+                reads_report[col] = values.astype('Int64')
         
         # Merge on 'Id' column
         # Use suffixes to handle any overlapping columns
@@ -192,12 +270,7 @@ class TaxonomyReportGenerator:
             output_path: Path for output PNG file
         """
         # Prepare data for plotting
-        if self.profiler == 'kraken2':
-            db_col = 'Kraken DB'
-            plot_title_prefix = 'Kraken2'
-        else:
-            db_col = 'Sourmash DB'
-            plot_title_prefix = 'Sourmash'
+        plot_title_prefix, db_col, _plot_name = PROFILERS[self.profiler]
         
         # Convert to long format for plotting
         plot_data = taxonomy_data.copy()
@@ -207,71 +280,52 @@ class TaxonomyReportGenerator:
             print(f"Warning: Missing classification columns, skipping plot", file=sys.stderr)
             return
         
-        # Convert percentages to proper format (0-1 scale if needed)
-        if plot_data['Classified'].max() > 1.0:
+        # kraken2's Classified/Unclassified are percentages (0-100), sylph's and
+        # sourmash's fractions: decide by the profiler, not by the values (a
+        # kraken2 run where every sample is <= 1% classified would otherwise
+        # be drawn as up to 100%)
+        if self.profiler == 'kraken2':
             plot_data['Classified'] = plot_data['Classified'] / 100.0
             plot_data['Unclassified'] = plot_data['Unclassified'] / 100.0
         
-        # Create figure
-        fig, ax = plt.subplots(figsize=(16, 8))
-        
-        # Get sample IDs and sort
-        samples = plot_data['Id'].unique()
-        y_positions = range(len(samples))
-        
-        # Plot stacked bars
-        unclassified_vals = []
-        classified_vals = []
-        
-        for sample in samples:
-            sample_data = plot_data[plot_data['Id'] == sample]
-            if len(sample_data) > 0:
-                unclassified_vals.append(sample_data['Unclassified'].iloc[0])
-                classified_vals.append(sample_data['Classified'].iloc[0])
-            else:
-                unclassified_vals.append(0)
-                classified_vals.append(0)
-        
-        # Create stacked horizontal bars
-        ax.barh(y_positions, classified_vals, color='#6baed6', 
-                edgecolor='black', linewidth=1.5, label='Classified')
-        ax.barh(y_positions, unclassified_vals, left=classified_vals, 
-                color='#d16678', edgecolor='black', linewidth=1.5, label='Unclassified')
-        
-        # Customize plot
-        ax.set_yticks(y_positions)
-        ax.set_yticklabels(samples, fontsize=18)
-        ax.set_xlabel('Reads Classified', fontsize=20)
-        ax.set_ylabel('Samples', fontsize=20)
-        
-        # Format x-axis as percentage
-        ax.set_xlim(0, 1.0)
-        ax.set_xticks([0, 0.25, 0.5, 0.75, 1.0])
-        ax.set_xticklabels(['0%', '25%', '50%', '75%', '100%'], fontsize=18)
-        
-        # Add legend
-        ax.legend(loc='upper right', fontsize=16, frameon=True)
-        
-        # Add grid
-        ax.grid(False)
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        
-        # Add title if multiple databases
+        # Samples top to bottom in natural order (V2 before V10); height and label size follow the sample count
+        samples = sorted(plot_data['Id'].unique(), key=natural_key)
+        n_samples = len(samples)
+        lay = fs.sample_layout(n_samples)
+        rows = plot_data.drop_duplicates('Id').set_index('Id').reindex(samples)
+        classified = rows['Classified'].fillna(0).values * 100
+        unclassified = rows['Unclassified'].fillna(0).values * 100
+        width = fs.width_class(n_samples)
+        fig, ax = plt.subplots(figsize=fs.figsize(width, n_samples * lay['cell_mm'] + 24), layout='constrained')
+        y = range(n_samples)
+        # mOTUs: shares of the marker-gene inserts, never of the reads
+        motus = self.profiler == 'motus'
+        ax.barh(y, classified, color=fs.CATEGORY[0], height=0.8, lw=0,
+                label='assigned to a mOTU' if motus else 'classified')
+        ax.barh(y, unclassified, left=classified, color=fs.NOT_DETECTED, height=0.8, lw=0,
+                label='unassigned' if motus else 'unclassified')
+        fs.sample_ticks(ax, samples, set(), 'y', lay['fs'])
+        ax.tick_params(axis='y', length=0)
+        ax.set_ylim(n_samples - 0.5, -0.5)
+        ax.set_xlim(0, 100)
+        ax.set_xlabel('% of marker-gene inserts' if motus else '% of reads')
+        db = ''
         if db_col in plot_data.columns:
-            db_names = plot_data[db_col].unique()
-            if len(db_names) > 1:
-                title = f'{plot_title_prefix} Classification Results'
-            else:
-                title = f'{plot_title_prefix} Classification Results - {db_names[0].upper()}'
-            ax.set_title(title, fontsize=22, pad=20)
-        
-        plt.tight_layout()
-        plt.savefig(output_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        
-        print(f"Created classification plot: {output_path}")
-    
+            db_names = plot_data[db_col].astype(str).unique()
+            db = db_names[0] if len(db_names) == 1 else ', '.join(db_names)
+        fig.legend(loc='outside lower center', ncol=2, handlelength=1.2,
+                   title=f'{plot_title_prefix}{f" ({db})" if db else ""}')
+        if motus:
+            source = pd.DataFrame({'sample': samples, 'pct_inserts_assigned': classified,
+                                   'pct_inserts_unassigned': unclassified,
+                                   'marker_inserts': rows['Marker inserts'].values})
+        else:
+            source = pd.DataFrame({'sample': samples, 'pct_classified': classified, 'pct_unclassified': unclassified})
+        if db:
+            source['database'] = db
+        fs.save(fig, output_path.parent, output_path.stem, source)
+        print(f"Created classification plot: {output_path.stem}.pdf / .svg / .png")
+
     def generate_report(
         self,
         report_files: List[Path],
@@ -290,8 +344,10 @@ class TaxonomyReportGenerator:
         # Parse reports based on profiler type
         if self.profiler == 'kraken2':
             taxonomy_data = self.parse_kraken2_reports(report_files)
+        elif self.profiler == 'motus':
+            taxonomy_data = self.parse_motus_profiles(report_files)
         else:
-            taxonomy_data = self.parse_sourmash_reports(report_files)
+            taxonomy_data = self.parse_per_sample_reports(report_files)
         
         print(f"Parsed {len(taxonomy_data)} records from {len(report_files)} report files")
         
@@ -304,10 +360,7 @@ class TaxonomyReportGenerator:
         print(f"Saved merged report: {output_csv}")
         
         # Create classification plot
-        if self.profiler == 'kraken2':
-            plot_name = 'Kraken_plot.png'
-        else:
-            plot_name = 'sourmash_tax_classified_reads.png'
+        plot_name = PROFILERS[self.profiler][2]
         
         plot_path = self.output_dir / plot_name
         
@@ -327,20 +380,29 @@ def parse_arguments():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Kraken2 reports
-  taxonomy_report.py --profiler kraken2 --reports *.report.tsv \\
-      --reads-report Reads_report.csv --db-name silva --output-dir .
+  # Kraken2 reports (nf-core KRAKEN2: <id>.kraken2.report.txt)
+  taxonomy_report.py --profiler kraken2 --reports *.kraken2.report.txt \\
+      --reads-report Reads_report.csv --db-name k2_standard --output-dir .
 
-  # Sourmash reports
-  taxonomy_report.py --profiler sourmash --reports *.report.tsv \\
+  # Sourmash reports (SOURMASH *_report.tsv)
+  taxonomy_report.py --profiler sourmash --reports *_report.tsv \\
       --reads-report Reads_report.csv --db-name gtdb --output-dir .
+
+  # Sylph reports (SYLPH_PROFILE *_report.tsv)
+  taxonomy_report.py --profiler sylph --reports *_report.tsv \\
+      --reads-report Reads_report.csv --db-name gtdb_r232 --output-dir .
+
+  # mOTUs (MOTUS_PROFILE <id>_motus_<db>.motus.relab and .motus.mgc): the assigned
+  # share of marker-gene inserts, not of reads
+  taxonomy_report.py --profiler motus --reports *.motus.relab *.motus.mgc \\
+      --reads-report Reads_report.csv --db-name v4.1 --output-dir .
         """
     )
     
     parser.add_argument(
         '--profiler',
         required=True,
-        choices=['kraken2', 'sourmash'],
+        choices=list(PROFILERS),
         help='Taxonomic profiler used'
     )
     

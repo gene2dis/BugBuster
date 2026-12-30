@@ -21,14 +21,16 @@ process BBMAP {
     tag "${meta.id}"
     label 'process_single'
     
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/bbmap:39.06--h92535d8_0' :
-        'quay.io/biocontainers/bbmap:39.06--h92535d8_0' }"
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
+        'https://depot.galaxyproject.org/singularity/bbmap:40.05--h09cc210_0' :
+        'quay.io/biocontainers/bbmap:40.05--h09cc210_0' }"
 
     // Publishing is configured in config/modules.config (withName: 'BBMAP')
 
     input:
-    tuple val(meta), path(reads), path(contigs)
+    // reads1/, reads2/, ...: a co-assembly pools samples whose files can have the
+    // same name (--quality_control false; roadmap Phase 41a, RX5)
+    tuple val(meta), path(reads, stageAs: 'reads?/*'), path(contigs)
 
     output:
     tuple val(meta), path(reads), path("${meta.id}_filtered_contigs.fa"), emit: contigs_with_reads
@@ -43,7 +45,10 @@ process BBMAP {
     script:
     prefix = meta.id
     def args = task.ext.args ?: ''
-    def min_length = task.ext.min_length ?: params.bbmap_length ?: 1000
+    // != null, not ?: (Groovy reads 0 as false, and 0 means no length filter);
+    // as Integer: numeric CLI params arrive as Strings on Nextflow >= 26.04
+    def min_length = (task.ext.min_length != null ? task.ext.min_length
+                      : params.bbmap_length != null ? params.bbmap_length : 1000) as Integer
     
     // Input validation
     if (!meta || !meta.id) {
@@ -81,12 +86,12 @@ process BBMAP {
     
     # Generate filter report
     cat > ${prefix}_filter_report.txt <<-REPORT
-sample_id\t${prefix}
-contigs_before_filter\t\${contigs_before}
-contigs_after_filter\t\${contigs_after}
-min_length_threshold\t${min_length}
-all_contigs_filtered\t\$([ \${contigs_after} -eq 0 ] && echo "TRUE" || echo "FALSE")
-REPORT
+    sample_id\t${prefix}
+    contigs_before_filter\t\${contigs_before}
+    contigs_after_filter\t\${contigs_after}
+    min_length_threshold\t${min_length}
+    all_contigs_filtered\t\$([ \${contigs_after} -eq 0 ] && echo "TRUE" || echo "FALSE")
+    REPORT
     
     # Log warning if all contigs were filtered
     if [ \${contigs_after} -eq 0 ]; then
@@ -99,40 +104,66 @@ REPORT
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        bbmap: \$(bbversion.sh 2>&1 | grep -o 'BBMap version.*' | sed 's/BBMap version //')
+        bbmap: \$(bbversion.sh 2>&1 | head -n 1)
     END_VERSIONS
     """
 
     stub:
     prefix = meta.id
+    // stub-only test hook: ext.stub_empty_ids lists assemblies whose stub
+    // contigs are written empty, as BBMAP writes them when every contig is
+    // below the length filter (tests/empty_assembly.nf.test with
+    // tests/empty_assembly.config; roadmap Phase 21, RV10)
+    if ((task.ext.stub_empty_ids ?: []).contains(meta.id)) {
+        """
+        # BBMap stats.sh's layout (run on the unfiltered contigs), so a consumer
+        # sees the same shape as from a real run (review R4-13)
+        stats_txt() {
+            printf 'A\\tC\\tG\\tT\\tN\\tIUPAC\\tOther\\tGC\\tGC_stdev\\n0.2500\\t0.2500\\t0.2500\\t0.2500\\t0.0000\\t0.0000\\t0.0000\\t0.5000\\t0.0100\\n\\n'
+            for k in scaffold contig; do printf 'Main genome %s total:           \\t%s\\n' "\$k" "\$1"; done
+            printf 'Main genome scaffold sequence total:\\t%s Mb\\nMain genome contig sequence total:  \\t%s Mb  \\t0.000%% gap\\n' "\$2" "\$2"
+            printf 'Main genome scaffold N/L50:         \\t%s\\nMain genome contig N/L50:           \\t%s\\n' "\$3" "\$3"
+            printf 'Max scaffold length:                \\t%s Kbp\\nMax contig length:                  \\t%s Kbp\\n' "\$4" "\$4"
+        }
+        : > ${prefix}_filtered_contigs.fa
+        stats_txt 3 0.002 2/700 0.800 > ${prefix}_contig.stats
+        printf 'sample_id\\t%s\\ncontigs_before_filter\\t3\\ncontigs_after_filter\\t0\\nmin_length_threshold\\t1000\\nall_contigs_filtered\\tTRUE\\n' ${prefix} > ${prefix}_filter_report.txt
+        printf '"%s":\\n    bbmap: 40.05\\n' "${task.process}" > versions.yml
+        """
+    } else {
     """
     # Create a minimal filtered contig file
     cat > ${prefix}_filtered_contigs.fa << 'EOF'
->filtered_contig_1 length=2000
-ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT
->filtered_contig_2 length=3500
-TGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCA
-EOF
+    >filtered_contig_1 length=2000
+    ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT
+    >filtered_contig_2 length=3500
+    TGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCA
+    EOF
     
-    # Create a minimal stats file
-    cat > ${prefix}_contig.stats << 'EOF'
-#name	length	gc
- filtered_contig_1	2000	0.50
-filtered_contig_2	3500	0.48
-EOF
+    # BBMap stats.sh's layout (run on the unfiltered contigs), so a consumer
+    # sees the same shape as from a real run (review R4-13)
+    stats_txt() {
+        printf 'A\\tC\\tG\\tT\\tN\\tIUPAC\\tOther\\tGC\\tGC_stdev\\n0.2500\\t0.2500\\t0.2500\\t0.2500\\t0.0000\\t0.0000\\t0.0000\\t0.5000\\t0.0100\\n\\n'
+        for k in scaffold contig; do printf 'Main genome %s total:           \\t%s\\n' "\$k" "\$1"; done
+        printf 'Main genome scaffold sequence total:\\t%s Mb\\nMain genome contig sequence total:  \\t%s Mb  \\t0.000%% gap\\n' "\$2" "\$2"
+        printf 'Main genome scaffold N/L50:         \\t%s\\nMain genome contig N/L50:           \\t%s\\n' "\$3" "\$3"
+        printf 'Max scaffold length:                \\t%s Kbp\\nMax contig length:                  \\t%s Kbp\\n' "\$4" "\$4"
+    }
+    stats_txt 10 0.012 3/2000 3.500 > ${prefix}_contig.stats
     
     # Create filter report
     cat > ${prefix}_filter_report.txt << 'EOF'
-sample_id	${prefix}
-contigs_before_filter	10
-contigs_after_filter	2
-min_length_threshold	1000
-all_contigs_filtered	FALSE
-EOF
+    sample_id	${prefix}
+    contigs_before_filter	10
+    contigs_after_filter	2
+    min_length_threshold	1000
+    all_contigs_filtered	FALSE
+    EOF
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        bbmap: 39.06
+        bbmap: 40.05
     END_VERSIONS
     """
+    }
 }

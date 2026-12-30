@@ -10,9 +10,12 @@ nextflow_pipeline {
     script "../main.nf"
 
     test("Run with test profile - QC only") {
+        // The committed reads (TestData.localSamplesheet): the first 500 pairs
+        // of the nf-core reads assets/test_samplesheet.csv points to, so the
+        // test downloads nothing (roadmap Phase 25, RV27; review R8-11)
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
                 quality_control    = true
                 assembly_mode      = "none"
@@ -46,7 +49,9 @@ nextflow_pipeline {
         }
     }
 
-    test("QC processes singleton reads end-to-end") {
+    test("QC processes singleton reads end-to-end (--read_aligner bowtie2)") {
+        // Runs the bowtie2 fallback; the default aligner (bwa-mem3) runs the
+        // same fixtures in the next test.
         // Regression test for audit items #2, #9, #16:
         // - #9: the singleton (s) column must survive QC (single-end fastp ->
         //   decontamination -> emitted clean reads), not be silently dropped
@@ -69,6 +74,7 @@ nextflow_pipeline {
                 }()
                 output = "${outputDir}"
                 quality_control    = true
+                read_aligner       = "bowtie2"
                 assembly_mode      = "none"
                 taxonomic_profiler = "none"
                 custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
@@ -96,20 +102,379 @@ nextflow_pipeline {
             assert r2_clean.linesGzip.size() == 6 * 4
             assert s_clean.linesGzip.size() == 4 * 4
 
-            // The summary must carry the singleton accounting columns
-            def report_text = path("${outputDir}/01_quality_control/summary/Reads_report.csv").text
-            assert report_text.contains("singleton_test")
-            assert report_text.toLowerCase().contains("singleton")
+            // The summary must carry the singleton accounting columns: their
+            // exact names and the sample's counts (reads: 10 pairs, 6 clean;
+            // singletons: 10, all kept by fastp, 4 clean). The old check
+            // matched the sample id 'singleton_test' itself and could not
+            // fail (roadmap Phase 25, RV26; review R8-27)
+            def report_lines = path("${outputDir}/01_quality_control/summary/Reads_report.csv").readLines()
+            assert report_lines[0] == "Id,Raw reads,Fastp,Clean reads (contaminants removed),Raw singletons,Fastp singletons,Clean singletons (contaminants removed)"
+            assert report_lines[1] == "singleton_test,20,20,12,10,10,4"
 
-            // Audit #14: the FASTP_SINGLETON selector must carry the knob too
+            // Audit #14: the NFCORE_FASTP_SINGLETON selector must carry the knob too
             def singleton_json = path("${outputDir}/01_quality_control/fastp/singleton_test/singleton_test_Singleton.fastp.json")
             assert singleton_json.exists()
             assert singleton_json.text.contains("--qualified_quality_phred 20")
         }
     }
 
+    test("QC with the default aligner (bwa-mem3) removes host reads end-to-end") {
+        // No read_aligner: tests the default. Same fixtures and counts as the
+        // bowtie2 singleton test above
+        // (10 pairs, 4 host-derived; 10 singletons, 6 host-derived): the host
+        // pairs have both mates on the host, so the strict bwa-mem3 policy
+        // (pair clean only when both mates are unmapped) keeps the same 6.
+        when {
+            params {
+                input = {
+                    def sheet = new File("${outputDir}", "singleton_samplesheet.csv")
+                    sheet.parentFile.mkdirs()
+                    def reads_dir = "${projectDir}/tests/data/reads"
+                    sheet.text = "sample,r1,r2,s\n" +
+                        "singleton_test,${reads_dir}/singleton_test_R1.fastq.gz," +
+                        "${reads_dir}/singleton_test_R2.fastq.gz," +
+                        "${reads_dir}/singleton_test_S.fastq.gz\n"
+                    sheet.absolutePath
+                }()
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                store_clean_reads = true
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_BUILD_COMBINED") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_DECONTAMINATE") } == 1
+            assert !workflow.trace.tasks().any { task -> task.name.contains("BOWTIE2") }
+
+            def clean_dir = "${outputDir}/clean_reads/singleton_test"
+            assert path("${clean_dir}/singleton_test_R1_clean.fastq.gz").linesGzip.size() == 6 * 4
+            assert path("${clean_dir}/singleton_test_R2_clean.fastq.gz").linesGzip.size() == 6 * 4
+            assert path("${clean_dir}/singleton_test_Singleton_clean.fastq.gz").linesGzip.size() == 4 * 4
+
+            // The combined index is published to the database storage
+            assert path("${outputDir}/../databases/bwamem3_index/contaminants_index/contaminants.bwt.2bit.64").exists()
+
+            def report_text = path("${outputDir}/01_quality_control/summary/Reads_report.csv").text
+            assert report_text.contains("singleton_test")
+        }
+    }
+
+    test("QC builds the decontamination index from a comma-separated custom_host_fasta list") {
+        // The host mock (phage lambda) split into two FASTAs, one gzipped, passed
+        // as "a.fasta, b.fasta.gz": the counts above hold only if both halves
+        // reach the index
+        when {
+            params {
+                input = {
+                    def sheet = new File("${outputDir}", "singleton_samplesheet.csv")
+                    sheet.parentFile.mkdirs()
+                    def reads_dir = "${projectDir}/tests/data/reads"
+                    sheet.text = "sample,r1,r2,s\n" +
+                        "singleton_test,${reads_dir}/singleton_test_R1.fastq.gz," +
+                        "${reads_dir}/singleton_test_R2.fastq.gz," +
+                        "${reads_dir}/singleton_test_S.fastq.gz\n"
+                    sheet.absolutePath
+                }()
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = {
+                    def lines = new File("${projectDir}/tests/data/decontamination/host_mock.fasta").readLines()
+                    def seq = lines.drop(1).join('')
+                    def half = (int) (seq.length() / 2)
+                    def a = new File("${outputDir}", "host_part_a.fasta")
+                    a.parentFile.mkdirs()
+                    a.text = ">host_part_a\n" + seq.substring(0, half) + "\n"
+                    def b = new File("${outputDir}", "host_part_b.fasta.gz")
+                    new java.util.zip.GZIPOutputStream(new FileOutputStream(b)).withWriter { w ->
+                        w << ">host_part_b\n" << seq.substring(half) << "\n"
+                    }
+                    "${a.absolutePath}, ${b.absolutePath}"
+                }()
+                store_clean_reads = true
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def clean_dir = "${outputDir}/clean_reads/singleton_test"
+            assert path("${clean_dir}/singleton_test_R1_clean.fastq.gz").linesGzip.size() == 6 * 4
+            assert path("${clean_dir}/singleton_test_Singleton_clean.fastq.gz").linesGzip.size() == 4 * 4
+        }
+    }
+
+    test("Rejects a Bowtie2 custom_decontamination_index under the default aligner (bwa-mem3)") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                custom_decontamination_index = "${projectDir}/tests/data/woltka/db/databases/bowtie2"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("It holds a Bowtie2 index")
+            assert console_out.contains("--read_aligner bowtie2")
+        }
+    }
+
+    test("Rejects a bwa-mem3 custom_decontamination_index under --read_aligner bowtie2") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                read_aligner       = "bowtie2"
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                // The layout the pipeline publishes under the default aligner
+                custom_decontamination_index = {
+                    def dir = new File("${outputDir}", "bwamem3_index/contaminants_index")
+                    dir.mkdirs()
+                    ['amb', 'ann', 'bwt.2bit.64', 'pac'].each { ext -> new File(dir, "contaminants.${ext}").text = '' }
+                    dir.absolutePath
+                }()
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("needs --custom_decontamination_index to be a directory with a Bowtie2 index")
+            assert console_out.contains("It holds a bwa-mem3/bwa-mem2 index")
+        }
+    }
+
+    test("Stub run wires --read_aligner bwamem3 under per-sample assembly") {
+        // One contig index and one alignment per sample feed binning and
+        // gene counting; no bowtie2 task may run
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control         = true
+                read_aligner            = "bwamem3"
+                assembly_mode           = "assembly"
+                include_binning         = true
+                binners                 = "semibin,metabat2"
+                contig_level_functional = true
+                microbecensus           = false
+                functional_cazy         = false
+                taxonomic_profiler      = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !workflow.trace.tasks().any { task -> task.name.contains("BOWTIE2") }
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_DECONTAMINATE") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_INDEX (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_SAMTOOLS (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("CALCULATE_DEPTH") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 2
+            // MAG depth per sample in per-sample mode too (roadmap Phase 15, B1)
+            assert workflow.trace.tasks().count { task -> task.name.contains("BIN_DEPTH") } == 2
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/coverage/test_sample1_bin_depth.tsv").exists()
+            // The index built from the custom FASTAs is copied to databases_dir,
+            // under stub/ in a -stub run (roadmap RV14, R2-05), never where a real
+            // run's copy goes; no database is published under the output
+            assert path("${outputDir}/../databases/stub/bwamem3_index/contaminants_index").exists()
+            // Registry database releases reach software_versions.yml (review R2-08)
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("gtdbtk_db: GTDB release 232 GTDB-TK version")
+            assert vtext.contains("checkm2_db: Checkm2 database version 3")
+            assert !path("${outputDir}/../databases/bwamem3_index").exists()
+            assert TestData.databaseFolders(outputDir) == []
+        }
+    }
+
+    test("Stub run wires --read_aligner bwamem3 under co-assembly") {
+        // The co-assembly index is built ONCE and shared by the per-sample
+        // alignments (one per sample, issue #28): their merge is the pooled
+        // BAM, and the same BAMs give MetaBAT2 its depths, count genes and
+        // give bin depth (CALCULATE_DEPTH's jgi table + BIN_DEPTH, no remap)
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control         = true
+                read_aligner            = "bwamem3"
+                assembly_mode           = "coassembly"
+                include_binning         = true
+                binners                 = "semibin,metabat2"
+                contig_level_functional = true
+                microbecensus           = false
+                functional_cazy         = false
+                taxonomic_profiler      = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !workflow.trace.tasks().any { task -> task.name.contains("BOWTIE2") }
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_INDEX (") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_SAMTOOLS (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SAMTOOLS_MERGE") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 2
+            // MAG depth: one BIN_DEPTH task over the co-assembly's jgi table,
+            // one table per sample (roadmap Phase 15, B1)
+            assert workflow.trace.tasks().count { task -> task.name.contains("BIN_DEPTH") } == 1
+            assert path("${outputDir}/04_binning/coassembly/coverage/test_sample1_bin_depth.tsv").exists()
+            assert path("${outputDir}/04_binning/coassembly/coverage/test_sample2_bin_depth.tsv").exists()
+            assert workflow.trace.tasks().count { task -> task.name.contains("CALCULATE_DEPTH") } == 1
+            assert path("${outputDir}/04_binning/coassembly/summary").exists()
+        }
+    }
+
+    test("Stub run wires the bowtie2 fallback under per-sample assembly") {
+        // --read_aligner bowtie2: one bowtie2 index + alignment task per
+        // sample feeds binning and gene counting; no bwa-mem3 task may run
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control         = true
+                read_aligner            = "bowtie2"
+                assembly_mode           = "assembly"
+                include_binning         = true
+                binners                 = "semibin,metabat2"
+                contig_level_functional = true
+                microbecensus           = false
+                functional_cazy         = false
+                taxonomic_profiler      = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !workflow.trace.tasks().any { task -> task.name.contains("BWAMEM3") }
+            assert workflow.trace.tasks().count { task -> task.name.contains("BOWTIE2_BUILD_COMBINED") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("BOWTIE2_DECONTAMINATE") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("BOWTIE2_SAMTOOLS (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("CALCULATE_DEPTH") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 2
+            // MAG depth per sample in per-sample mode too (roadmap Phase 15, B1)
+            assert workflow.trace.tasks().count { task -> task.name.contains("BIN_DEPTH") } == 2
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/coverage/test_sample1_bin_depth.tsv").exists()
+        }
+    }
+
+    test("Stub run wires the bowtie2 fallback under co-assembly") {
+        // --read_aligner bowtie2: the same single alignment per sample as
+        // bwa-mem3 (merged into the pooled BAM), and bin depth from those BAMs
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control         = true
+                read_aligner            = "bowtie2"
+                assembly_mode           = "coassembly"
+                include_binning         = true
+                binners                 = "semibin,metabat2"
+                contig_level_functional = true
+                microbecensus           = false
+                functional_cazy         = false
+                taxonomic_profiler      = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !workflow.trace.tasks().any { task -> task.name.contains("BWAMEM3") }
+            assert workflow.trace.tasks().count { task -> task.name.contains("BOWTIE2_SAMTOOLS (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SAMTOOLS_MERGE") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 2
+            // MAG depth: one BIN_DEPTH task over the co-assembly's jgi table,
+            // one table per sample (roadmap Phase 15, B1)
+            assert workflow.trace.tasks().count { task -> task.name.contains("BIN_DEPTH") } == 1
+            assert path("${outputDir}/04_binning/coassembly/coverage/test_sample1_bin_depth.tsv").exists()
+            assert path("${outputDir}/04_binning/coassembly/coverage/test_sample2_bin_depth.tsv").exists()
+            assert path("${outputDir}/04_binning/coassembly/summary").exists()
+        }
+    }
+
+    test("A binner named twice runs once, without Binette") {
+        // roadmap Phase 20, RV4: BINNING counted metabat2,metabat2 as two
+        // binners, turned Binette on and waited for a second bin set that never
+        // came (no refined bins, no CheckM2); parseBinners removes the repeat
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = false
+                nonpareil          = false
+                assembly_mode      = "assembly"
+                include_binning    = true
+                binners            = "metabat2,metabat2"
+                taxonomic_profiler = "none"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def count = { name -> workflow.trace.tasks().count { task -> task.name.contains(name) } }
+            assert count("BINNING:METABAT2 (") == 2
+            assert count("BINETTE") == 0
+            assert count("CHECKM2_BATCH") == 1
+            assert count("GTDB_TK_BATCH") == 1
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("Binners              : metabat2\n")
+            // one binner: its bins are the final ones, published without --publish_intermediates
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/raw_bins/metabat2/test_sample1_metabat_bins/test_sample1_metabat_bin.1.fa").exists()
+            assert !path("${outputDir}/03_assembly/per_sample/test_sample1/test_sample1_contigs.fa").exists()
+        }
+    }
+
     test("Stub run publishes assembly and binning outputs") {
-        // Pins the config-side publishing for BBMAP and METAWRAP
+        // Pins the config-side publishing for BBMAP and BINETTE
         // (config/modules.config withName blocks): their outputs must land in
         // the numbered layout. Guards the removal of the dead module-level
         // publishDir mode 'move' blocks (audit #23) and any future selector
@@ -118,12 +483,13 @@ nextflow_pipeline {
 
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
                 quality_control    = true
                 assembly_mode      = "assembly"
                 include_binning    = true
                 binners            = "semibin,metabat2"
+                publish_intermediates = true  // metabat2_args.txt is read below
                 taxonomic_profiler = "none"
                 custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
                 custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
@@ -135,14 +501,17 @@ nextflow_pipeline {
         then {
             assert workflow.success
             assert workflow.trace.tasks().any { task -> task.name.contains("BBMAP") }
-            assert workflow.trace.tasks().any { task -> task.name.contains("METAWRAP") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("BINETTE") }
 
             // BBMAP outputs published to the numbered assembly layout
             assert path("${outputDir}/03_assembly/per_sample/test_sample1/test_sample1_filtered_contigs.fa").exists()
             assert path("${outputDir}/03_assembly/per_sample/test_sample1/test_sample1_contig.stats").exists()
 
-            // METAWRAP refined bins published to the numbered binning layout
-            assert path("${outputDir}/04_binning/per_sample/test_sample1/refined_bins/test_sample1_metawrap_50_10_bins").exists()
+            // BINETTE refined bins published to the numbered binning layout
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/refined_bins/test_sample1_binette_bins").exists()
+            // Unset cutoffs reach Binette as 50 / 10 (the stub records them)
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/refined_bins/test_sample1_binette_bins/binette_args.txt")
+                .text.contains("--min_completeness 50 --max_contamination 10")
 
             // Audit #14: the single METABAT2 selector must deliver the FULL
             // arg set; the previously winning selector dropped these three.
@@ -159,6 +528,66 @@ nextflow_pipeline {
             def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
             assert vtext.contains("megahit:")
             assert vtext.contains("metabat2:")
+            // Pins the GTDB-Tk container/stub version bump in lockstep
+            assert vtext.contains("gtdbtk: 2.8.0")
+            // The database processes record the tools that download and
+            // format the databases (roadmap Phase 29, CL1; issue #24)
+            assert vtext.contains('"PREPARE_DATABASES:FORMAT_CHECKM2_DB":\n    tar: 1.35\n    wget: 1.21.4\n') ||
+                vtext.contains('"PREPARE_DATABASES:FORMAT_CHECKM2_DB":\n    wget: 1.21.4\n    tar: 1.35\n')
+            assert vtext.contains('"PREPARE_DATABASES:DOWNLOAD_GTDBTK_DB":')
+            assert !vtext.contains("not recorded")
+            // Every versions.yml heredoc must close: a script line below the
+            // block's base indentation left END_VERSIONS indented, so the
+            // terminator was written into versions.yml and the aggregate was
+            // invalid YAML
+            assert !vtext.contains("END_VERSIONS")
+            assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map
+
+            // T7 off-path: binning with 2 binners but WITHOUT
+            // --mag_level_functional must run no Bakta and publish no mags/
+            assert workflow.trace.tasks().count { task -> task.name.contains("BAKTA") } == 0
+            assert !path("${outputDir}/07_functional_annotation/mags").exists()
+
+            // CheckM2 / GTDB-Tk batch reports are routed per sample by saveAs
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/quality/checkm2/test_sample1_semibin_quality_report.tsv").exists()
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/taxonomy/gtdbtk/test_sample1_gtdbtk_bac120.tsv").exists()
+            assert !path("${outputDir}/04_binning/coassembly").exists()
+        }
+    }
+
+    test("Stub run publishes co-assembly binning outputs") {
+        // Co-assembly binning results all live under 04_binning/coassembly/:
+        // the CheckM2 / GTDB-Tk batch reports used to land in
+        // 04_binning/per_sample/coassembly/, away from the bins they describe.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "coassembly"
+                include_binning    = true
+                binners            = "semibin,metabat2"
+                taxonomic_profiler = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert path("${outputDir}/04_binning/coassembly/refined_bins").exists()
+            assert path("${outputDir}/04_binning/coassembly/summary").exists()
+            assert path("${outputDir}/04_binning/coassembly/quality/checkm2/coassembly_semibin_quality_report.tsv").exists()
+            assert path("${outputDir}/04_binning/coassembly/taxonomy/gtdbtk/coassembly_gtdbtk_bac120.tsv").exists()
+            assert !path("${outputDir}/04_binning/per_sample").exists()
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert !vtext.contains("END_VERSIONS")
+            assert new org.yaml.snakeyaml.Yaml().load(vtext) instanceof Map
         }
     }
 
@@ -174,7 +603,7 @@ nextflow_pipeline {
 
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
                 quality_control    = true
                 assembly_mode      = "assembly"
@@ -192,18 +621,237 @@ nextflow_pipeline {
             assert workflow.trace.tasks().any { task -> task.name.contains("DEEPARG_CONTIGS") }
             assert workflow.trace.tasks().any { task -> task.name.contains("ARG_CONTIG_LEVEL_REPORT") }
             assert workflow.trace.tasks().any { task -> task.name.contains("ARG_BLOBPLOT") }
+            // Contig taxonomy from Metabuli (Phase 9b; no megablast), its
+            // database downloaded and its taxdump given to BlobTools
+            assert workflow.trace.tasks().any { task -> task.name.contains("FORMAT_METABULI_DB") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("METABULI_CLASSIFY") }
+            // "BLOBTOOLS (": the per-sample task, not BLOBTOOLS_NODESDB
+            assert workflow.trace.tasks().any { task -> task.name.contains("BLOBTOOLS (") }
+            // the taxdump parsed into BlobTools' nodesDB once, not per sample (S1)
+            assert workflow.trace.tasks().count { task -> task.name.startsWith("BLOBTOOLS_NODESDB") } == 1
+            assert !workflow.trace.tasks().any { task -> task.name.contains("BLAST") }
+            assert path("${outputDir}/06_contig_taxonomy/metabuli/test_sample1/test_sample1_classifications.tsv").exists()
 
             // DeepARG contig predictions published to the documented layout (audit #23)
             assert path("${outputDir}/05_arg_prediction/contig_level/deeparg/test_sample1/test_sample1_contigs_deep_arg.out.mapping.ARG").exists()
             assert path("${outputDir}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv").exists()
+            // argNorm maps each assembly's DeepARG hits to CARD AROs, published
+            // beside them; the summary gets the K-MARVEL CARD database for their
+            // families and tiers without running K-MARVEL (roadmap Phase 27b)
+            assert workflow.trace.tasks().count { task -> task.name.startsWith("ARGNORM_DEEPARG") } == 2
+            assert path("${outputDir}/05_arg_prediction/contig_level/deeparg/test_sample1/test_sample1.deeparg.argnorm.tsv").exists()
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_KMARVEL_DB") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.startsWith("KMARVEL") } == 0
 
-            // PRODIGAL_CONTIGS ORFs published to the documented layout (audit #28:
-            // the duplicate selector's '*contigs*' pattern matched no output and
-            // overrode the real publishDir, so nothing was ever published)
-            assert path("${outputDir}/05_arg_prediction/contig_level/prodigal/test_sample1/test_sample1.faa.gz").exists()
+            // Shared PYRODIGAL gene calling ran and its ORFs are published to
+            // the documented layout (design doc Q6/Q9: gene calling moved from
+            // 05_arg_prediction/contig_level/prodigal/ to
+            // 07_functional_annotation/gene_calling/)
+            assert workflow.trace.tasks().any { task -> task.name.contains("PYRODIGAL") }
+            assert path("${outputDir}/07_functional_annotation/gene_calling/test_sample1/test_sample1.faa.gz").exists()
 
             // Contig filtering summary published to pipeline_info (audit #23)
             assert path("${outputDir}/pipeline_info/contig_filtering_summary.txt").exists()
+        }
+    }
+
+    test("Stub run wires geNomad into the contig table and the summary") {
+        // Phase 9b (L6 d): --genomad_prediction runs nf-core genomad/endtoend (NFCORE_GENOMAD_ENDTOEND)
+        // (1.13.0 image from config/modules.config) on each assembly with the
+        // pinned database, publishes its output directory and feeds its
+        // tables (plus the Pyrodigal GFF) to ARG_CONTIG_LEVEL_REPORT, whose
+        // table reaches RESULTS_SUMMARY
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "assembly"
+                taxonomic_profiler = "none"
+                contig_tax_and_arg = true
+                genomad_prediction = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().any { task -> task.name.contains("FORMAT_GENOMAD_DB") }
+            assert workflow.trace.tasks().count { task -> task.name.contains("NFCORE_GENOMAD_ENDTOEND") } == 2
+            assert workflow.trace.tasks().any { task -> task.name.contains("ARG_CONTIG_LEVEL_REPORT") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("RESULTS_SUMMARY") }
+            assert path("${outputDir}/06_contig_taxonomy/genomad/test_sample1/test_sample1_filtered_contigs_summary/test_sample1_filtered_contigs_plasmid_summary.tsv").exists()
+            def versions = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert versions.contains("NFCORE_GENOMAD_ENDTOEND")
+            assert versions.contains("genomad: 1.13.0")
+        }
+    }
+
+    test("Rejects genomad_prediction with assembly_mode none") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode      = "none"
+                genomad_prediction = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--genomad_prediction requires an assembly")
+        }
+    }
+
+    test("Rejects the removed custom_blast_db param") {
+        // Phase 9b: Metabuli replaced megablast against nt and the BLAST and
+        // taxdump params were removed; an old command line must abort at
+        // startup instead of running without them
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode      = "assembly"
+                contig_tax_and_arg = true
+                custom_blast_db    = "/no/such/blast_db"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("custom_blast_db")
+        }
+    }
+
+    test("Stub run wires the contig functional annotation branch (assembly mode)") {
+        // Wiring test for design doc T2/T3: eggNOG two-stage annotation plus
+        // featureCounts gene quantification compose end-to-end under
+        // per-sample assembly, under the docker CI profile (the docker path
+        // uses the pipeline-built eggNOG-mapper image). The counting BAM
+        // comes from BWAMEM3_SAMTOOLS (default aligner) via the gate extended with
+        // contig_level_functional (Q1) - binning and contig_tax_and_arg are
+        // both off here to prove the branch produces its own BAM.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control         = true
+                assembly_mode           = "assembly"
+                taxonomic_profiler      = "none"
+                contig_level_functional = true
+                // Read branch alongside (T8a): pins coexistence with the
+                // contig branch, the shared MicrobeCensus, and the
+                // --custom_woltka_db path (committed WoLr2-layout fixture)
+                read_level_functional   = "woltka"
+                custom_woltka_db        = "${projectDir}/tests/data/woltka/db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().any { task -> task.name.contains("BWAMEM3_SAMTOOLS") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("EGGNOG_MAPPER_SEARCH") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("EGGNOG_MAPPER_ANNOTATE") }
+            // One counting task per sample, one study-level aggregation (T4),
+            // one MicrobeCensus per sample (T5, on by default with the branch)
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_FUNCTIONS") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 2
+            // dbCAN CAZy branch (T6, on by default with the branch): one
+            // RUN_DBCAN per sample plus its database download
+            assert workflow.trace.tasks().count { task -> task.name.contains("RUN_DBCAN") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_DBCAN_DB") } == 1
+            // COG definitions table for the COG-id -> category mapping (Q16),
+            // ONE task shared by the contig branch and the woltka backend (Q14)
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_COG_DB") } == 1
+
+            // Published to the documented layout (design doc Section 9.1)
+            assert path("${outputDir}/07_functional_annotation/gene_abundance/test_sample1/test_sample1.featureCounts.txt").exists()
+            assert path("${outputDir}/07_functional_annotation/gene_abundance/test_sample1/test_sample1.featureCounts.txt.summary").exists()
+            assert path("${outputDir}/07_functional_annotation/summary/gene_abundance.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/microbecensus/test_sample1/test_sample1.ags.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/summary/ags_and_ge.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/dbcan/test_sample1/test_sample1.overview.tsv").exists()
+
+            // Read branch (T8a) next to the contig branch: MicrobeCensus is
+            // shared (still 2 tasks, not 4), the custom DB skips the download,
+            // and the read tables are separate files from the contig ones
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA_CLASSIFY") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_WOLTKA_DB") } == 0
+            assert path("${outputDir}/07_functional_annotation/summary/function_abundance.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/summary/read_function_abundance.tsv").exists()
+        }
+    }
+
+    test("Stub run wires the contig functional annotation branch (coassembly mode)") {
+        // Wiring test for design doc T3/Q1 coassembly handling: the branch
+        // counts each sample's alignment against the co-assembly
+        // (BWAMEM3_SAMTOOLS, one per sample) against the single shared
+        // co-assembly GFF; without binning no pooled BAM is merged.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control         = true
+                assembly_mode           = "coassembly"
+                taxonomic_profiler      = "none"
+                contig_level_functional = true
+                // Off-switch wiring (T5): no MICROBECENSUS tasks, and the
+                // aggregation must still run on an empty ags list (the
+                // assembly-mode test above covers the on-path: 2 tasks)
+                microbecensus           = false
+                // Off-switch wiring (T6, Q13 discipline for a default-true
+                // toggle): no RUN_DBCAN tasks and no dbCAN database download;
+                // the aggregation must still run on an empty dbcan list (the
+                // assembly-mode test above covers the on-path)
+                functional_cazy         = false
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            // One per-sample alignment and one counting task per sample,
+            // against the single co-assembly gene set
+            assert workflow.trace.tasks().count { task -> task.name.contains("BWAMEM3_SAMTOOLS (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SAMTOOLS_MERGE") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("PYRODIGAL") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_FUNCTIONS") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("RUN_DBCAN") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_DBCAN_DB") } == 0
+            assert !path("${outputDir}/07_functional_annotation/microbecensus").exists()
+            assert !path("${outputDir}/07_functional_annotation/dbcan").exists()
+            assert path("${outputDir}/07_functional_annotation/summary/ags_and_ge.tsv").exists()
+            // Read branch off by default (T8a)
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA") } == 0
+            assert !path("${outputDir}/07_functional_annotation/reads").exists()
+
+            // Gene calling keyed by the coassembly meta; counts keyed per sample
+            assert path("${outputDir}/07_functional_annotation/gene_calling/coassembly/coassembly.faa.gz").exists()
+            assert path("${outputDir}/07_functional_annotation/gene_abundance/test_sample1/test_sample1.featureCounts.txt").exists()
+            assert path("${outputDir}/07_functional_annotation/gene_abundance/test_sample2/test_sample2.featureCounts.txt").exists()
         }
     }
 
@@ -216,7 +864,7 @@ nextflow_pipeline {
 
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
                 quality_control    = true
                 assembly_mode      = "assembly"
@@ -233,22 +881,98 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            assert workflow.trace.tasks().any { task -> task.name.contains("DEEPARG_BINS") }
+            // M8 (Phase 9b): the bins' ARGs come from DEEPARG_CONTIGS on the
+            // assembly's Pyrodigal proteins, split by bin; no per-bin
+            // Prodigal or DeepARG run
+            assert workflow.trace.tasks().any { task -> task.name.contains("PYRODIGAL") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("DEEPARG_CONTIGS") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("BIN_CONTIG_LABELS") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("BIN_ARG_SPLIT") }
+            assert !workflow.trace.tasks().any { task -> task.name.contains("DEEPARG_BINS") || task.name.contains("PRODIGAL_BINS") }
             assert workflow.trace.tasks().any { task -> task.name.contains("ARG_FASTA_FORMATTER") }
             assert workflow.trace.tasks().any { task -> task.name.contains("CLUSTERING") }
+            assert path("${outputDir}/05_arg_prediction/bin_level/deeparg/test_sample1/test_sample1_deeparg_results").exists()
+            assert path("${outputDir}/05_arg_prediction/bin_level/proteins/test_sample1/test_sample1_bins_proteins").exists()
+            // the ARG FASTAs CLUSTERING reads sit next to the clusters, not
+            // in a top-level arg/ (conf/base.config's default publishDir)
+            assert path("${outputDir}/05_arg_prediction/bin_level/arg_fasta/test_sample1/test_sample1_stub_ARGs.faa").exists()
+            assert !path("${outputDir}/arg").exists()
         }
     }
 
-    test("Stub run wires the read-level KARGA/KARGVA/ARGs-OAP path") {
-        // First test coverage of --read_arg_prediction (added with audit #18's
-        // KARGVA heap / KARGA containerOptions fixes): pins that the
-        // ARGS_OAP + KARGVA -> KARGA -> ARG_NORM_REPORT chain composes and
-        // the mapped-genes reports publish to the documented layout.
+    test("Stub run wires the read-level ARGs-OAP path") {
+        // --args_oap_prediction alone: ARGS_OAP runs, the other read-level ARG
+        // tools (own switches, roadmap M3) stay off, and no deprecation warning
         options "-stub"
 
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = true
+                assembly_mode       = "none"
+                taxonomic_profiler  = "none"
+                args_oap_prediction = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("ARGS_OAP (") } == 2
+            // FORMAT_KMARVEL_DB runs for the summary's argNorm tiers (roadmap Phase 27b), K-MARVEL itself does not
+            assert workflow.trace.tasks().count { task -> task.name.contains("RGI_") || (task.name.contains("KMARVEL") && !task.name.contains("FORMAT_KMARVEL_DB")) } == 0
+            assert path("${outputDir}/05_arg_prediction/read_level/args_oap/test_sample1_args_oap/metadata.txt").exists()
+            assert path("${outputDir}/05_arg_prediction/read_level/args_oap_summary/args_oap_long.tsv").exists()
+            assert path("${outputDir}/05_arg_prediction/read_level/args_oap_summary/args_oap_cells.tsv").exists()
+            assert !path("${outputDir}/../meta/nextflow.log").text.contains("--read_arg_prediction is deprecated")
+            // argNorm on each sample's SARG hits (roadmap Phase 27b), and the
+            // K-MARVEL CARD database for the summary, with K-MARVEL itself off
+            assert workflow.trace.tasks().count { task -> task.name.startsWith("ARGNORM_SARG") } == 2
+            assert path("${outputDir}/05_arg_prediction/read_level/args_oap/argnorm/test_sample1.args_oap.argnorm.tsv").exists()
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_KMARVEL_DB") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.startsWith("KMARVEL") } == 0
+        }
+    }
+
+    test("Stub run: ARGs-OAP without the summary prepares no CARD database") {
+        // the K-MARVEL CARD database serves argNorm's tiers in the summary
+        // only (argNormCardNeeded()): off with --results_summary false
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = true
+                assembly_mode       = "none"
+                taxonomic_profiler  = "none"
+                args_oap_prediction = true
+                results_summary     = false
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.startsWith("ARGNORM_SARG") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_KMARVEL_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("RESULTS_SUMMARY") } == 0
+        }
+    }
+
+    test("Stub run: deprecated --read_arg_prediction runs ARGs-OAP with a warning") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
                 quality_control     = true
                 assembly_mode       = "none"
@@ -263,13 +987,40 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            assert workflow.trace.tasks().any { task -> task.name.contains("ARGS_OAP") }
-            assert workflow.trace.tasks().any { task -> task.name.contains("KARGVA") }
-            assert workflow.trace.tasks().any { task -> task.name.contains("KARGA") }
-            assert workflow.trace.tasks().any { task -> task.name.contains("ARG_NORM_REPORT") }
+            assert workflow.trace.tasks().count { task -> task.name.contains("ARGS_OAP (") } == 2
+            // FORMAT_KMARVEL_DB runs for the summary's argNorm tiers (roadmap Phase 27b), K-MARVEL itself does not
+            assert workflow.trace.tasks().count { task -> task.name.contains("RGI_") || (task.name.contains("KMARVEL") && !task.name.contains("FORMAT_KMARVEL_DB")) } == 0
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("--read_arg_prediction is deprecated")
+        }
+    }
 
-            assert path("${outputDir}/05_arg_prediction/read_level/karga/test_sample1_all_reads_KARGA_mappedGenes.csv").exists()
-            assert path("${outputDir}/05_arg_prediction/read_level/kargva/test_sample1_all_reads_KARGVA_mappedGenes.csv").exists()
+    test("Stub run wires ARGs-OAP, RGI and K-MARVEL together into the summary") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = true
+                assembly_mode       = "none"
+                taxonomic_profiler  = "none"
+                args_oap_prediction = true
+                rgi_prediction      = true
+                kmarvel_prediction  = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            ["ARGS_OAP", "RGI_BWT", "RGI_KMER", "KMARVEL"].each { name ->
+                assert workflow.trace.tasks().count { task -> task.name.contains("${name} (") } == 2
+            }
+            assert workflow.trace.tasks().count { task -> task.name.contains("ARGS_OAP_REPORT") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("RESULTS_SUMMARY") } == 1
         }
     }
 
@@ -288,7 +1039,7 @@ nextflow_pipeline {
 
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
                 quality_control    = true
                 assembly_mode      = "none"
@@ -304,6 +1055,10 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
+            // roadmap Phase 31, RF5 (Phase 30 finding F5): RGI_KMER's ext.time_limit
+            // was a Duration, which Nextflow logs as "Unknown hashing type" when it
+            // hashes the task; it is a number of seconds now
+            assert !path("${outputDir}/../meta/nextflow.log").readLines().any { line -> line.contains("Unknown hashing type") }
             assert workflow.trace.tasks().any { task -> task.name.contains("RGI_BWT") }
             assert workflow.trace.tasks().any { task -> task.name.contains("RGI_KMER") }
             assert workflow.trace.tasks().any { task -> task.name.contains("RGI_REPORT") }
@@ -314,6 +1069,232 @@ nextflow_pipeline {
             assert path("${outputDir}/05_arg_prediction/read_level/rgi/test_sample1/test_sample1_rgi_bwt.reference_mapping_stats.txt").exists()
             assert path("${outputDir}/05_arg_prediction/read_level/rgi_kmer/test_sample1/test_sample1_rgi_kmer_51mer_analysis.json").exists()
             assert path("${outputDir}/05_arg_prediction/read_level/rgi_summary/RGI_summary_report.csv").exists()
+        }
+    }
+
+    test("Stub run skips RGI pathogen of origin without WildCARD") {
+        // The k-mer database rgi kmer_query needs comes with WildCARD, so the
+        // downloaded CARD-only database (--rgi_include_wildcard false) has
+        // none: RGI_KMER is skipped and RGI_REPORT still runs on the bwt tables
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control      = true
+                assembly_mode        = "none"
+                taxonomic_profiler   = "none"
+                rgi_prediction       = true
+                rgi_include_wildcard = false
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().any { task -> task.name.contains("RGI_BWT") }
+            assert !workflow.trace.tasks().any { task -> task.name.contains("RGI_KMER") }
+            assert workflow.trace.tasks().any { task -> task.name.contains("RGI_REPORT") }
+            // log.warn reaches only the Nextflow log, not the captured console
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("RGI pathogen of origin (rgi kmer_query) is skipped")
+        }
+    }
+
+    test("Stub run wires the read-level K-MARVEL path") {
+        // K-MARVEL runs on the clean reads with --assembly_mode none. No
+        // --custom_kmarvel_db: pins the FORMAT_KMARVEL_DB provisioning path,
+        // the KMARVEL -> KMARVEL_REPORT chain and the published layout.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                kmarvel_prediction = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_KMARVEL_DB") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("KMARVEL (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("KMARVEL_REPORT") } == 1
+
+            assert path("${outputDir}/05_arg_prediction/read_level/kmarvel/test_sample1/test_sample1_kmarvel.tsv").exists()
+            assert path("${outputDir}/05_arg_prediction/read_level/kmarvel/test_sample1/test_sample1_kmarvel.json").exists()
+            assert path("${outputDir}/05_arg_prediction/read_level/kmarvel_summary/KMARVEL_supporting_reads_matrix.tsv").exists()
+            assert path("${outputDir}/05_arg_prediction/read_level/kmarvel_summary/KMARVEL_gene_family_matrix.tsv").exists()
+            // storeDir keyed by the registry key (+ _blastdb: the store holds
+            // the BLAST index); stub runs store under stub/
+            assert path("${outputDir}/../databases/stub/kmarvel/card_v4.0.1_blastdb/kmarvel_db/DB_VERSION").exists()
+            assert path("${outputDir}/../databases/stub/kmarvel/card_v4.0.1_blastdb/kmarvel_db/CARD_protein_all.fasta.pin").exists()
+        }
+    }
+
+    test("Stub run skips a database already stored in databases_dir") {
+        // FORMAT_KMARVEL_DB's, FORMAT_SYLPH_*'s and RGI_LOAD's storeDirs already
+        // hold their databases (as a previous run leaves them): the tasks are
+        // skipped, KMARVEL, SYLPH_PROFILE and RGI read the stored copies, and
+        // RGI_LOAD's stored versions.yml reaches software_versions.yml (roadmap
+        // M9). The database processes' versions files (roadmap Phase 29, CL1)
+        // are optional outputs: the sylph store, as this version writes it,
+        // re-emits its stored versions files; the K-MARVEL store, as an earlier
+        // version left it (no versions file), is still reused, and
+        // software_versions.yml says its versions were not recorded
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                databases_dir = {
+                    def store = new File("${outputDir}", "store")
+                    def db = new File(store, "stub/kmarvel/card_v4.0.1_blastdb/kmarvel_db")
+                    db.mkdirs()
+                    ['CARD_protein_all.fasta', 'metadata.tsv', 'snps.txt', 'DB_VERSION'].each { name -> new File(db, name).text = '' }
+                    ['pdb', 'phr', 'pin', 'pjs', 'pot', 'psq', 'ptf', 'pto'].each { ext -> new File(db, "CARD_protein_all.fasta.${ext}").text = '' }
+                    def rgi = new File(store, "stub/rgi/latest_wildcard_k61")
+                    new File(rgi, "card_db").mkdirs()
+                    new File(rgi, "card_db/card.json").text = ''
+                    new File(rgi, "versions.yml").text = '"PREPARE_DATABASES:RGI_LOAD":\n    rgi: 6.0.8\n    card: 9.9.9-stored\n'
+                    def sylph = new File(store, "stub/sylph/gtdb_r232")
+                    new File(sylph, "sylph_db").mkdirs()
+                    ['gtdb-r232-c200-dbv2.syl2db', 'gtdb_r232_metadata.tsv.gz'].each { name -> new File(sylph, "sylph_db/${name}").text = '' }
+                    new File(sylph, "versions_sylph_db.yml").text = '"PREPARE_DATABASES:FORMAT_SYLPH_DB":\n    wget: 9.9.8-stored\n'
+                    new File(sylph, "versions_sylph_taxonomy.yml").text = '"PREPARE_DATABASES:FORMAT_SYLPH_TAXONOMY":\n    wget: 9.9.8-stored\n    gzip: 1.12\n'
+                    store.absolutePath
+                }()
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "sylph"
+                kmarvel_prediction = true
+                rgi_prediction     = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_KMARVEL_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("RGI_LOAD") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("RGI_BWT") } == 2
+            assert path("${outputDir}/pipeline_info/software_versions.yml").text.contains("9.9.9-stored")
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_SYLPH") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_PROFILE") } == 2
+            def versions = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert versions.contains('"PREPARE_DATABASES:FORMAT_SYLPH_DB":\n    wget: 9.9.8-stored\n')
+            assert versions.contains('"PREPARE_DATABASES:FORMAT_SYLPH_TAXONOMY":\n    gzip: 1.12\n    wget: 9.9.8-stored\n') ||
+                versions.contains('"PREPARE_DATABASES:FORMAT_SYLPH_TAXONOMY":\n    wget: 9.9.8-stored\n    gzip: 1.12\n')
+            assert versions.contains('"PREPARE_DATABASES:FORMAT_KMARVEL_DB":\n    versions: not recorded (database stored by an earlier run)\n')
+            assert workflow.trace.tasks().count { task -> task.name.contains("KMARVEL (") } == 2
+            assert path("${outputDir}/05_arg_prediction/read_level/kmarvel_summary/KMARVEL_gene_family_matrix.tsv").exists()
+        }
+    }
+
+    test("Warns that the bwa-mem3 index build needs ~75 GB under a lower --max_memory") {
+        // Review R3-06 (roadmap Phase 26, RV30): the warning stays when the
+        // index is not yet in databases_dir
+        options "-preview"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                databases_dir      = "${outputDir}/store"
+                quality_control    = true
+                nonpareil          = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("decontamination index with ~75 GB RAM")
+        }
+    }
+
+    test("Only the bwa-mem3 mapping memory warning when the index is already stored in databases_dir") {
+        // Review R3-06: a stored index is reused, nothing is built, but
+        // mapping against it still needs ~17 GB. The path
+        // is BWAMEM3_BUILD_COMBINED's storeDir (config/modules.config) plus
+        // its output; -preview is not a stub run, so no stub/ level
+        options "-preview"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                databases_dir = {
+                    def store = new File("${outputDir}", "store")
+                    new File(store, "bwamem3_index/phiX174_human/contaminants_index").mkdirs()
+                    store.absolutePath
+                }()
+                quality_control    = true
+                nonpareil          = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def log_text = path("${outputDir}/../meta/nextflow.log").text
+            assert !log_text.contains("decontamination index with ~75 GB RAM")
+            assert log_text.contains("decontamination index with up to ~17 GB RAM per task")
+        }
+    }
+
+    test("Stub run rebuilds a K-MARVEL store filled before it held the BLAST index") {
+        // A store from before roadmap S2 (kmarvel/<key>/, no BLAST index) is
+        // not reused: FORMAT_KMARVEL_DB runs again into <key>_blastdb
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                databases_dir = {
+                    def store = new File("${outputDir}", "store")
+                    def db = new File(store, "stub/kmarvel/card_v4.0.1/kmarvel_db")
+                    db.mkdirs()
+                    ['CARD_protein_all.fasta', 'metadata.tsv', 'snps.txt', 'DB_VERSION'].each { name -> new File(db, name).text = '' }
+                    store.absolutePath
+                }()
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                kmarvel_prediction = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_KMARVEL_DB") } == 1
+            assert path("${outputDir}/store/stub/kmarvel/card_v4.0.1_blastdb/kmarvel_db/CARD_protein_all.fasta.pin").exists()
+            assert workflow.trace.tasks().count { task -> task.name.contains("KMARVEL (") } == 2
         }
     }
 
@@ -375,6 +1356,123 @@ nextflow_pipeline {
         }
     }
 
+    // Roadmap Phase 20, RV1: ids that table readers rewrite (pandas reads 001
+    // as 1, NA as a missing value, true as a boolean), ids containing '__'
+    // or ending in '_' (GTDB_TK_BATCH's <id>__<bin> split) and the reserved ids are rejected
+    // at launch, each named with its reason. One test per class
+    test("Rejects number-like sample ids") {
+        tag "samplesheet_validation"
+        options "-stub"
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['001', 'S2', '1e5', '1.5', 'Inf'])
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def log = (workflow.stdout + workflow.stderr).join('\n')
+            assert log.contains("'001' (table readers take it for a number)")
+            assert log.contains("'1e5' (table readers take it for a number)")
+            assert log.contains("'1.5' (table readers take it for a number)")
+            assert log.contains("'Inf' (table readers take it for a number)")
+            assert !log.contains("'S2' (")
+            assert log.contains("e.g. S001 for 001")
+        }
+    }
+
+    test("Rejects missing-value and true/false sample ids") {
+        tag "samplesheet_validation"
+        options "-stub"
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['NA', 'nan', 'Null', 'None', 'True', 'S2'])
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def log = (workflow.stdout + workflow.stderr).join('\n')
+            ['NA', 'nan', 'Null', 'None'].each { id ->
+                assert log.contains("'${id}' (table readers take it for a missing value)")
+            }
+            assert log.contains("'True' (table readers take it for a true/false value)")
+        }
+    }
+
+    test("Rejects a sample id containing a double underscore or ending in one") {
+        tag "samplesheet_validation"
+        options "-stub"
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['site__rep1', 'site', 'S1_'])
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def log = (workflow.stdout + workflow.stderr).join('\n')
+            assert log.contains("'site__rep1' (it contains '__'")
+            assert log.contains("site_rep1 for site__rep1")
+            assert log.contains("'S1_' (it ends in '_'")
+            assert !log.contains("'site' (")
+        }
+    }
+
+    test("Rejects the reserved sample ids coassembly and multisample") {
+        tag "samplesheet_validation"
+        options "-stub"
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['coassembly', 'multisample', 'S3'])
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def log = (workflow.stdout + workflow.stderr).join('\n')
+            assert log.contains("'coassembly' ('coassembly' is the id the pipeline gives to its own pooled co-assembly)")
+            assert log.contains("'multisample' ('multisample' is the id the pipeline gives to its own pooled multi-sample group)")
+        }
+    }
+
+    test("Accepts sample ids that only contain digits next to letters") {
+        tag "samplesheet_validation"
+        // S001, 1A, e5, nana and A_1.2 stay text in pandas: the check passes
+        // and the run goes on (-stub, no stage)
+        options "-stub"
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['S001', '1A', 'e5', 'nana', 'A_1.2'])
+                output = "${outputDir}"
+                quality_control    = false
+                nonpareil          = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.success
+        }
+    }
+
     test("Rejects a header-only samplesheet") {
         tag "samplesheet_validation"
         // Previously a samplesheet with no sample rows yielded a "successful"
@@ -403,15 +1501,63 @@ nextflow_pipeline {
         }
     }
 
+    test("Rejects a samplesheet header without a sample column, naming the expected header") {
+        tag "samplesheet_validation"
+        // Review R3-08 (roadmap Phase 26, RV30): sample_id instead of sample
+        // failed row by row with "'sample' column is empty"
+        options "-preview"
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['test_sample1'], "sample_id,r1,r2,s")
+                output = "${outputDir}"
+                quality_control    = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("Invalid samplesheet header")
+            assert console_out.contains("no sample column (header: sample_id,r1,r2,s)")
+            assert console_out.contains("The header must be sample,r1,r2,s")
+            assert !console_out.contains("column is empty")
+        }
+    }
+
+    test("Rejects a single-end samplesheet header, saying paired-end reads are required") {
+        tag "samplesheet_validation"
+        options "-preview"
+        when {
+            params {
+                input  = TestData.samplesheetWithIds(outputDir, projectDir, ['test_sample1'], "sample,r1,s")
+                output = "${outputDir}"
+                quality_control    = false
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("no r2 column (header: sample,r1,s)")
+            assert console_out.contains("paired-end reads in r1 and r2")
+        }
+    }
+
     test("Rejects an invalid assembly_mode value") {
         // Regression test for audit items #15/#25: a typo in assembly_mode used
         // to yield a "successful" QC-only run instead of an error. Now rejected
         // by nf-schema's enum validation (message-agnostic assertion: nf-schema
         // wording changes between plugin versions).
+        options "-stub"
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
+                quality_control     = false
                 assembly_mode = "asembly"
             }
         }
@@ -427,10 +1573,12 @@ nextflow_pipeline {
         // Regression test for audit item #25: nextflow_schema.json used to be
         // decorative (nothing validated against it). A type violation must now
         // fail the run and name the offending parameter.
+        options "-stub"
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
+                quality_control     = false
                 metabat_maxP = "notanumber"
             }
         }
@@ -442,13 +1590,632 @@ nextflow_pipeline {
         }
     }
 
+    test("Rejects the removed contig_level_metacerberus param") {
+        // The MetaCerberus path was removed in favour of the eggNOG-mapper
+        // branch (--contig_level_functional). An old command line must abort
+        // at startup on the unrecognised param, not run without annotation.
+        // Stub + per-sample assembly: a combination that ran successfully
+        // while the path existed, so only the param rejection can fail it.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode = "assembly"
+                contig_level_metacerberus = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("contig_level_metacerberus")
+        }
+    }
+
+    test("Stub run wires the read-level functional branch without an assembly") {
+        // T8a (design doc Sections 3.4, 4.6.2): the read branch must run
+        // with --assembly_mode none and nothing of the contig/MAG branches.
+        // Woltka ships normal biocontainers.
+        // No --custom_woltka_db here: pins the FORMAT_WOLTKA_DB provisioning
+        // path (the assembly-mode functional test pins the custom path).
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "none"
+                read_level_functional = "woltka"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_WOLTKA_DB") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA_ALIGN") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA_CLASSIFY") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_READ_FUNCTIONS") } == 1
+            // MicrobeCensus gate widened to the read branch (Section 4.7)
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 2
+            // Nothing of the assembly or the contig/MAG branches
+            assert workflow.trace.tasks().count { task -> task.name.contains("MEGAHIT") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("PYRODIGAL") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("EGGNOG_MAPPER") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_FUNCTIONS") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("BAKTA") } == 0
+            // ...except the COG definitions table, which the woltka backend
+            // also needs to map COG ids to categories (design doc Q14)
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_COG_DB") } == 1
+
+            // Section 9.1 layout: per-sample reads/woltka/<id>/, study-level
+            // read_* tables in summary/ (no contig-branch tables)
+            assert path("${outputDir}/07_functional_annotation/reads/woltka/test_sample1/test_sample1.woltka_functions.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/reads/woltka/test_sample2/test_sample2.bowtie2.log").exists()
+            assert path("${outputDir}/07_functional_annotation/summary/read_function_abundance.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/summary/read_function_wide_ko_native.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/summary/read_sample_summary.tsv").exists()
+            assert !path("${outputDir}/07_functional_annotation/summary/function_abundance.tsv").exists()
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("woltka: 0.1.7")
+            assert vtext.contains("cog_def: cog-24.def.tab")
+        }
+    }
+
+    test("String-valued CLI toggles and numbers are honoured (Nextflow >= 26.04; rejected on 25.10)") {
+        // Design doc Q13: on Nextflow >= 26.04 every CLI parameter arrives as a
+        // String (`--include_binning false` is the truthy String "false"; a
+        // number is a String too), and nf-schema validates without converting.
+        // nf-test hands these String values through the same way, so this test
+        // reproduces the CLI form. Before the fix, include_binning "false" with
+        // assembly_mode none was rejected at launch and min_read_sample "10"
+        // crashed QC. Nextflow 25.10 converts CLI values itself, so the case
+        // cannot arise there from a command line; given this way (params
+        // file), its nf-schema rejects the String values at launch, which is
+        // what the test asserts on 25.10 (roadmap Phase 25, RV27: nf-test runs
+        // on 25.10.7 and the newest Nextflow in CI)
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode         = "none"
+                taxonomic_profiler    = "none"
+                read_level_functional = "woltka"
+                custom_woltka_db      = "${projectDir}/tests/data/woltka/db"
+                // String "true" must still enable, String "false" must disable
+                quality_control         = "true"
+                include_binning         = "false"
+                contig_tax_and_arg      = "false"
+                contig_level_functional = "false"
+                mag_level_functional    = "false"
+                args_oap_prediction     = "false"
+                read_arg_prediction     = "false"
+                rgi_prediction          = "false"
+                kmarvel_prediction      = "false"
+                microbecensus           = "false"
+                functional_cazy         = "false"
+                woltka_uniq             = "false"
+                min_read_sample         = "10"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            if (TestData.nextflowBefore(outputDir, 26, 4)) {
+                assert workflow.failed
+                def text = (workflow.stdout + workflow.stderr).join('\n')
+                assert text.contains("Validation of pipeline parameters failed!")
+                assert text.contains("--include_binning (false): Value is [string] but should be [boolean]")
+                assert text.contains("--min_read_sample (10): Value is [string] but should be [integer]")
+                assert workflow.trace.tasks().size() == 0
+                return
+            }
+            assert workflow.success
+            // "true": QC ran; the min_read_sample comparison passed both samples
+            assert workflow.trace.tasks().count { task -> task.name.contains("QC:NFCORE_FASTP (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA_CLASSIFY") } == 2
+            // "false": every disabled branch stays off
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("ARGS_OAP") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("ARGNORM") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("RGI_") } == 0
+            // also FORMAT_KMARVEL_DB: argNormCardNeeded() reads the String toggles through flagOn
+            assert workflow.trace.tasks().count { task -> task.name.contains("KMARVEL") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_CHECKM2_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_EGGNOG_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_DBCAN_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_BAKTA_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("DOWNLOAD_DEEPARG_DB") } == 0
+        }
+    }
+
+    test("Stub run wires the SUPER-FOCUS read backend without an assembly") {
+        // T8b (design doc Section 4.6.3, Q17): the SUPER-FOCUS backend runs
+        // with --assembly_mode none. No --custom_superfocus_db: pins the
+        // FORMAT_SUPERFOCUS_DB provisioning path for the default (diamond)
+        // aligner. The SUPER-FOCUS image is a normal docker image: no engine
+        // guard applies.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "none"
+                read_level_functional = "superfocus"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_SUPERFOCUS_DB") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("SUPERFOCUS (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_READ_FUNCTIONS") } == 1
+            // MicrobeCensus gate unchanged (Q17: AGS/GE still reported)
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 2
+            // One backend per run: nothing of Woltka
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("MEGAHIT") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_FUNCTIONS") } == 0
+
+            // Section 9.1 layout: reads/superfocus/<id>/ + read_* summary tables;
+            // SEED levels only, no CPGE matrices (Q17), no KO/EC tables (10.2)
+            def fa = "${outputDir}/07_functional_annotation"
+            assert path("${fa}/reads/superfocus/test_sample1/test_sample1.superfocus_functions.tsv").exists()
+            assert path("${fa}/reads/superfocus/test_sample2/test_sample2.superfocus_all_levels_and_function.xls").exists()
+            assert path("${fa}/reads/superfocus/test_sample2/test_sample2.superfocus.log").exists()
+            assert path("${fa}/summary/read_function_abundance.tsv").exists()
+            ['seed_level1', 'seed_level2', 'seed_level3'].each { o ->
+                assert path("${fa}/summary/read_function_wide_${o}_native.tsv").exists()
+                assert !path("${fa}/summary/read_function_wide_${o}_cpge.tsv").exists()
+            }
+            assert !path("${fa}/summary/read_function_wide_ko_native.tsv").exists()
+            assert !path("${fa}/summary/read_function_wide_ec_native.tsv").exists()
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("superfocus: 1.8")
+            assert vtext.contains("superfocus_aligner: diamond")
+        }
+    }
+
+    test("Stub run wires SUPER-FOCUS (mmseqs2, custom DB) alongside the coassembly contig branch") {
+        // T8b next to the contig branch under coassembly: the read tables stay
+        // separate files (Section 2, 10.2), MicrobeCensus is shared, the
+        // --custom_superfocus_db path skips the download, and the aligner
+        // choice reaches the module
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control         = true
+                assembly_mode           = "coassembly"
+                taxonomic_profiler      = "none"
+                contig_level_functional = true
+                functional_cazy         = false
+                read_level_functional   = "superfocus"
+                superfocus_aligner      = "mmseqs2"
+                custom_superfocus_db    = "${projectDir}/tests/data/superfocus/sf_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("SUPERFOCUS (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_SUPERFOCUS_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_FUNCTIONS") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_READ_FUNCTIONS") } == 1
+            def fa = "${outputDir}/07_functional_annotation"
+            assert path("${fa}/summary/function_abundance.tsv").exists()
+            assert path("${fa}/summary/function_wide_ko_tpm.tsv").exists()
+            assert path("${fa}/summary/read_function_abundance.tsv").exists()
+            assert path("${fa}/summary/read_function_wide_seed_level3_native.tsv").exists()
+            assert !path("${fa}/summary/read_function_wide_ko_native.tsv").exists()
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("superfocus_aligner: mmseqs2")
+        }
+    }
+
+    test("Stub run wires the HUMAnN read backend without an assembly") {
+        // T8c (design doc Section 4.6.1, Q2): the HUMAnN backend runs with
+        // --assembly_mode none. No --custom_humann_db: pins the
+        // FORMAT_HUMANN_DB provisioning path for the default database set
+        // (v4_alpha-full). The HUMAnN image is a normal docker image.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "none"
+                read_level_functional = "humann"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_HUMANN_DB") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("HUMANN (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_READ_FUNCTIONS") } == 1
+            // MicrobeCensus feeds the HUMAnN CPGE (RPK / GE)
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 2
+            // One backend per run: nothing of Woltka / SUPER-FOCUS
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("SUPERFOCUS") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("MEGAHIT") } == 0
+
+            // Section 9.1 layout: reads/humann/<id>/ + read_* summary tables
+            // (ko/ec/metacyc, native + CPGE matrices)
+            def fa = "${outputDir}/07_functional_annotation"
+            assert path("${fa}/reads/humann/test_sample1/test_sample1.humann_functions.tsv").exists()
+            assert path("${fa}/reads/humann/test_sample1/test_sample1_2_genefamilies.tsv").exists()
+            assert path("${fa}/reads/humann/test_sample2/test_sample2_4_pathabundance.tsv").exists()
+            assert path("${fa}/reads/humann/test_sample2/test_sample2_1_metaphlan_profile.tsv").exists()
+            ['ko', 'ec', 'metacyc'].each { o ->
+                assert path("${fa}/summary/read_function_wide_${o}_native.tsv").exists()
+                assert path("${fa}/summary/read_function_wide_${o}_cpge.tsv").exists()
+            }
+            assert !path("${fa}/summary/read_function_wide_cog_native.tsv").exists()
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("humann: 4.0.0.alpha.2")
+            assert vtext.contains("metaphlan: 4.1.2")
+        }
+    }
+
+    test("Stub run wires HUMAnN with a custom database (no download)") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "none"
+                read_level_functional = "humann"
+                custom_humann_db      = "${projectDir}/tests/data/humann/db"
+                microbecensus         = false
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_HUMANN_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("HUMANN (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_READ_FUNCTIONS") } == 1
+        }
+    }
+
+    test("Rejects sample names containing s__ or t__ for the HUMAnN backend") {
+        tag "samplesheet_validation"
+        // HUMAnN 4.0.0a2 misreads a MetaPhlAn profile line holding both 's__'
+        // and 't__' (incl. the header lines carrying the sample name) and
+        // crashes (design doc Q2 bug 2): such names are rejected at input check
+        options "-stub"
+        when {
+            params {
+                input = {
+                    def sheet = new File("${outputDir}", "humann_name_samplesheet.csv")
+                    sheet.parentFile.mkdirs()
+                    def reads_dir = "${projectDir}/tests/data/reads"
+                    sheet.text = "sample,r1,r2,s\nplots__site1,${reads_dir}/singleton_test_R1.fastq.gz,${reads_dir}/singleton_test_R2.fastq.gz,\n"
+                    sheet.absolutePath
+                }()
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "none"
+                read_level_functional = "humann"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            // the general '__' rule (roadmap Phase 20) rejects it for every run
+            assert (workflow.stdout + workflow.stderr).any { line -> line.contains("'plots__site1' (it contains '__'") }
+        }
+    }
+
+    test("Rejects an unknown superfocus_aligner") {
+        // Rejected at launch (schema enum + main.nf validation), not at runtime
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                read_level_functional = "superfocus"
+                superfocus_aligner    = "rapsearch"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("superfocus_aligner")
+        }
+    }
+
+    test("Rejects an unknown read_level_functional backend") {
+        // Design doc Section 7: unknown backends are rejected at launch, not
+        // at runtime (message-agnostic: the schema enum fires first)
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                read_level_functional = "humann_typo"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("read_level_functional")
+        }
+    }
+
+    test("Stub run wires the MAG functional annotation branch") {
+        // T7: --mag_level_functional alone (contig branch unset) must run
+        // Bakta once per refined bin and nothing of the contig branch —
+        // pins the branch independence (design doc Section 7) and the
+        // contig-off emit plumbing in functional_annotation.nf.
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control      = true
+                assembly_mode        = "assembly"
+                include_binning      = true
+                binners              = "semibin,metabat2"
+                mag_level_functional = true
+                taxonomic_profiler   = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+
+            // Per-bin fan-out: 2 samples x 2 Binette stub bins = 4 tasks
+            assert workflow.trace.tasks().count { task -> task.name.contains("NFCORE_BAKTA_BAKTA") } == 4
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_BAKTA_DB") } == 1
+
+            // Contig branch fully off: none of its processes or databases run
+            assert workflow.trace.tasks().count { task -> task.name.contains("PYRODIGAL") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("EGGNOG_MAPPER_SEARCH") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("EGGNOG_MAPPER_ANNOTATE") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("RUN_DBCAN") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FEATURECOUNTS_GENES") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("AGGREGATE_FUNCTIONS") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("MICROBECENSUS") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_EGGNOG_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_DBCAN_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("WOLTKA") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_COG_DB") } == 0
+            assert !path("${outputDir}/07_functional_annotation/summary").exists()
+
+            // Per-bin outputs under mags/<sample>/ with the <sample>_<bin>
+            // prefix (Section 9.1 layout + the modules.config ext.prefix)
+            assert path("${outputDir}/07_functional_annotation/mags/test_sample1/test_sample1_binette_bin1.tsv").exists()
+            assert path("${outputDir}/07_functional_annotation/mags/test_sample1/test_sample1_binette_bin2.gff3").exists()
+            assert path("${outputDir}/07_functional_annotation/mags/test_sample2/test_sample2_binette_bin1.gff3").exists()
+
+            // Provenance: the pinned container version reaches the aggregate
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("bakta: 1.12.2")
+        }
+    }
+
+    test("Rejects mag_level_functional without include_binning") {
+        // T7: Bakta only annotates refined bins, so the toggle is
+        // contradictory without binning (same fail-fast policy as audit #15)
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode        = "assembly"
+                mag_level_functional = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--mag_level_functional requires --include_binning")
+        }
+    }
+
+    test("Deprecated --metawrap_* cutoffs reach Binette, with a warning") {
+        // Phase 7b: Binette replaced MetaWRAP; the old cutoff names stay as
+        // aliases. An alias is used when its new param is not given, and the
+        // new param is used when only it is given
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode          = "assembly"
+                include_binning        = true
+                binners                = "semibin,metabat2"
+                taxonomic_profiler     = "none"
+                metawrap_completeness  = 70
+                bin_max_contamination  = 5
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("--metawrap_completeness is deprecated")
+            assert path("${outputDir}/04_binning/per_sample/test_sample1/refined_bins/test_sample1_binette_bins/binette_args.txt")
+                .text.contains("--min_completeness 70 --max_contamination 5")
+        }
+    }
+
+    test("Warns when per-sample SemiBin2 runs on the default model") {
+        // Roadmap B2: --semibin_env_model is null unless set; SemiBin2 then
+        // uses human_gut and the launch log says so
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode      = "assembly"
+                include_binning    = true
+                binners            = "semibin,metabat2"
+                taxonomic_profiler = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("pre-trained human_gut model (--semibin_env_model not set)")
+        }
+    }
+
+    test("No SemiBin2 model warning when --semibin_env_model is set") {
+        // An explicit value, the default model included, is the user's choice
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode      = "assembly"
+                include_binning    = true
+                binners            = "semibin,metabat2"
+                semibin_env_model  = "human_gut"
+                taxonomic_profiler = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !path("${outputDir}/../meta/nextflow.log").text.contains("--semibin_env_model not set")
+        }
+    }
+
+    test("Rejects a deprecated cutoff alias that contradicts its new param") {
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode         = "assembly"
+                include_binning       = true
+                binners               = "semibin,metabat2"
+                metawrap_completeness = 70
+                bin_min_completeness  = 60
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--metawrap_completeness 70 and --bin_min_completeness 60 disagree")
+        }
+    }
+
+    test("Rejects mag_level_functional with a single binner") {
+        // T7 owner decision (2026-08-30): the only bin quality filter is
+        // refinement (MetaWRAP then, Binette since Phase 7b), which runs only with >= 2 binners;
+        // Bakta must never see unfiltered single-binner output
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode        = "assembly"
+                include_binning      = true
+                binners              = "semibin"
+                mag_level_functional = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--mag_level_functional requires at least two --binners")
+        }
+    }
+
     test("Rejects include_binning with assembly_mode none") {
         // Regression test for audit item #15: contradictory feature combos must
         // fail fast instead of silently skipping stages.
+        options "-stub"
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
+                quality_control     = false
                 assembly_mode   = "none"
                 include_binning = true
             }
@@ -461,12 +2228,827 @@ nextflow_pipeline {
         }
     }
 
-    test("Run with stub mode") {
+    test("Rejects an invalid assembly_read_reduction value") {
+        // Roadmap A1: only 'none' and 'normalize' exist (nf-schema enum)
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_read_reduction = "normalize_ecc"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("assembly_read_reduction")
+        }
+    }
+
+    test("Rejects a malformed megahit_k_list") {
+        // Roadmap A2: a comma-separated list of numbers (nf-schema pattern)
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                megahit_k_list = "21 41 61"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("megahit_k_list")
+        }
+    }
+
+    test("Rejects a megahit_k_list MEGAHIT would refuse") {
+        // Roadmap A2: odd values pass the schema; the launch check applies
+        // MEGAHIT's range (15-255) and step (at most 28) rules
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode  = "assembly"
+                megahit_k_list = "21,51"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("at most 28 apart")
+        }
+    }
+
+    test("Rejects assembly_read_reduction with assembly_mode none") {
+        // Roadmap A1: the reduction only applies to the assembler input
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode           = "none"
+                assembly_read_reduction = "normalize"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--assembly_read_reduction normalize reduces the assembler input")
+        }
+    }
+
+    test("Stub run wires the default taxonomic profiler (sylph) with the registry database") {
+        // No --taxonomic_profiler: pins sylph as the default (roadmap M4).
+        // No --custom_sylph_*: pins the FORMAT_SYLPH_DB / FORMAT_SYLPH_TAXONOMY
+        // provisioning path for the default gtdb_r232 entry (stubbed, so
+        // nothing is downloaded)
         options "-stub"
 
         when {
             params {
-                input  = "${projectDir}/assets/test_samplesheet.csv"
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_SYLPH_DB") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_SYLPH_TAXONOMY") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_PROFILE (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_TAXPROF (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("TAXONOMY_REPORT") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("TAXONOMY_PHYLOSEQ") } == 1
+            // One profiler per run
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("KRAKEN2") } == 0
+
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/sylph/test_sample1_sylph_gtdb_r232.tsv").exists()
+            assert path("${tax}/sylph/test_sample2_sylph_gtdb_r232.sylphmpa").exists()
+            // per-sample report TSVs feed the aggregation only
+            assert !path("${tax}/sylph/test_sample1_sylph_gtdb_r232_report.tsv").exists()
+            assert path("${tax}/tables/sylph_gtdb_r232_otu_table.tsv").exists()
+            assert path("${tax}/tables/sylph_gtdb_r232_read_counts.tsv").exists()
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("sylph: 1.0.0")
+            assert vtext.contains("sylph_db: gtdb-r232-c200-dbv2.syl2db")
+            assert vtext.contains("sylph-tax: 1.9.2")
+            assert vtext.contains("sylph_taxonomy: gtdb_r232_metadata.tsv.gz")
+        }
+    }
+
+    test("Stub run wires sourmash with a custom database (no download)") {
+        // sourmash is no longer the default (roadmap M4), so pin its wiring
+        // here. tests/data/sourmash holds placeholders (an empty zip and the
+        // first row of the GTDB RS226 lineages): stubs do not read them
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "sourmash"
+                custom_sourmash_db = [
+                    "${projectDir}/tests/data/sourmash/stub_db.zip",
+                    "${projectDir}/tests/data/sourmash/stub_lineages.csv"
+                ]
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH_TAX_PREPARE") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("TAXONOMY_REPORT") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("TAXONOMY_PHYLOSEQ") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH") } == 0
+
+            // Outputs are labelled by the custom k-mer file's name, not the
+            // --sourmash_db default (gtdb_220_k31), as sylph's are
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/sourmash/test_sample1_smgather_stub_db.with-lineages.csv").exists()
+            assert path("${tax}/tables/sourmash_stub_db_otu_table.tsv").exists()
+            assert !path("${tax}/tables/sourmash_gtdb_220_k31_otu_table.tsv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert path("${outputDir}/pipeline_info/software_versions.yml").text.contains("sourmash: 4.9.4")
+            assert path("${outputDir}/pipeline_info/software_versions.yml").text.contains("sourmash_db: custom (stub_db.zip)")
+        }
+    }
+
+    test("Stub run takes --custom_sourmash_db as a quoted list on the command line") {
+        // The documented command-line form arrives as a String, which the
+        // schema (type array) rejected (review R1-02, roadmap Phase 22 RV16).
+        // Both String forms are read as the [k-mer file, lineages] pair
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "sourmash"
+                custom_sourmash_db = "[\"${projectDir}/tests/data/sourmash/stub_db.zip\", \"${projectDir}/tests/data/sourmash/stub_lineages.csv\"]"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH_TAX_PREPARE") } == 1
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH (") } == 2
+            assert path("${outputDir}/02_taxonomy/tables/sourmash_stub_db_otu_table.tsv").exists()
+        }
+    }
+
+    test("Stub run takes --custom_sourmash_db as a comma-separated pair") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "sourmash"
+                custom_sourmash_db = "${projectDir}/tests/data/sourmash/stub_db.zip,${projectDir}/tests/data/sourmash/stub_lineages.csv"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH_TAX_PREPARE") } == 1
+            assert path("${outputDir}/02_taxonomy/tables/sourmash_stub_db_otu_table.tsv").exists()
+        }
+    }
+
+    test("Rejects --custom_sourmash_db with one file") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler = "sourmash"
+                custom_sourmash_db = "${projectDir}/tests/data/sourmash/stub_db.zip"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--custom_sourmash_db needs exactly two files")
+        }
+    }
+
+    test("Warns that --custom_rgi_wildcard is ignored without --custom_rgi_card_db") {
+        // Review R1-04: the WildCARD directory is added only to a custom CARD
+        // database; without one, RGI_LOAD downloads CARD and WildCARD itself
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                rgi_prediction     = true
+                custom_rgi_wildcard = "${projectDir}/tests/data/rgi/wildcard_mini/wildcard"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().any { task -> task.name.contains("RGI_LOAD (") || task.name.endsWith("RGI_LOAD") }
+            assert !workflow.trace.tasks().any { task -> task.name.contains("RGI_LOAD_WILDCARD") }
+            // log.warn reaches only the Nextflow log, not the captured console
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("--custom_rgi_wildcard is ignored without --custom_rgi_card_db")
+        }
+    }
+
+    test("Rejects a file for --custom_rgi_wildcard (a decompressed directory is required)") {
+        // Review R1-05 (roadmap Phase 26, RV30): the schema format is
+        // directory-path, so a downloaded archive (or any file) stops at
+        // parameter validation; the test above passes the fixture directory
+        options "-preview"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                assembly_mode       = "none"
+                taxonomic_profiler  = "none"
+                rgi_prediction      = true
+                custom_rgi_card_db  = "${projectDir}/tests/data/rgi"
+                custom_rgi_wildcard = "${projectDir}/tests/data/rgi/wildcard_mini/wildcard/index-for-model-sequences.txt"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--custom_rgi_wildcard")
+            assert console_out.contains("is not a directory, but a file")
+            assert workflow.trace.tasks().size() == 0
+        }
+    }
+
+    test("Warns that a host FASTA is ignored with --custom_decontamination_index") {
+        // Review R1-04: a pre-built index is used as it is; the FASTA is not added
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                custom_decontamination_index = {
+                    def dir = new File("${outputDir}", "prebuilt/contaminants_index")
+                    dir.mkdirs()
+                    ['amb', 'ann', 'bwt.2bit.64', 'pac'].each { ext -> new File(dir, "contaminants.${ext}").text = '' }
+                    dir.absolutePath
+                }()
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert !workflow.trace.tasks().any { task -> task.name.contains("BUILD_COMBINED") }
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("--custom_host_fasta is ignored: --custom_decontamination_index is a pre-built index")
+        }
+    }
+
+    test("Stub run wires kraken2 with a custom database (no download)") {
+        // tests/data/kraken2/stub_db holds empty placeholders of a Kraken2
+        // database directory (the KRAKEN2 memory rule reads hash.k2d's size;
+        // stubs read nothing else)
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "kraken2"
+                custom_kraken_db   = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_KRAKEN_DB") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("KRAKEN2 (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("BRACKEN (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("TAXONOMY_PHYLOSEQ") } == 1
+
+            // Outputs are labelled by the custom database directory's name,
+            // not the --kraken2_db default (standard-8)
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/tables/kraken2_stub_db_otu_table.tsv").exists()
+            assert !path("${tax}/tables/kraken2_standard-8_otu_table.tsv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            // The database reaches software_versions.yml (review R2-08)
+            assert path("${outputDir}/pipeline_info/software_versions.yml").text.contains("kraken2_db: custom (stub_db)")
+        }
+    }
+
+    test("Stub run wires sylph with custom database and taxonomy files (no download)") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "sylph"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("FORMAT_SYLPH") } == 0
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_PROFILE (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_TAXPROF (") } == 2
+
+            // Outputs are labelled by the custom database's file name, not the
+            // --sylph_db default (gtdb_r232)
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/sylph/test_sample1_sylph_sylph_test_db.tsv").exists()
+            assert path("${tax}/sylph/test_sample2_sylph_sylph_test_db.sylphmpa").exists()
+            assert !path("${tax}/sylph/test_sample1_sylph_sylph_test_db_report.tsv").exists()
+            assert path("${tax}/tables/sylph_sylph_test_db_otu_table.tsv").exists()
+            assert path("${tax}/tables/sylph_sylph_test_db_read_counts.tsv").exists()
+            assert !path("${tax}/tables/sylph_gtdb_r232_otu_table.tsv").exists()
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("sylph_db: sylph_test_db.syldb")
+            assert vtext.contains("sylph_taxonomy: sylph_tax_fixture.tsv.gz")
+        }
+    }
+
+    test("Stub run with two profilers (sylph,kraken2) runs both and keeps their outputs apart") {
+        // roadmap Phase 34c (TP1): --taxonomic_profiler is a list. Every listed
+        // profiler runs; TAXONOMY_REPORT and TAXONOMY_PHYLOSEQ run one task per
+        // profiler; the first listed keeps Reads_report_taxonomy.csv
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "sylph,kraken2"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_kraken_db      = "${projectDir}/tests/data/kraken2/stub_db"
+                create_phyloseq_rds   = true
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_PROFILE (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH_TAXPROF (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("KRAKEN2 (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("BRACKEN (") } == 2
+            assert workflow.trace.tasks().count { task -> task.name.contains("SOURMASH") } == 0
+            // one task per profiler, under the process names of a one-profiler run
+            def names = workflow.trace.tasks().collect { task -> task.name }
+            assert names.count { n -> n.contains("TAXONOMY_REPORT (") } == 2
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (sylph-sylph_test_db)") }
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (kraken2-stub_db)") }
+            assert names.count { n -> n.contains("TAXONOMY_PHYLOSEQ (") } == 2
+            assert names.count { n -> n.contains("PHYLOSEQ_CONVERTER (") } == 2
+            assert names.count { n -> n.contains("RESULTS_SUMMARY") } == 1
+
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/tables/sylph_sylph_test_db_otu_table.tsv").exists()
+            assert path("${tax}/tables/sylph_sylph_test_db_read_counts.tsv").exists()
+            assert path("${tax}/tables/kraken2_stub_db_otu_table.tsv").exists()
+            assert path("${tax}/tables/kraken2_stub_db_tax_table.tsv").exists()
+            assert !path("${tax}/tables/kraken2_stub_db_read_counts.tsv").exists()
+            // the primary's reads report keeps its name; the further profiler adds its own
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy_kraken2.csv").exists()
+            assert !path("${tax}/tables/Reads_report_taxonomy_sylph.csv").exists()
+            assert path("${tax}/phyloseq/sylph_test_db_phyloseq.RDS").exists()
+            assert path("${tax}/phyloseq/stub_db_phyloseq.RDS").exists()
+            assert path("${tax}/sylph/test_sample1_sylph_sylph_test_db.tsv").exists()
+            assert path("${tax}/kraken2").exists()
+
+            // the list and the primary, in the order given
+            assert path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").text ==
+                "profiler\tdatabase\tprimary\nsylph\tsylph_test_db\ttrue\nkraken2\tstub_db\tfalse\n"
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("sylph_db: sylph_test_db.syldb")
+            assert vtext.contains("kraken2_db: custom (stub_db)")
+            assert path("${outputDir}/../meta/nextflow.log").text.contains("primary in the summary: sylph")
+        }
+    }
+
+    test("The first listed profiler is the primary one (kraken2,sylph)") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "kraken2,sylph"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_kraken_db      = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy_sylph.csv").exists()
+            assert !path("${tax}/tables/Reads_report_taxonomy_kraken2.csv").exists()
+            assert path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").text ==
+                "profiler\tdatabase\tprimary\nkraken2\tstub_db\ttrue\nsylph\tsylph_test_db\tfalse\n"
+        }
+    }
+
+    test("Stub run with sylph,motus runs mOTUs as a further profiler") {
+        // roadmap Phase 34d (TP2): mOTUs is one more value of the profiler list
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "sylph,motus"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_motus_db       = "${projectDir}/tests/data/motus/toy_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def names = workflow.trace.tasks().collect { task -> task.name }
+            assert names.count { n -> n.contains("MOTUS_PROFILE (") } == 2
+            assert names.count { n -> n.contains("SYLPH_PROFILE (") } == 2
+            assert names.count { n -> n.contains("FORMAT_MOTUS_DB") } == 0
+            assert names.count { n -> n.contains("TAXONOMY_REPORT (") } == 2
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (motus-toy_db)") }
+            assert names.count { n -> n.contains("TAXONOMY_PHYLOSEQ (") } == 2
+
+            def tax = "${outputDir}/02_taxonomy"
+            // the three tables and the log per sample; the label is the custom directory's name
+            ["motus", "motus.relab", "motus.mgc", "motus.log"].each { ext ->
+                assert path("${tax}/motus/test_sample1_motus_toy_db.${ext}").exists()
+                assert path("${tax}/motus/test_sample2_motus_toy_db.${ext}").exists()
+            }
+            assert path("${tax}/tables/motus_toy_db_otu_table.tsv").exists()
+            assert path("${tax}/tables/motus_toy_db_tax_table.tsv").exists()
+            assert path("${tax}/tables/motus_toy_db_read_counts.tsv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy_motus.csv").exists()
+            assert path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").text ==
+                "profiler\tdatabase\tprimary\nsylph\tsylph_test_db\ttrue\nmotus\ttoy_db\tfalse\n"
+
+            def vtext = path("${outputDir}/pipeline_info/software_versions.yml").text
+            assert vtext.contains("MOTUS_PROFILE")
+            assert vtext.contains("motus: 4.1.0")
+        }
+    }
+
+    test("Stub run with motus alone prepares the registry database") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control       = true
+                assembly_mode         = "none"
+                taxonomic_profiler    = "motus"
+                // the registry key given explicitly: a key that reads as a
+                // number ("4.1") would fail the schema's string check
+                motus_db              = "v4.1"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def names = workflow.trace.tasks().collect { task -> task.name }
+            assert names.count { n -> n.contains("FORMAT_MOTUS_DB") } == 1
+            assert names.count { n -> n.contains("MOTUS_PROFILE (") } == 2
+            assert names.count { n -> n.contains("SYLPH") } == 0
+            assert names.any { n -> n.endsWith("TAXONOMY:TAXONOMY_REPORT (motus-v4.1)") }
+
+            // stored by registry key, with the marker file motus profile needs
+            assert path("${outputDir}/../databases/stub/motus/v4.1/motus_db/db_mOTU/db_mOTU.downloaded").exists()
+            def tax = "${outputDir}/02_taxonomy"
+            assert path("${tax}/motus/test_sample1_motus_v4.1.motus").exists()
+            assert path("${tax}/tables/motus_v4.1_otu_table.tsv").exists()
+            assert path("${tax}/tables/Reads_report_taxonomy.csv").exists()
+            assert !path("${tax}/tables/Reads_report_taxonomy_motus.csv").exists()
+            assert !path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").exists()
+        }
+    }
+
+    test("Rejects --custom_motus_db without the db_mOTU.downloaded marker file") {
+        // a tarball extracted by hand has no marker, and motus profile would
+        // refuse it in every task
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode      = "none"
+                taxonomic_profiler = "sylph,motus"
+                custom_sylph_db       = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+                custom_motus_db    = "${projectDir}/tests/data/motus/no_marker"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert (workflow.stdout + workflow.stderr).join("\n").contains("has no db_mOTU.downloaded file")
+        }
+    }
+
+    test("Rejects --custom_motus_db that is db_mOTU itself") {
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                assembly_mode      = "none"
+                taxonomic_profiler = "motus"
+                // db_mOTU/ itself, not its parent
+                custom_motus_db    = "${projectDir}/tests/data/motus/toy_db/db_mOTU"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert (workflow.stdout + workflow.stderr).join("\n").contains("holds no db_mOTU/ directory")
+        }
+    }
+
+    test("A one-profiler run publishes no taxonomic_profilers.tsv and removes a stale one") {
+        options "-stub"
+
+        setup {
+            // a file left in the same output directory by an earlier two-profiler run
+            def info = new File("${outputDir}/pipeline_info")
+            info.mkdirs()
+            new File(info, "taxonomic_profilers.tsv").text = "profiler\tdatabase\tprimary\nsylph\told\ttrue\nkraken2\told\tfalse\n"
+        }
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "kraken2"
+                custom_kraken_db   = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("TAXONOMY_REPORT (") } == 1
+            assert !path("${outputDir}/pipeline_info/taxonomic_profilers.tsv").exists()
+            def tables = new File("${outputDir}/02_taxonomy/tables").list().toList()
+            assert tables.findAll { name -> name.startsWith("Reads_report_taxonomy") } == ["Reads_report_taxonomy.csv"]
+        }
+    }
+
+    test("Rejects a profiler listed twice") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler = "sylph,sylph"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("sylph listed more than once")
+        }
+    }
+
+    test("Rejects 'none' listed with a profiler") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler = "none,sylph"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("taxonomic_profiler")
+        }
+    }
+
+    test("Rejects an unknown profiler in the list") {
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler = "sylph,metaphlan"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("taxonomic_profiler")
+        }
+    }
+
+    test("Rejects two profilers with the same database label under --create_phyloseq_rds") {
+        // <database>_phyloseq.RDS carries no profiler: stub_db (Kraken2's
+        // directory) and stub_db.zip (sourmash's k-mer file) would collide
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                taxonomic_profiler  = "kraken2,sourmash"
+                custom_kraken_db    = "${projectDir}/tests/data/kraken2/stub_db"
+                custom_sourmash_db  = [
+                    "${projectDir}/tests/data/sourmash/stub_db.zip",
+                    "${projectDir}/tests/data/sourmash/stub_lineages.csv"
+                ]
+                create_phyloseq_rds = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("have the same database label 'stub_db'")
+        }
+    }
+
+    test("Rejects --custom_sylph_db without --custom_sylph_taxonomy") {
+        // A custom database with the registry's metadata would get wrong or
+        // default lineages from sylph-tax without failing: rejected at launch
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                taxonomic_profiler = "sylph"
+                custom_sylph_db    = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--custom_sylph_db and --custom_sylph_taxonomy must be given together")
+        }
+    }
+
+    test("Ignores a lone --custom_sylph_db when sylph is not the profiler") {
+        // The paired-path check only applies to --taxonomic_profiler sylph, so
+        // a shared config setting one sylph path cannot abort other runs
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control    = true
+                assembly_mode      = "none"
+                taxonomic_profiler = "none"
+                custom_sylph_db    = "${projectDir}/tests/data/sylph/sylph_test_db.syldb"
+                custom_phiX_fasta = "${projectDir}/tests/data/decontamination/phiX174.fasta"
+                custom_host_fasta = "${projectDir}/tests/data/decontamination/host_mock.fasta"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { task -> task.name.contains("SYLPH") } == 0
+        }
+    }
+
+    test("Rejects --custom_sylph_taxonomy without --custom_sylph_db") {
+        options "-stub"
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
+                output = "${outputDir}"
+                quality_control     = false
+                taxonomic_profiler    = "sylph"
+                custom_sylph_taxonomy = "${projectDir}/tests/data/sylph/sylph_tax_fixture.tsv.gz"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def console_out = (workflow.stdout + workflow.stderr).join('\n')
+            assert console_out.contains("--custom_sylph_db and --custom_sylph_taxonomy must be given together")
+        }
+    }
+
+    test("Run with stub mode") {
+        tag "quick"
+        options "-stub"
+
+        when {
+            params {
+                input  = TestData.localSamplesheet(outputDir, projectDir)
                 output = "${outputDir}"
                 quality_control    = true
                 assembly_mode      = "none"
@@ -493,8 +3075,9 @@ nextflow_pipeline {
             assert vtext.contains('"gene2dis/BugBuster":')   // workflow block
             assert vtext.contains("fastp:")                  // nf-core module
             assert vtext.contains("bash:")                   // new QFILTER capture
-            // Content-dedup: ONE block per process despite two samples
-            assert vtext.count('"QC:FASTP":') == 1
+            // Content-dedup: ONE block per process despite two samples. nf-core
+            // modules are imported with an NFCORE_ alias (review R2-11)
+            assert vtext.count('"QC:NFCORE_FASTP":') == 1
         }
     }
 }

@@ -14,9 +14,6 @@ on:
 
 env:
   NXF_ANSI_LOG: false
-  # The config uses legacy syntax (e.g. top-level def check_max) that the
-  # strict parser, default since Nextflow 26.04, rejects
-  NXF_SYNTAX_PARSER: v1
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
@@ -26,10 +23,14 @@ jobs:
   test:
     name: Run pipeline tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
+      # one version failing does not cancel the other, so a failure on the
+      # newest Nextflow alone points at Nextflow, not the change
+      fail-fast: false
       matrix:
         NXF_VER:
-          - "24.04.4"
+          - "25.10.7"
           - "latest-everything"
     steps:
       - name: Check out pipeline code
@@ -40,17 +41,74 @@ jobs:
         with:
           version: "${{ matrix.NXF_VER }}"
 
+      # The committed reads (tests/data/reads: the first 500 pairs of the
+      # nf-core reads assets/test_samplesheet.csv points to), so CI downloads
+      # no test data (roadmap Phase 25, RV27; review R8-11)
+      - name: Write a samplesheet of the committed test reads
+        run: |
+          reads="${GITHUB_WORKSPACE}/tests/data/reads"
+          printf 'sample,r1,r2,s\ntest_sample1,%s,%s,\ntest_sample2,%s,%s,\n' \
+            "${reads}/test_sample1_R1.fastq.gz" "${reads}/test_sample1_R2.fastq.gz" \
+            "${reads}/test_sample2_R1.fastq.gz" "${reads}/test_sample2_R2.fastq.gz" \
+            > "${RUNNER_TEMP}/local_samplesheet.csv"
+
       - name: Run pipeline with test profile (stub)
         run: |
-          nextflow run ${GITHUB_WORKSPACE} -profile test,docker -stub --output ./results_stub
+          nextflow run ${GITHUB_WORKSPACE} -profile test,docker -stub --input "${RUNNER_TEMP}/local_samplesheet.csv" --output ./results_stub
 
       - name: Run pipeline with test profile
         run: |
-          nextflow run ${GITHUB_WORKSPACE} -profile test,docker --output ./results
+          nextflow run ${GITHUB_WORKSPACE} -profile test,docker --input "${RUNNER_TEMP}/local_samplesheet.csv" --output ./results
+
+      - name: Check resource-limit overrides (-c, -params-file, CLI; design doc Q22)
+        run: |
+          tests/bin/test_resource_limits.sh
+
+      - name: Check the resume guards of the modules whose scripts import others (roadmap Phase 38b, RW13)
+        run: |
+          tests/bin/test_import_guards.sh
+
+      - name: Launch with digits-only values of the text params (roadmap Phase 38b, RW12)
+        run: |
+          tests/bin/test_text_params.sh
+
+      - name: Check each profile's settings in the resolved config (roadmap Phase 22, RV15)
+        run: |
+          tests/bin/test_profile_config.sh
+
+  # -profile slurm on a real one-node Slurm (roadmap Phase 38f): no cluster is
+  # needed, and nothing else in CI submits a job
+  slurm:
+    name: Test the slurm profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        NXF_VER:
+          - "25.10.7"
+          - "latest-everything"
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@v4
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@v2
+        with:
+          version: "${{ matrix.NXF_VER }}"
+
+      - name: Set up a one-node Slurm on the runner
+        run: |
+          sudo CI=true tests/bin/setup_slurm_node.sh
+
+      - name: Run the slurm profile tests
+        run: |
+          tests/bin/test_slurm_profile.sh
 
   lint:
-    name: Nextflow config lint
+    name: Nextflow lint, config and schema checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out pipeline code
         uses: actions/checkout@v4
@@ -60,20 +118,56 @@ jobs:
         with:
           version: "latest-everything"
 
+      # Strict-syntax check of every script and config file (roadmap Phase 25,
+      # RV27; review R8-12): errors fail the job, warnings are reported only
+      - name: Lint the scripts and config files
+        run: |
+          nextflow lint .
+
+      - name: Check the size of the entry workflow against Nextflow 25.10's source limit (roadmap Phase 38b, RW15)
+        run: |
+          tests/bin/test_entry_workflow_size.sh
+
       - name: Validate nextflow.config
         run: |
           nextflow config -flat ${GITHUB_WORKSPACE} > /dev/null
 
-      - name: Check schema validation
+      - name: Check that a -c file's params reach config/modules.config (roadmap Phase 38b, RW10)
         run: |
-          if [ -f "nextflow_schema.json" ]; then
-            echo "Schema file exists"
-            python3 -c "import json; json.load(open('nextflow_schema.json'))"
-          fi
+          tests/bin/test_config_param_reads.sh
+
+      - name: Check database-key enums against the registry (roadmap Phase 22, RV16)
+        run: |
+          tests/bin/test_schema_db_enums.sh
+
+      - name: Validate nextflow_schema.json and its defaults against the config (roadmap Phase 25, RV27)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-jsonschema > /dev/null
+          tests/bin/test_schema_params.sh
+
+      - name: Check the shell and Python scripts for errors with shellcheck and ruff (roadmap Phase 41c, RX19)
+        run: |
+          tests/bin/test_script_lint.sh
+
+      - name: Check every tests/bin suite is run by this workflow, where its failure fails CI (roadmap Phase 25, RV27)
+        run: |
+          sudo apt-get install -y -qq python3-yaml > /dev/null
+          tests/bin/test_ci_wiring.sh
 
   nf-test:
     name: Run nf-test suite
     runs-on: ubuntu-latest
+    # the suite takes 1 h 50 min to 2 h 45 min with either Nextflow (December
+    # 2026); the step limit below is what stops a hung run
+    timeout-minutes: 240
+    strategy:
+      # the minimum supported Nextflow and the newest (roadmap Phase 25, RV27;
+      # review R8-13); one failing does not cancel the other
+      fail-fast: false
+      matrix:
+        NXF_VER:
+          - "25.10.7"
+          - "latest-everything"
     steps:
       - name: Check out pipeline code
         uses: actions/checkout@v4
@@ -87,20 +181,89 @@ jobs:
       - name: Install Nextflow
         uses: nf-core/setup-nextflow@v2
         with:
-          version: "latest-everything"
+          version: "${{ matrix.NXF_VER }}"
 
-      - name: Install nf-test
+      # Pinned: the installer otherwise takes the newest release that day
+      - name: Install nf-test 0.9.5
         run: |
-          curl -fsSL https://get.nf-test.com | bash
+          curl -fsSL https://get.nf-test.com | bash -s 0.9.5
           sudo mv nf-test /usr/local/bin/
+          nf-test version
 
+      # The plugins once per job, so no test waits for the plugin registry
+      # (eight launches stalled there together, roadmap Phase 38d, RW20): one
+      # launch per profile whose plugins the tests use (nf-schema; nf-amazon and
+      # nf-google for the s3:// and gs:// paths of cloud_workdir.nf.test). The
+      # cloud ones end in the pipeline's own launch error (no --aws_workdir /
+      # --gcp_workdir), after their plugin is installed
+      - name: Install the Nextflow plugins the tests use
+        run: |
+          cd "${RUNNER_TEMP}"
+          printf 'sample,r1,r2,s\ntest_sample1,%s,%s,\n' \
+            "${GITHUB_WORKSPACE}/tests/data/reads/test_sample1_R1.fastq.gz" \
+            "${GITHUB_WORKSPACE}/tests/data/reads/test_sample1_R2.fastq.gz" > plugins_samplesheet.csv
+          nextflow run "${GITHUB_WORKSPACE}" -profile docker -preview --input plugins_samplesheet.csv --output plugins_out --taxonomic_profiler none --assembly_mode none
+          for cloud in aws gcp; do
+            nextflow run "${GITHUB_WORKSPACE}" -profile "${cloud}" -preview --input plugins_samplesheet.csv --output plugins_out > "${cloud}.log" 2>&1 || true
+            grep -q -- "--${cloud}_workdir" "${cloud}.log" || { cat "${cloud}.log"; exit 1; }
+          done
+          for plugin in nf-schema nf-amazon nf-google; do
+            compgen -G "${HOME}/.nextflow/plugins/${plugin}-*" > /dev/null || { echo "ERROR: ${plugin} was not installed"; exit 1; }
+          done
+          ls "${HOME}/.nextflow/plugins"
+
+      # Below the job's limit, so a hung test leaves time for the next step
       - name: Run nf-test
+        timeout-minutes: 180
+        env:
+          NXF_OFFLINE: "true"
         run: |
           nf-test test
+
+      # A hung or failed run: each test's Nextflow log and trace, and for every
+      # task that started without an exit code its .command.* files, plus the
+      # containers, processes, a thread dump of every JVM still running and the
+      # local executor's free CPU / memory counters of a hung Nextflow (from a
+      # heap dump, which is not kept)
+      - name: Collect the logs of the nf-test runs
+        if: failure()
+        run: |
+          out=nf-test-diagnostics
+          mkdir -p "${out}"
+          docker ps -a > "${out}/docker_ps.txt" 2>&1 || true
+          ps -eo pid,ppid,etime,pcpu,rss,args --forest > "${out}/ps.txt" 2>&1 || true
+          { df -h; free -m; } > "${out}/resources.txt" 2>&1 || true
+          for pid in $(pgrep java || true); do
+            jstack "${pid}" > "${out}/jstack_${pid}.txt" 2>&1 || true
+            jcmd "${pid}" GC.heap_dump -gz=1 "${RUNNER_TEMP}/${pid}.hprof.gz" > /dev/null 2>&1 || true
+            tests/bin/local_executor_counters.py "${RUNNER_TEMP}/${pid}.hprof.gz" > "${out}/executor_counters_${pid}.txt" 2>&1 || true
+            rm -f "${RUNNER_TEMP}/${pid}.hprof.gz"
+          done
+          for meta in .nf-test/tests/*/meta; do
+            test_dir=$(dirname "${meta}")
+            mkdir -p "${out}/${test_dir#.nf-test/tests/}"
+            cp -r "${meta}" "${out}/${test_dir#.nf-test/tests/}/" 2>/dev/null || true
+            find "${test_dir}/work" -name .command.begin 2>/dev/null | while read -r begin; do
+              task=$(dirname "${begin}")
+              [ -e "${task}/.exitcode" ] && continue
+              dest="${out}/${test_dir#.nf-test/tests/}/unfinished/${task#"${test_dir}/work/"}"
+              mkdir -p "${dest}"
+              cp "${task}"/.command.* "${dest}/" 2>/dev/null || true
+            done
+          done
+
+      - name: Upload the logs of the nf-test runs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nf-test-diagnostics-${{ matrix.NXF_VER }}
+          path: nf-test-diagnostics/
+          retention-days: 14
 
   db-scripts:
     name: Test DB reformat scripts and pinned containers
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out pipeline code
         uses: actions/checkout@v4
@@ -112,6 +275,7 @@ jobs:
   report-scripts:
     name: Test taxonomy/report scripts and pinned container
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Check out pipeline code
         uses: actions/checkout@v4
@@ -124,10 +288,133 @@ jobs:
         run: |
           tests/bin/test_report_scripts.sh
 
+      - name: Run Binette CheckM2 report conversion tests (performance review M7)
+        run: |
+          tests/bin/test_binette_quality_reports.sh
+
+      - name: Run results summary regression tests
+        run: |
+          tests/bin/test_results_summary.sh
+
+      - name: Run summary depth and diversity estimator tests (roadmap Phase 34e)
+        run: |
+          tests/bin/test_summary_depth.sh
+
+      - name: Run phyloseq RDS script tests (roadmap Phase 25, RV25)
+        run: |
+          tests/bin/test_tables_to_phyloseq.sh
+
+      - name: Run GFF-to-SAF converter tests (design doc T3)
+        run: |
+          tests/bin/test_gff2saf.sh
+
+      - name: Run SemiBin bin-collection tests (roadmap Phase 29, CL3)
+        run: |
+          tests/bin/test_semibin_collect_bins.sh
+
+      - name: Run bwa-mem3 alignment filter tests
+        run: |
+          tests/bin/test_filter_alignments.sh
+
+      - name: Run co-assembly read-role tests
+        run: |
+          tests/bin/test_read_role.sh
+
+      - name: Run decontamination read-count tests
+        run: |
+          tests/bin/test_clean_read_count.sh
+
+      - name: Run MicrobeCensus base-count patch tests
+        run: |
+          tests/bin/test_microbe_census_count.sh
+
+      - name: Run MEGAHIT memory wrapper tests
+        run: |
+          tests/bin/test_megahit_run.sh
+
+      - name: Run functional aggregation script tests (design doc T4)
+        run: |
+          tests/bin/test_aggregate_functions.sh
+
+      - name: Run read-level functional script tests (design doc T8a/T8b)
+        run: |
+          tests/bin/test_aggregate_read_functions.sh
+
+      - name: Run SUPER-FOCUS backend script tests (design doc T8b)
+        run: |
+          tests/bin/test_superfocus_scripts.sh
+
+      - name: Run HUMAnN backend script tests (design doc T8c)
+        run: |
+          tests/bin/test_humann_scripts.sh
+
+      # The host checks and, in the image digest the module pins, the check
+      # that the patch's version guard accepts the installed eggNOG-mapper
+      # (roadmap Phase 25, RV26; review R8-05)
+      - name: Run eggNOG-mapper OG-parsing patch tests in the pinned image (design doc Q23)
+        run: |
+          img=$(grep -o "'ghcr.io/gene2dis/bugbuster-eggnog-mapper@sha256:[0-9a-f]*'" \
+            modules/local/eggnog_mapper_annotate/main.nf | tr -d "'")
+          if [ -z "${img}" ]; then
+            echo "ERROR: no pinned eggNOG-mapper digest in modules/local/eggnog_mapper_annotate/main.nf"
+            exit 1
+          fi
+          EMAPPER_RUN="docker run --rm -i -v ${PWD}:${PWD} -w ${PWD} ${img}" \
+            tests/bin/test_emapper_ogs_fix.sh
+
+      - name: Check docs/WORKFLOW_DIAGRAM.md names every process (roadmap D1)
+        run: |
+          tests/bin/test_workflow_diagram.sh
+
+      - name: Check module meta.yml descriptors against the process declarations
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml > /dev/null
+          tests/bin/test_module_meta.sh
+
+      - name: Check every tool version key has a Methods reference (roadmap R12)
+        run: |
+          tests/bin/test_tool_references.sh
+
       - name: Run bin-directory recognition regression tests (audit #6)
         run: |
           tests/bin/test_identify_bin_dir.sh
 
+      - name: Run metal / biocide script tests (roadmap Phase 36b, MR1 and MR3)
+        run: |
+          tests/bin/test_metal_biocide_scripts.sh
+
+      - name: Run GTDB-Tk per-sample split regression tests (roadmap Phase 20, RV3)
+        run: |
+          tests/bin/test_gtdbtk_split.sh
+
+      - name: Run disk usage monitor test (roadmap Phase 21, RV12)
+        run: |
+          tests/bin/test_monitor_disk_usage.sh
+
       - name: Run RGI_BWT low-coverage fallback regression tests (audit #8)
         run: |
           tests/bin/test_rgi_bwt_fallback.sh
+
+      - name: Run RGI k-mer database load tests (pathogen of origin)
+        run: |
+          tests/bin/test_rgi_load_kmers.sh
+
+      - name: Run RGI kmer_query patch tests (KMA BAMs, dead workers, time limit)
+        run: |
+          tests/bin/test_rgi_kmer_kma_fix.sh
+
+      - name: Run RGI bwt patch tests (mapped reads only, KMA failures)
+        run: |
+          tests/bin/test_rgi_bwt_kma_fix.sh
+
+      - name: Run K-MARVEL output check tests (zero ARGs, BLAST failure)
+        run: |
+          tests/bin/test_kmarvel_check_output.sh
+
+      - name: Run K-MARVEL database version tests (DB_VERSION, md5 fallback)
+        run: |
+          tests/bin/test_kmarvel_db_version.sh
+
+      - name: Run BLOBTOOLS read-only image regression test (design doc Q21)
+        run: |
+          tests/bin/test_blobtools_readonly.sh

@@ -1,0 +1,54 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    BIN_QUALITY_REPORT Module Test (roadmap Phase 41c, RX19)
+
+    The real script in the report image. The class limits and the names read
+    as text (Phase 41a, RX6) are tested line by line in
+    tests/bin/test_report_scripts.sh; here the process stages the reports,
+    writes its three tables, the figure and versions.yml.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test BIN_QUALITY_REPORT Process"
+    script "../../modules/local/bin_quality_report/main.nf"
+    process "BIN_QUALITY_REPORT"
+
+    test("classes at their limits, raw and refined bins") {
+        setup {
+            def dir = new File("${outputDir}/in")
+            dir.mkdirs()
+            def header = "Name\tCompleteness\tContamination\n"
+            new File(dir, "s1_binette_quality_report.tsv").text = header +
+                "b1\t95.0\t5.0\nb2\t95.0\t7.5\nb3\t99.0\t10.0\n"
+            new File(dir, "s2_metabat2_quality_report.tsv").text = header + "007\t60.0\t6.0\n"
+        }
+        when {
+            process {
+                """
+                input[0] = ['s1_binette', 's2_metabat2'].collect { n -> file("${outputDir}/in/" + n + "_quality_report.tsv", checkIfExists: true) }
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def tables = process.out.tables.get(0).collectEntries { f -> [file(f).name, path(f).readLines()] }
+            assert tables.keySet() == ['Mag_quality_summary.csv', 'All_Mag_quality_table.csv', 'Refined_Mag_quality_table.csv'] as Set
+            assert tables['All_Mag_quality_table.csv'] == [
+                'Sample,Binner,Bin name,Quality classify,Completeness,Contamination',
+                's1,Binette,b1,High,95.0,5.0',
+                's1,Binette,b2,Mid,95.0,7.5',
+                's1,Binette,b3,Low,99.0,10.0',
+                's2,Metabat2,007,Mid,60.0,6.0'
+            ]
+            assert tables['Refined_Mag_quality_table.csv'] == tables['All_Mag_quality_table.csv'][0..3]
+            assert tables['Mag_quality_summary.csv'].containsAll(['Binette,High,1', 'Binette,Mid,1', 'Binette,Low,1', 'Metabat2,Mid,1'])
+            assert process.out.plots.get(0).collect { f -> file(f).name }.sort() ==
+                ['csv', 'pdf', 'png', 'svg'].collect { e -> "Total_bins_quality_plot.${e}".toString() }
+            def versions = new groovy.yaml.YamlSlurper().parseText(path(process.out.versions.get(0)).text)
+            assert versions['BIN_QUALITY_REPORT'].keySet() == ['python', 'pandas', 'matplotlib'] as Set
+        }
+    }
+}

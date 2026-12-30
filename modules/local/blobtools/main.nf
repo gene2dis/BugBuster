@@ -1,10 +1,14 @@
 process BLOBTOOLS {
-    container 'quay.io/ffuentessantander/blobtools:1.1.1'
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
+        'https://depot.galaxyproject.org/singularity/blobtools:1.1.1--py_1' :
+        'quay.io/biocontainers/blobtools:1.1.1--py_1' }"
 
+    tag "${meta.id}"
     label 'process_single'
 
     input:
-        tuple val(meta), path(contigs), path(blastn_hits), path(bam), path(bam_bai), path(tax_files)
+        tuple val(meta), path(contigs), path(hits), path(bam), path(bam_bai)
+        path(nodesdb)
 
     output:
         tuple val(meta), path("*_Blob_tabl*"), emit: blob_table
@@ -13,18 +17,18 @@ process BLOBTOOLS {
 
     script:
         def prefix = "${meta.id}"
+        // Extra tool options from a -c config (withName ... ext.args), as in every
+        // other tool module (review R2-14); none set by default
+        def args = task.ext.args ?: ''
 
         """
-        # tax_files stages either loose taxdump files (FORMAT_TAXDUMP_FILES)
-        # or a directory (--custom_taxdump_files) — locate them either way
-        nodes_dmp=\$(find -L . -maxdepth 2 -name nodes.dmp | head -n 1)
-        names_dmp=\$(find -L . -maxdepth 2 -name names.dmp | head -n 1)
-
+        # nodesdb: BLOBTOOLS_NODESDB's parse of the Metabuli database's
+        # taxdump, built once for every sample; read here, not written
         blobtools create \\
+                  ${args} \\
                   --infile ${contigs} \\
-                  --hitsfile ${blastn_hits} \\
-                  --nodes \${nodes_dmp} \\
-                  --names \${names_dmp} \\
+                  --hitsfile ${hits} \\
+                  --db ${nodesdb} \\
                   --bam ${bam} \\
                   --out ${prefix}
 
@@ -37,7 +41,7 @@ process BLOBTOOLS {
         "${task.process}":
             blobtools: \$(blobtools --version 2>&1 | tail -1 || echo 1.1.1)
         END_VERSIONS
-	"""
+        """
 
     stub:
         def prefix = "${meta.id}"

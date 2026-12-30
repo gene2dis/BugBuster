@@ -1,0 +1,20 @@
+"READ_FUNCTIONAL:HUMANN":
+    humann: 4.0.0.alpha.2
+    humann_db: v4_alpha-full: HUMAnN v4_alpha (full ChocoPhlAn, UniRef90 EC-filtered, full_mapping_v4_alpha); MetaPhlAn mpa_vOct22_CHOCOPhlAnSGB_202403
+"FUNCTIONAL_ANNOTATION:RUN_DBCAN":
+    dbcan_db: dbCAN V14 # 2025-08
+    release: 2025-08-09
+    tool: *pinned
+"KMARVEL":
+    card: "CARD 4.0.1 (broadstreet-v4.0.1, https://card.mcmaster.ca)"
+"RGI_BWT":
+    rgi: 6.0.8
+    kma: KMA-1.6.11
+  printed on a second line
+"BROKEN_HEREDOC":
+WARNING: locale not set
+    tool: 1.0.3
+    "r-base": 4.2.1
+    path: "C:\data\v2"
+    "empty-tool":
+    after: 2.0

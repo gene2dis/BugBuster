@@ -26,7 +26,7 @@
                     "fa_icon": "fas fa-file-csv"
                 },
                 "output": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
                     "fa_icon": "fas fa-folder-open"
@@ -45,6 +45,13 @@
                     "description": "Enable quality control and host read filtering steps.",
                     "fa_icon": "fas fa-filter"
                 },
+                "nonpareil": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Estimate each sample's sequencing coverage, sequence diversity (Nd) and the read pairs needed for 95 % coverage with Nonpareil (k-mer mode on R1 of the clean reads; the summary's samples_qc columns nonpareil_* and its coverage-curve figure). Failure is non-fatal.",
+                    "help_text": "Runs after QC (or on the input reads with --quality_control false), once per sample: about 3 min, 5 CPU-minutes and 3 GB of transient disk per 10 M read pairs, a few MB of memory. Only R1 is used: Nonpareil estimates coverage from the redundancy of comparable reads, and R2 adds no fragments of its own. Values change slightly from run to run (k-mer mode has no seed). Outputs in 01_quality_control/nonpareil/<sample>/.",
+                    "fa_icon": "fas fa-chart-line"
+                },
                 "assembly_mode": {
                     "type": "string",
                     "default": "assembly",
@@ -57,52 +64,177 @@
                     "help_text": "Choose 'assembly' for individual sample assembly, 'coassembly' to combine all samples, or 'none' to skip assembly.",
                     "fa_icon": "fas fa-puzzle-piece"
                 },
+                "coassembly_group_by": {
+                    "type": ["string", "number"],
+                    "description": "Column of --sample_metadata that groups the samples of a co-assembly: one co-assembly per distinct value (needs --assembly_mode coassembly and --sample_metadata). Without it every sample goes into one co-assembly.",
+                    "help_text": "Every sample of the samplesheet needs a row and a value. Each group's outputs go under <stage>/coassembly/<group>/, the label being the value with characters outside A-Z, a-z, 0-9, '.', '_' and '-' replaced by '_'. Keep each group's samples in one run (batch): a group split across runs is co-assembled once per run.",
+                    "fa_icon": "fas fa-object-group"
+                },
                 "taxonomic_profiler": {
                     "type": "string",
-                    "default": "sourmash",
-                    "enum": [
-                        "kraken2",
-                        "sourmash",
-                        "none"
-                    ],
-                    "description": "Software for taxonomic profiling at read level.",
+                    "default": "sylph",
+                    "pattern": "^(none|(kraken2|sourmash|sylph|motus)(,(kraken2|sourmash|sylph|motus))*)$",
+                    "errorMessage": "must be kraken2, sourmash, sylph or motus, a comma-separated list of them without spaces (sylph,kraken2), or 'none' on its own",
+                    "description": "Taxonomic profiler(s) at read level: kraken2, sourmash, sylph or motus, several as a comma-separated list without spaces (sylph,kraken2), or 'none'.",
+                    "help_text": "Every listed profiler runs and keeps its own outputs under 02_taxonomy, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: the summary's samples_qc taxonomy columns, read fate and overview use it, and its tables keep the taxonomy_* names (the others get taxonomy_<profiler>_*). A profiler listed twice stops the launch. Default 'sylph' (since 2.0.0; before, 'sourmash'): sylph profile + sylph-tax against GTDB r232 (--sylph_db; the default database is a 20 GB download, or pass --custom_sylph_db with --custom_sylph_taxonomy). Results from different profilers or databases are not comparable; set --taxonomic_profiler sourmash to continue a series of sourmash runs. 'motus' is mOTUs 4 (marker genes, GTDB R226 taxonomy; --motus_db, a 5.55 GB download, or --custom_motus_db): its classified fraction is a share of marker-gene inserts, not of reads, and a profile resting on few marker inserts is low-confidence.",
                     "fa_icon": "fas fa-sitemap"
                 },
                 "include_binning": {
                     "type": "boolean",
-                    "description": "Enable metagenomic binning and refinement steps.",
+                    "default": false,
+                    "description": "Enable metagenomic binning and refinement. Requires an assembly.",
                     "fa_icon": "fas fa-th"
+                },
+                "args_oap_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Enable ARGs-OAP read-level ARG prediction against SARG.",
+                    "fa_icon": "fas fa-dna"
                 },
                 "read_arg_prediction": {
                     "type": "boolean",
-                    "description": "Enable ARG and ARGV gene prediction at read level using KARGA and KARGVA.",
-                    "fa_icon": "fas fa-dna"
+                    "default": false,
+                    "description": "Deprecated alias of --args_oap_prediction (it used to run KARGA, KARGVA and ARGs-OAP together).",
+                    "help_text": "KARGA and KARGVA were removed. When true, ARGs-OAP runs and a warning is logged at launch.",
+                    "fa_icon": "fas fa-dna",
+                    "hidden": true
                 },
                 "contig_tax_and_arg": {
                     "type": "boolean",
-                    "description": "Enable contig-level taxonomy and ARG prediction using BlobTools and DeepARG.",
+                    "default": false,
+                    "description": "Enable contig-level taxonomy and ARG prediction: Metabuli classifies the contigs, BlobTools makes the contig tables and plots, DeepARG predicts the ARGs. Requires an assembly.",
                     "fa_icon": "fas fa-microscope"
                 },
-                "contig_level_metacerberus": {
+                "contig_level_functional": {
                     "type": "boolean",
-                    "description": "Enable contig-level functional annotation with MetaCerberus.",
-                    "fa_icon": "fas fa-tags"
+                    "default": false,
+                    "description": "Enable the contig-level functional annotation branch (shared Pyrodigal gene calling + eggNOG-mapper v3 + run_dbcan v5 CAZy annotation + featureCounts gene abundance + MicrobeCensus average genome size + study-level TPM and CPGE summary tables). Requires an assembly.",
+                    "fa_icon": "fas fa-sitemap"
+                },
+                "mag_level_functional": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Enable MAG-level functional annotation: Bakta annotation of every refined bin (per-bin GFF3/GBFF/FAA/FNA/TSV). Requires --include_binning and at least two --binners, so that only Binette-refined bins that pass the completeness and contamination filter are annotated. Bins are expected to be bacterial.",
+                    "fa_icon": "fas fa-sitemap"
+                },
+                "read_level_functional": {
+                    "type": "string",
+                    "default": "none",
+                    "enum": ["woltka", "superfocus", "humann", "none"],
+                    "description": "Read-level functional profiling backend (optional branch; needs no assembly). 'woltka': Bowtie2 against the Web of Life (WoLr2) genomes, then Woltka ORF classification, aggregated to KO/EC/COG/Pfam/MetaCyc pathway read counts and CPGE (reads per kb per genome equivalent) in separate read_* tables (never merged with the contig branch). The WoLr2 alignment needs >= 68 GB RAM. 'superfocus': SUPER-FOCUS translated search (DIAMOND or MMseqs2, --superfocus_aligner) against its DB_90 SEED cluster database, reported as SEED subsystem levels 1-3 read counts (seed_level1/2/3; no KO/EC mapping, no CPGE) in the same separate read_* tables. 'humann': HUMAnN 4.0.0a2 (alpha) with MetaPhlAn 4.1.2 prescreen, nucleotide search against ChocoPhlAn then translated search against UniRef90 (EC-filtered), reported as MetaCyc pathway, KO and EC abundances in RPK plus CPGE (reads per kb per genome equivalent).",
+                    "fa_icon": "fas fa-sitemap"
                 },
                 "arg_bin_clustering": {
                     "type": "boolean",
-                    "description": "Enable ARG gene prediction and clustering for horizontal gene transfer inference.",
+                    "default": false,
+                    "description": "Split each assembly's DeepARG hits by refined bin and cluster the ARG proteins (horizontal gene transfer inference). Requires --include_binning.",
                     "fa_icon": "fas fa-project-diagram"
+                },
+                "genomad_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Classify the contigs as chromosome, plasmid or virus and find proviruses with geNomad (needs an assembly).",
+                    "help_text": "geNomad 1.13.0 end-to-end on each assembly (1.1-5.5 CPU-h and ~18 GB per assembly in the contig classifiers benchmark, docs/benchmarks/contig_classifiers_2026.md); summaries in 06_contig_taxonomy/genomad/. With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains mobile_class, plasmid_score, virus_score, provirus, virus_taxonomy and plasmid_conjugation_genes, and 00_summary gains arg_contig_mobile. geNomad's plasmid class also takes integrative conjugative elements and transposon cargo.",
+                    "fa_icon": "fas fa-dna"
+                },
+                "checkv_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Estimate the quality of geNomad's virus contigs and proviruses with CheckV (needs --genomad_prediction).",
+                    "help_text": "CheckV 1.1.1 end_to_end (DIAMOND 2.1.8, HMMER 3.4) on each assembly's geNomad virus FASTA against --checkv_db; results in 06_contig_taxonomy/checkv/<sample>/ (co-assembly: checkv/coassembly/, or checkv/coassembly/<group>/ with --coassembly_group_by). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains checkv_quality, checkv_completeness, checkv_contamination and checkv_provirus, and arg_contig_mobile counts the ARG genes on virus contigs and in proviruses by CheckV tier. CheckV only reads its database.",
+                    "fa_icon": "fas fa-virus"
+                },
+                "rgi_contig_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Predict ARGs on the genes of the contigs with RGI (rgi main, protein mode, CARD; needs an assembly).",
+                    "help_text": "RGI 6.0.8 (rgi main --input_type protein) on each assembly's Pyrodigal proteins against CARD, with BLAST as the aligner: Perfect and Strict hits, no Loose hits and no nudge. Its table is published under 05_arg_prediction/contig_level/rgi/; with --contig_tax_and_arg its genes join the contig table and the summary (arg_contig_rgi, arg_contig_method_overlap). Many hits that only RGI reports are Strict hits at low identity. Uses the --rgi_card_version / --custom_rgi_card_db database; without --rgi_prediction no WildCARD is loaded. Its hits do not select contigs for --isescan_prediction. Runs the shared Pyrodigal gene calling.",
+                    "fa_icon": "fas fa-shield-virus"
+                },
+                "amrfinderplus_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Predict ARGs on the contigs with AMRFinderPlus in combined mode, with --plus (needs an assembly).",
+                    "help_text": "AMRFinderPlus 4.2.7 (nf-core amrfinderplus/run, patched) on each assembly's contigs together with their Pyrodigal proteins and GFF (-n -p -g, so allele calls from the nucleotide sequence are kept), --plus, no --organism, against --amrfinderplus_db; the table and its argNorm CARD mapping go to 05_arg_prediction/contig_level/amrfinderplus/<sample>/. With --contig_tax_and_arg, its AMR rows join Contig_tax_and_arg_prediction.tsv (the amrfinderplus_* columns, one row per ARG gene of either tool) and 00_summary gains arg_contig_amrfinderplus and arg_contig_method_overlap. Runs the shared Pyrodigal gene calling.",
+                    "fa_icon": "fas fa-shield-virus"
+                },
+                "metal_biocide_contigs": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find metal and biocide resistance genes on the contigs: AMRFinderPlus's stress rows and DIAMOND on PanRes (needs an assembly; turns AMRFinderPlus on).",
+                    "help_text": "Two sources on each assembly's Pyrodigal genes, joined by gene id: AMRFinderPlus's STRESS rows of subtype METAL or BIOCIDE at its own cutoffs (the flag runs AMRFinderPlus on the contigs as --amrfinderplus_prediction does; acid and heat genes stay in its raw table), and DIAMOND 2.1.13 blastp --very-sensitive on the metal / biocide proteins of PanRes (--panres_db / --custom_panres_db), best hit by bit score at --metal_biocide_min_identity and --metal_biocide_min_coverage. Per assembly: 05_arg_prediction/contig_level/metal_biocide/<sample>/ (the DIAMOND table, <sample>.metal_biocide_genes.tsv with found_by = amrfinderplus, panres or both, and the genes per identity band). For the run: 05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv, one row per gene with its bin, geNomad plasmid / virus call, integron, nearest IS element and the ARG genes of its contig, each when its tool ran (no --contig_tax_and_arg needed); 00_summary gains metal_biocide_contig, metal_biocide_cooccurrence and metal_biocide_contig_identity. With --isescan_prediction the contigs with a metal / biocide gene join ISEScan's contig set. No ARG table, tier or count changes. Runs the shared Pyrodigal gene calling.",
+                    "fa_icon": "fas fa-atom"
+                },
+                "metal_biocide_min_identity": {
+                    "type": "number",
+                    "default": 90,
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Minimum identity (%) of a gene's best PanRes hit for --metal_biocide_contigs.",
+                    "help_text": "At 90 % the PanRes search finds genes close to its reference organisms; lower values return many more hits that were not verified (four to fourteen times as many at 50 % when measured). The genes per identity band (50-70, 70-90, >= 90 %) are reported whatever the cutoff. AMRFinderPlus's rows keep its own cutoffs.",
+                    "fa_icon": "fas fa-percent"
+                },
+                "metal_biocide_min_coverage": {
+                    "type": "number",
+                    "default": 80,
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Minimum share (%) of the PanRes protein the alignment must cover for --metal_biocide_contigs.",
+                    "help_text": "(send - sstart + 1) / length of the PanRes protein, on the best hit. Also the coverage the identity-band counts use.",
+                    "fa_icon": "fas fa-percent"
+                },
+                "metal_biocide_mags": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Metal and biocide resistance genes per refined bin (MAG), from the contig-level genes through bin membership (needs --include_binning and --metal_biocide_contigs).",
+                    "help_text": "No search of its own: the genes of --metal_biocide_contigs (AMRFinderPlus's stress rows and the PanRes search) whose contig is in a refined bin, Binette's bins with two or more binners and the binner's own with one. Results in 05_arg_prediction/bin_level/metal_biocide/: Mag_metal_biocide_genes.tsv (one row per bin and gene, with the contig table's columns) and Mag_metal_biocide_counts.tsv (genes per bin and class; a gene of both classes counts in each). 00_summary gains metal_biocide_mags (with each MAG's quality tier, GTDB-Tk classification and, with --dereplicate_mags, its cluster) and the mags columns n_metal_genes and n_biocide_genes. A gene on an unbinned contig stays in the contig table only. Rejected at launch without --include_binning or without --metal_biocide_contigs.",
+                    "fa_icon": "fas fa-atom"
+                },
+                "metal_biocide_reads": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Metal and biocide resistance genes in the reads: ARGs-OAP with PanRes's metal / biocide proteins as custom database, in copies per cell and per 16S (needs no assembly).",
+                    "help_text": "ARGs-OAP 4.0.0 on each sample's clean reads against the 748 metal / biocide proteins of PanRes (--panres_db or --custom_panres_db), with its defaults: a read counts at identity >= 80 %, >= 25 amino acids, e-value <= 1e-7 and 75 % of the read aligned. Needs no assembly and no other flag; with --args_oap_prediction the cell and 16S estimate of the SARG run is reused, which takes a third of the time. Per-sample folders in 05_arg_prediction/read_level/metal_biocide/, run-level tables in 05_arg_prediction/read_level/metal_biocide_summary/, and 00_summary gains metal_biocide_read_long and the samples_qc columns metal_copies_per_cell, biocide_copies_per_cell, metal_copies_per_16S, biocide_copies_per_16S and metal_biocide_read_status. These genes are in no ARG table or count.",
+                    "fa_icon": "fas fa-atom"
+                },
+                "integronfinder_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find integrons on the contigs with IntegronFinder (needs an assembly).",
+                    "help_text": "IntegronFinder 2.0.5 (nf-core integronfinder) in default mode on each assembly's contigs, one CPU per assembly; results in 06_contig_taxonomy/integronfinder/<sample>/, and 00_summary gains contig_integrons (complete integrons, In0 and CALIN per assembly). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains integron_id and integron_type for the ARG genes inside an integron, and arg_contig_mobile counts them. IntegronFinder ships its models: no database.",
+                    "fa_icon": "fas fa-link"
+                },
+                "isescan_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Find IS elements with ISEScan on the contigs that carry an ARG gene or, with --metal_biocide_contigs, a metal / biocide resistance gene (needs a gene tool on the contigs).",
+                    "help_text": "ISEScan 1.7.3 (nf-core isescan) on each assembly's contigs with a DeepARG hit or an AMRFinderPlus AMR row (ARG_CONTIG_SUBSET), and with --metal_biocide_contigs also those with a metal / biocide resistance gene (ISESCAN_CONTIG_SUBSET), so it needs --contig_tax_and_arg, --arg_bin_clustering, --amrfinderplus_prediction or --metal_biocide_contigs (rejected at launch otherwise); whole assemblies would cost about 26 h per Gbp at 8 CPUs. Results in 06_contig_taxonomy/isescan/<sample>/, and 00_summary gains arg_contig_is_elements (IS elements on the ARG-bearing contigs per family). With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains is_nearest_family, is_nearest_type and is_distance_bp for each ARG gene, and arg_contig_mobile counts the ARG genes within 5 kb of an IS element.",
+                    "fa_icon": "fas fa-arrows-alt-h"
+                },
+                "gunc_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Check the refined MAGs for chimerism with GUNC (needs --include_binning).",
+                    "help_text": "GUNC 1.1.1 (DIAMOND 2.1.24) on each assembly's refined bins (Binette's, or the single binner's) against --gunc_db; its maxCSS-level table in 04_binning/per_sample/<sample>/quality/gunc/ (co-assembly: 04_binning/coassembly[/<group>]/quality/gunc/). The summary's mags table gains gunc_pass, clade_separation_score, contamination_portion and reference_representation_score. GUNC finds chimeras across lineages that CheckM2 can miss; a fail flags the MAG and does not change its MIMAG quality_tier.",
+                    "fa_icon": "fas fa-puzzle-piece"
                 },
                 "min_read_sample": {
                     "type": "integer",
                     "default": 0,
                     "minimum": 0,
-                    "description": "Minimum number of reads required per sample after QC filtering.",
+                    "description": "Minimum reads per sample after fastp, counted as single reads (R1 + R2 of the paired files, twice the read pairs; singletons not counted). Samples below it are dropped. 0 disables the filter. Only with --quality_control true.",
                     "fa_icon": "fas fa-sort-numeric-up"
                 },
                 "rgi_prediction": {
                     "type": "boolean",
+                    "default": false,
                     "description": "Enable RGI AMR gene prediction with pathogen-of-origin analysis.",
+                    "fa_icon": "fas fa-dna"
+                },
+                "kmarvel_prediction": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Enable K-MARVEL read-level ARG detection: CARD protein ARGs assembled from each sample's reads, chimera-filtered and checked with blastp.",
                     "fa_icon": "fas fa-dna"
                 }
             }
@@ -114,15 +246,15 @@
             "description": "Options for reference databases. Use automatic downloads or provide custom paths.",
             "properties": {
                 "phiX_index": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "phiX174",
-                    "description": "PhiX genome index selection for automatic download.",
+                    "description": "PhiX genome selection for automatic download: a key of the registry (built in: phiX174; a -c file can add one), checked at launch.",
                     "fa_icon": "fas fa-virus"
                 },
                 "host_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "human",
-                    "description": "Host genome database for read filtering.",
+                    "description": "Host genome for read filtering: a key of the registry (built in: human; a -c file can add one), checked at launch.",
                     "fa_icon": "fas fa-user"
                 },
                 "kraken2_db": {
@@ -138,127 +270,338 @@
                 "sourmash_db": {
                     "type": "string",
                     "default": "gtdb_220_k31",
+                    "enum": [
+                        "gtdb_220_k31"
+                    ],
                     "description": "Sourmash database selection.",
+                    "fa_icon": "fas fa-database"
+                },
+                "sylph_db": {
+                    "type": "string",
+                    "default": "gtdb_r232",
+                    "enum": [
+                        "gtdb_r232",
+                        "gtdb_r226",
+                        "gtdb_r220"
+                    ],
+                    "description": "Sylph database selection (GTDB representative genomes, c200 builds, downloaded with the matching sylph-tax taxonomy metadata).",
+                    "help_text": "'gtdb_r232' is the two-stage .syl2db build (20 GB, needs sylph >= 1.0.0, the pinned version); 'gtdb_r226' (18.4 GB) and 'gtdb_r220' (14.1 GB) are single-stage .syldb builds.",
+                    "fa_icon": "fas fa-database"
+                },
+                "motus_db": {
+                    "type": "string",
+                    "default": "v4.1",
+                    "enum": [
+                        "v4.1"
+                    ],
+                    "description": "mOTUs marker gene database version (GTDB R226 taxonomy; 5.55 GB download, 9.1 GB unpacked).",
+                    "help_text": "Used when 'motus' is in --taxonomic_profiler. The database is downloaded once into --databases_dir; --custom_motus_db uses a local copy instead.",
                     "fa_icon": "fas fa-database"
                 },
                 "checkm2_db": {
                     "type": "string",
                     "default": "v3",
+                    "enum": [
+                        "v3"
+                    ],
                     "description": "CheckM2 database version.",
+                    "fa_icon": "fas fa-database"
+                },
+                "gunc_db": {
+                    "type": "string",
+                    "default": "progenomes_2.1",
+                    "enum": ["progenomes_2.1", "gtdb_214"],
+                    "description": "GUNC reference for --gunc_prediction (see config/databases.config): proGenomes 2.1 (7.2 GB download, 13.5 GB unpacked) or GTDB r214 (37.9 GB download).",
                     "fa_icon": "fas fa-database"
                 },
                 "gtdbtk_db": {
                     "type": "string",
-                    "default": "release_220",
-                    "description": "GTDB-TK database release version.",
+                    "default": "release_232",
+                    "enum": [
+                        "release_232"
+                    ],
+                    "description": "GTDB-TK database release version. The pinned GTDB-Tk 2.8.0 accepts only GTDB R232 data (R220/R226 require GTDB-Tk <= 2.6.1).",
                     "fa_icon": "fas fa-database"
                 },
-                "custom_kraken_db": {
+                "eggnog_db": {
                     "type": "string",
+                    "default": "emapper-3.0",
+                    "enum": [
+                        "emapper-3.0"
+                    ],
+                    "description": "Built-in eggNOG 7 data key for eggNOG-mapper v3 (see config/databases.config).",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_eggnog_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to custom eggNOG 7 data directory in the emapper-3.0 layout: eggnog.db (plus .fieldpresence.bin and .taxids.bin caches), eggnog.taxa.db (plus .traverse.pkl), eggnog_proteins.dmnd, go-basic.obo.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "dbcan_db": {
+                    "type": "string",
+                    "default": "db_v5-2-9_5-5-2026",
+                    "enum": [
+                        "db_v5-2-9_5-5-2026"
+                    ],
+                    "description": "Built-in dbCAN database release key for run_dbcan v5 (see config/databases.config).",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_dbcan_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to custom dbCAN database directory in the run_dbcan v5 layout: CAZy.dmnd, dbCAN.hmm, dbCAN-sub.hmm, fam-substrate-mapping.tsv.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "bakta_db": {
+                    "type": "string",
+                    "default": "v6.0-full",
+                    "enum": [
+                        "v6.0-full",
+                        "v6.0-light"
+                    ],
+                    "description": "Built-in Bakta database key: v6.0-full (default) or v6.0-light (see config/databases.config). The light database changes annotation results; selecting it is recorded in provenance and never done automatically.",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_bakta_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to custom Bakta database directory (schema 6 layout: version.json, amrfinderplus-db/, and the Bakta annotation databases).",
+                    "fa_icon": "fas fa-folder"
+                },
+                "cog_db": {
+                    "type": "string",
+                    "default": "cog-24",
+                    "enum": [
+                        "cog-24"
+                    ],
+                    "description": "Built-in NCBI COG definitions table used to map the COG ids eggNOG-mapper reports in COG_category (contig functional branch), and the COG ids of WoLr2's KO -> COG map (Woltka read backend), to COG functional-category letters: cog-24 (see config/databases.config; ~410 KB).",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_cog_db": {
+                    "type": ["string", "number"],
+                    "format": "file-path",
+                    "description": "Path to a local NCBI COG definitions table (cog-24.def.tab layout: COG id, category letters, ...); skips the download. Must cover the COG ids of the eggNOG database in use (and, with --read_level_functional woltka, of WoLr2's ko-to-cog map).",
+                    "fa_icon": "fas fa-file"
+                },
+                "woltka_db": {
+                    "type": "string",
+                    "default": "wolr2",
+                    "enum": [
+                        "wolr2"
+                    ],
+                    "description": "Built-in Web of Life database key for the Woltka read-level backend: wolr2 (see config/databases.config; ~94 GB download).",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_woltka_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local WoLr2 mirror in the FTP layout (databases/bowtie2/WoLr2.*.bt2l, proteins/coords.txt.xz and length.map.xz, function/{kegg,metacyc,pfam}/ maps); skips the download.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "superfocus_db": {
+                    "type": "string",
+                    "default": "db90",
+                    "enum": [
+                        "db90"
+                    ],
+                    "description": "Built-in SUPER-FOCUS database key: db90 (see config/databases.config; DB_90 for the --superfocus_aligner only: ~0.74 GB diamond / ~0.9 GB mmseqs2 download).",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_superfocus_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local SUPER-FOCUS database ROOT: the directory CONTAINING db/ (db/database_PKs.txt plus db/static/diamond/90_clusters.db.dmnd or db/static/mmseqs2/90_clusters.db*); skips the download.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "humann_db": {
+                    "type": "string",
+                    "default": "v4_alpha-full",
+                    "enum": ["v4_alpha-full", "v4_alpha-ec_filtered"],
+                    "description": "Built-in HUMAnN database set (see config/databases.config): v4_alpha-full (ChocoPhlAn full, 44.8 GB) or v4_alpha-ec_filtered (ChocoPhlAn EC-filtered, 6.9 GB). Both add UniRef90 EC-filtered (0.94 GB), the utility mapping (2.8 GB) and the MetaPhlAn vOct22_CHOCOPhlAnSGB_202403 database with its Bowtie2 index (~22.5 GB). The choice is recorded in provenance.",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_humann_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local HUMAnN database ROOT containing chocophlan/, uniref/, utility_mapping/ and metaphlan/ (mpa_vOct22_CHOCOPhlAnSGB_202403.pkl plus its .bt2l Bowtie2 index); skips the download.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "custom_kraken_db": {
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom Kraken2 database directory.",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_sourmash_db": {
-                    "type": "array",
+                    "type": ["array", "string"],
+                    "items": {
+                        "type": "string"
+                    },
                     "description": "Paths to custom Sourmash database files [kmer_file, lineages_file].",
+                    "help_text": "Exactly two files, the k-mer database and its lineages CSV. In a params file or config, a list of two paths; on the command line a comma-separated pair ('kmers.zip,lineages.csv') or a quoted list ('[\"kmers.zip\",\"lineages.csv\"]').",
+                    "fa_icon": "fas fa-folder"
+                },
+                "custom_sylph_db": {
+                    "type": ["string", "number"],
+                    "format": "file-path",
+                    "description": "Path to a local sylph genome database (.syldb or .syl2db); given together with --custom_sylph_taxonomy, skips both downloads.",
+                    "help_text": "Any sylph database build works (sylph reconciles its c with the reads' default -c 200). Requires --custom_sylph_taxonomy (the sylph-tax metadata of the same release), so a custom database is never paired with the registry's taxonomy.",
+                    "fa_icon": "fas fa-file"
+                },
+                "custom_sylph_taxonomy": {
+                    "type": ["string", "number"],
+                    "format": "file-path",
+                    "description": "Path to a local sylph-tax taxonomy metadata file matching --custom_sylph_db (genome accession <TAB> d__...;s__... lineage; .tsv or .tsv.gz, e.g. gtdb_r232_metadata.tsv.gz); the two are given together.",
+                    "fa_icon": "fas fa-file"
+                },
+                "custom_motus_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local mOTUs marker gene database: the directory that contains db_mOTU/ (what motus profile takes as -db); skips the download.",
+                    "help_text": "db_mOTU/ must hold the empty marker file db_mOTU.downloaded, which 'motus downloadMGDB' writes; for a tarball extracted by hand, create it (touch db_mOTU/db_mOTU.downloaded). The directory's name is the database label in the output file names.",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_checkm2_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "file-path",
-                    "description": "Path to custom CheckM2 database file.",
+                    "description": "Path to the CheckM2 DIAMOND file (uniref100.KO.1.dmnd), not its folder; skips the download.",
+                    "fa_icon": "fas fa-file"
+                },
+                "custom_gunc_db": {
+                    "type": ["string", "number"],
+                    "format": "file-path",
+                    "description": "Path to a local GUNC DIAMOND database file (.dmnd); skips the download.",
+                    "help_text": "Keep GUNC's file name (gunc_db_progenomes2.1.dmnd, gunc_db_gtdb214.dmnd): GUNC reads which reference it is, and so which taxonomy to use, from the file name, and takes any other name for proGenomes 2.1.",
                     "fa_icon": "fas fa-file"
                 },
                 "custom_gtdbtk_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to custom GTDB-TK database directory.",
                     "fa_icon": "fas fa-folder"
                 },
                 "custom_deeparg_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
-                    "description": "Path to custom DeepARG database directory.",
+                    "description": "Path to a DeepARG data directory, as 'deeparg download_data -o <dir>' (DeepARG 1.0.4) writes it; skips the download.",
                     "fa_icon": "fas fa-folder"
                 },
-                "custom_blast_db": {
+                "genomad_db": {
                     "type": "string",
+                    "default": "v1.9",
+                    "enum": ["v1.9"],
+                    "description": "geNomad database release for --genomad_prediction (see config/databases.config): the pinned Zenodo file, 0.84 GB download, 2.2 GB unpacked.",
+                    "fa_icon": "fas fa-database"
+                },
+                "checkv_db": {
+                    "type": "string",
+                    "default": "v1.5",
+                    "enum": ["v1.5"],
+                    "description": "CheckV database release for --checkv_prediction (see config/databases.config): the pinned NERSC file, 1.68 GB download, 6.4 GB unpacked with its DIAMOND index.",
+                    "fa_icon": "fas fa-database"
+                },
+                "amrfinderplus_db": {
+                    "type": "string",
+                    "default": "2026-10-29.1",
+                    "enum": ["2025-12-03.1", "2026-10-29.1"],
+                    "description": "AMRFinderPlus database version for --amrfinderplus_prediction and --metal_biocide_contigs (see config/databases.config): NCBI's versioned folder, about 127 MB download, 245 MB indexed.",
+                    "fa_icon": "fas fa-database"
+                },
+                "panres_db": {
+                    "type": "string",
+                    "default": "v3.0.0",
+                    "enum": ["v3.0.0"],
+                    "description": "PanRes release for --metal_biocide_contigs and --metal_biocide_reads (see config/databases.config): the sequences and tables of its Zenodo record, about 20 MB.",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_genomad_db": {
+                    "type": ["string", "number"],
                     "format": "directory-path",
-                    "description": "Path to custom BLAST NT database directory.",
+                    "description": "Path to a local geNomad database directory (genomad_db, genomad_marker_metadata.tsv, version.txt, ...); skips the download.",
+                    "help_text": "geNomad 1.10-1.13 take database 1.9; the version in version.txt is recorded in software_versions.yml.",
                     "fa_icon": "fas fa-folder"
                 },
-                "custom_taxdump_files": {
-                    "type": "string",
+                "custom_checkv_db": {
+                    "type": ["string", "number"],
                     "format": "directory-path",
-                    "description": "Path to custom NCBI taxdump directory.",
+                    "description": "Path to a local CheckV database directory (genome_db/, hmm_db/, README.txt); skips the download.",
+                    "help_text": "CheckV checks genome_db/checkv_reps.dmnd, checkv_reps.tsv, checkv_error.tsv, hmm_db/checkv_hmms.tsv and hmm_db/checkv_hmms/ before a run; the release in README.txt is recorded in software_versions.yml.",
+                    "fa_icon": "fas fa-folder-open"
+                },
+                "custom_amrfinderplus_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local, indexed AMRFinderPlus database directory (AMRProt.fa and its BLAST files, AMR.LIB, version.txt, ...); skips the download.",
+                    "help_text": "A <version>/ folder written by amrfinder_update, or the amrfinderplus-db/<version>/ folder of a Bakta database, both read-only; AMRFinderPlus 4.2.7 takes database format 4.2. The version is recorded in software_versions.yml.",
+                    "fa_icon": "fas fa-folder-open"
+                },
+                "custom_panres_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local directory of the PanRes files as Zenodo provides them; skips the download.",
+                    "help_text": "The directory must hold panres_proteins.faa, PanGenes.tsv, PanProteins.tsv and version.txt, which names the release (all four checked at launch). The metal / biocide proteins and their labels are written from it in each run (PANRES_METAL_BIOCIDE), as from the registry download. The directory is only read.",
+                    "fa_icon": "fas fa-folder-open"
+                },
+                "metabuli_db": {
+                    "type": "string",
+                    "default": "refseq_standard",
+                    "enum": ["refseq_standard", "gtdb232"],
+                    "description": "Metabuli database for contig taxonomy (--contig_tax_and_arg; see config/databases.config).",
+                    "help_text": "'refseq_standard' (default): the Kraken2 PlusPF genome set (RefSeq archaea, bacteria, viruses, plasmids, protozoa, fungi, human) with NCBI taxonomy; an 80 GB download, 110 GB unpacked. 'gtdb232': GTDB R232 species representatives with GTDB names, 634 GB download / 744 GB unpacked; not measured in the pipeline's benchmarks.",
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_metabuli_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local Metabuli database directory (db.parameters, diffIdx, info, taxonomyDB and the taxdump it was built with: nodes.dmp and names.dmp, at most one directory down); skips the download.",
+                    "help_text": "BlobTools reads the database's own taxdump, so every taxid Metabuli reports resolves (refseq_standard keeps it in ncbi-taxdump/).",
                     "fa_icon": "fas fa-folder"
-                },
-                "custom_karga_db": {
-                    "type": "string",
-                    "format": "file-path",
-                    "description": "Path to custom KARGA database FASTA file.",
-                    "fa_icon": "fas fa-file"
-                },
-                "custom_kargva_db": {
-                    "type": "string",
-                    "format": "file-path",
-                    "description": "Path to custom KARGVA database FASTA file.",
-                    "fa_icon": "fas fa-file"
-                },
-                "karga_db": {
-                    "type": "string",
-                    "default": "megares",
-                    "description": "Built-in KARGA reference database key (see config/databases.config).",
-                    "fa_icon": "fas fa-database"
-                },
-                "kargva_db": {
-                    "type": "string",
-                    "default": "kargva",
-                    "description": "Built-in KARGVA reference database key (see config/databases.config).",
-                    "fa_icon": "fas fa-database"
-                },
-                "blast_db": {
-                    "type": "string",
-                    "default": "nt",
-                    "description": "Built-in BLAST nucleotide database key (see config/databases.config).",
-                    "fa_icon": "fas fa-database"
-                },
-                "taxdump_files": {
-                    "type": "string",
-                    "default": "ncbi",
-                    "description": "Built-in NCBI taxdump files key (see config/databases.config).",
-                    "fa_icon": "fas fa-database"
                 },
                 "custom_decontamination_index": {
-                    "type": "string",
-                    "description": "Path to a pre-built combined phiX + host Bowtie2 index (skips the local build).",
+                    "type": ["string", "number"],
+                    "description": "Path to a pre-built combined phiX + host index directory matching --read_aligner: a bwa-mem3/bwa-mem2 index (*.bwt.2bit.64) under bwamem3 (the default), or a Bowtie2 index (*.bt2) under bowtie2 (skips the local build).",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_phiX_fasta": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Custom phiX FASTA used to build the combined decontamination index.",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_host_fasta": {
-                    "type": "string",
-                    "description": "Custom host genome FASTA (plain or gzipped) used to build the combined decontamination index.",
+                    "type": ["string", "number"],
+                    "description": "Custom host genome FASTA (plain or gzipped) used to build the combined decontamination index; several host genomes as a comma-separated list.",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_rgi_card_db": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Path to a pre-prepared CARD database for RGI.",
                     "format": "path",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "custom_rgi_wildcard": {
-                    "type": "string",
-                    "description": "Path to a WildCARD variants archive to combine with the CARD database.",
-                    "format": "path",
+                    "type": ["string", "number"],
+                    "description": "Path to a WildCARD directory (the variants download, decompressed: no .gz files) to combine with --custom_rgi_card_db.",
+                    "format": "directory-path",
                     "fa_icon": "fas fa-folder-open"
+                },
+                "kmarvel_db": {
+                    "type": "string",
+                    "default": "card_v4.0.1",
+                    "description": "Built-in K-MARVEL database key: card_v4.0.1 (see config/databases.config; CARD 4.0.1 protein models, ~4.6 MB download). Also prepared without --kmarvel_prediction when the results summary is on and --args_oap_prediction, --contig_tax_and_arg or --arg_bin_clustering runs.",
+                    "enum": [
+                        "card_v4.0.1"
+                    ],
+                    "fa_icon": "fas fa-database"
+                },
+                "custom_kmarvel_db": {
+                    "type": ["string", "number"],
+                    "format": "directory-path",
+                    "description": "Path to a local K-MARVEL database directory with CARD_protein_all.fasta, metadata.tsv (CARD aro_index.tsv) and snps.txt (CARD snps.txt); skips the download. A BLAST index is not needed (built per task). An optional DB_VERSION file is recorded in software_versions.yml; without it, the md5 of CARD_protein_all.fasta.",
+                    "fa_icon": "fas fa-folder"
                 }
             }
         },
@@ -359,6 +702,37 @@
                     ],
                     "description": "Taxonomic rank for Sourmash classification.",
                     "fa_icon": "fas fa-layer-group"
+                },
+                "sylph_read_seq_id": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100,
+                    "description": "Sylph read sequence identity in percent (sylph profile --read-seq-id), e.g. 99.5 for Illumina; unset = sylph's automatic estimate.",
+                    "help_text": "Drives sylph's unknown-fraction estimate (-u), i.e. the Classified column of 02_taxonomy/tables/Reads_report_taxonomy.csv and the estimated read pairs per genome; relative abundance is not affected. Reads from genomes absent from the database can skew the automatic estimate towards 100% classified, so set it when Classified looks too high.",
+                    "fa_icon": "fas fa-percent"
+                },
+                "motus_min_marker_genes": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 1,
+                    "maximum": 10,
+                    "description": "mOTUs: marker gene clusters needed to call a mOTU present (motus profile -g; mOTUs' default 3).",
+                    "help_text": "1 gives higher recall, 6 higher precision, 10 is the maximum. On a 2 M-pair sample 1 / 3 / 6 gave 574 / 60 / 14 mOTUs.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "motus_count_mode": {
+                    "type": "string",
+                    "default": "INSERT_SCALED",
+                    "enum": [
+                        "INSERT_SCALED",
+                        "INSERT_RAW",
+                        "INSERT_NORM",
+                        "BASE_RAW",
+                        "BASE_NORM"
+                    ],
+                    "description": "mOTUs: unit of the counts table (motus profile -y; mOTUs' default INSERT_SCALED).",
+                    "help_text": "The same mOTUs are detected in every mode, but mOTUs computes its relative abundance and unassigned share from the chosen unit, so the abundance tables and the Classified value change with it (by up to 3 percentage points per mOTU when measured). Use one mode for all the batches of a study.",
+                    "fa_icon": "fas fa-ruler"
                 }
             }
         },
@@ -368,6 +742,33 @@
             "fa_icon": "fas fa-puzzle-piece",
             "description": "Parameters for genome assembly and contig filtering.",
             "properties": {
+                "assembly_read_reduction": {
+                    "type": "string",
+                    "default": "none",
+                    "enum": [
+                        "none",
+                        "normalize"
+                    ],
+                    "description": "Reduce the reads MEGAHIT gets: 'none' or 'normalize' (BBNorm target=100 min=2 prefilter=t).",
+                    "help_text": "Only the assembler input is reduced: mapping, coverage, binning and gene counting use the full clean reads. Under co-assembly the pooled reads of every sample are normalized together. Requires --assembly_mode assembly or coassembly.",
+                    "fa_icon": "fas fa-compress"
+                },
+                "megahit_k_list": {
+                    "type": ["string", "integer"],
+                    "default": "",
+                    "pattern": "^$|^[0-9]*[13579](,[0-9]*[13579])*$",
+                    "description": "MEGAHIT --k-list (comma-separated odd k values, 15-255, at most 28 apart); empty uses MEGAHIT's own list.",
+                    "help_text": "21,41,61,81,101,121,141 is the shorter list documented for large co-assemblies (0.7 % less sequence and no fewer bins in the assembly benchmark; its CPU saving, 12 % on the subsampled co-assembly, was not reproduced at full depth).",
+                    "fa_icon": "fas fa-list-ol"
+                },
+                "megahit_min_count": {
+                    "type": "integer",
+                    "default": 2,
+                    "minimum": 1,
+                    "description": "MEGAHIT --min-count: minimum multiplicity of a k-mer for the graph (MEGAHIT's default is 2).",
+                    "help_text": "3 is documented for co-assemblies that run out of memory or time: less graph-build memory and CPU time, for less assembled sequence.",
+                    "fa_icon": "fas fa-filter"
+                },
                 "bbmap_length": {
                     "type": "integer",
                     "default": 1000,
@@ -384,15 +785,45 @@
             "description": "Parameters for metagenomic binning.",
             "properties": {
                 "binners": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "semibin",
-                    "description": "Comma-separated list of binners to use. Options: comebin, semibin, metabat2. At least one required. If >=2 selected, MetaWRAP refinement is used.",
+                    "description": "Comma-separated list of binners to use. Options: comebin, semibin, metabat2. At least one required. If >=2 selected, Binette refines their bins.",
                     "fa_icon": "fas fa-cubes"
+                },
+                "multisample_binning": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Multi-sample binning in per-sample assembly mode: MetaBAT2 bins each assembly with one depth column per sample of its group (--multisample_group_by, or the whole run). Needs --assembly_mode assembly, --include_binning, metabat2 in --binners and --read_aligner bwamem3.",
+                    "help_text": "Each sample is aligned once more (bwa-mem3) to the concatenation of its group's assemblies; the concatenation's jgi depth table is split per assembly for MetaBAT2. SemiBin2 keeps its pre-trained model on the sample's own BAM, and the MAG depth, featureCounts and every other step keep the per-sample alignment: the concatenation's depths are competitive (a read of a genome assembled in several samples counts on one copy only) and are not abundance. Cost: one extra alignment per sample against a reference that grows with the group (a launch warning above 20 samples per group). A group of one sample is binned as without the option. Benchmark (docs/benchmarks/multisample_binning_2026.md): CheckM2 high-quality refined bins 27 -> 29 on 4 samples, ~40 % more alignment-plus-binning CPU.",
+                    "fa_icon": "fas fa-layer-group"
+                },
+                "multisample_group_by": {
+                    "type": ["string", "number"],
+                    "description": "Column of --sample_metadata that groups the samples of multi-sample binning: each assembly gets the depth columns of its group's samples only (needs --multisample_binning and --sample_metadata). Without it the whole run is one group.",
+                    "help_text": "The same rules as --coassembly_group_by: every sample of the samplesheet needs a row and a value; labels are the values with characters outside A-Z, a-z, 0-9, '.', '_' and '-' replaced by '_', and may not be a sample id or 'multisample'. Groups bound the concatenation each sample is aligned to (its index memory, and how many copies of a genome split its reads).",
+                    "fa_icon": "fas fa-object-group"
+                },
+                "dereplicate_mags": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Run-level dereplication of the refined MAGs: galah clusters the MAGs of every assembly of the run at --dereplicate_ani, and CoverM gives each representative's abundance in every sample. Needs --include_binning and at least two --binners (Binette's CheckM2 reports choose the representatives).",
+                    "help_text": "galah 0.6.2 (skani) with --quality-formula completeness-5contamination and Binette's --bin_min_completeness / --bin_max_contamination; CoverM 0.8.0 genome maps each sample's read pairs to the representatives (strobealign, >= 97 % identity). Outputs in 04_binning/dereplicated/ (mag_clusters.tsv, representatives/, abundance/<sample>_coverm_genome.tsv) and the summary tables mag_clusters and mag_cluster_abundance. With or without --multisample_binning, in either assembly mode. The clusters cover this run's samples only: a study processed in several runs dereplicates its MAGs downstream, from the merged results.",
+                    "fa_icon": "fas fa-compress-alt"
+                },
+                "dereplicate_ani": {
+                    "type": "number",
+                    "default": 95,
+                    "minimum": 80,
+                    "maximum": 100,
+                    "description": "Average nucleotide identity (%) at which --dereplicate_mags clusters MAGs: 95 for species, 99 for strains.",
+                    "help_text": "galah's --ani; below 90 its pre-clustering ANI is lowered to the same value. 99 split one species of four samples' MAGs in the multi-sample binning benchmark (docs/benchmarks/multisample_binning_2026.md).",
+                    "fa_icon": "fas fa-percent"
                 },
                 "metabat_minContig": {
                     "type": "integer",
                     "default": 2500,
-                    "description": "Minimum contig length for MetaBAT2.",
+                    "minimum": 1500,
+                    "description": "Minimum contig length for MetaBAT2 (MetaBAT2 accepts 1500 or more).",
                     "fa_icon": "fas fa-ruler"
                 },
                 "metabat_maxP": {
@@ -400,71 +831,84 @@
                     "default": 95,
                     "minimum": 0,
                     "maximum": 100,
-                    "description": "Maximum percentage of good contigs for MetaBAT2.",
+                    "description": "Percentage of 'good' contigs MetaBAT2 considers for binning; higher is more sensitive.",
                     "fa_icon": "fas fa-percentage",
                     "hidden": true
                 },
                 "metabat_minS": {
                     "type": "integer",
                     "default": 60,
-                    "description": "Minimum score for MetaBAT2.",
+                    "description": "Minimum score of an edge between two contigs for MetaBAT2 (1-99); higher is more specific.",
                     "fa_icon": "fas fa-sort-numeric-up",
                     "hidden": true
                 },
                 "metabat_maxEdges": {
                     "type": "integer",
                     "default": 200,
-                    "description": "Maximum edges for MetaBAT2.",
+                    "description": "Maximum number of edges per contig (node) in the MetaBAT2 graph; higher is more sensitive.",
                     "fa_icon": "fas fa-project-diagram",
                     "hidden": true
                 },
                 "metabat_pTNF": {
                     "type": "integer",
                     "default": 0,
-                    "description": "TNF probability for MetaBAT2.",
+                    "description": "Tetranucleotide-frequency (TNF) probability cutoff in % for MetaBAT2 (1-100); 0 lets MetaBAT2 choose it.",
                     "fa_icon": "fas fa-calculator",
                     "hidden": true
                 },
                 "metabat_minCV": {
                     "type": "integer",
                     "default": 1,
-                    "description": "Minimum coefficient of variation for MetaBAT2.",
+                    "description": "Minimum mean coverage (depth) of a contig in each sample for MetaBAT2 to bin it (MetaBAT2 --minCV).",
                     "fa_icon": "fas fa-chart-line",
                     "hidden": true
                 },
                 "metabat_minCVSum": {
                     "type": "integer",
                     "default": 1,
-                    "description": "Minimum sum of coefficient of variation for MetaBAT2.",
+                    "description": "Minimum total mean coverage of a contig, summed over the samples where it reaches --metabat_minCV (MetaBAT2 --minCVSum).",
                     "fa_icon": "fas fa-chart-area",
                     "hidden": true
                 },
                 "metabat_minClsSize": {
                     "type": "integer",
                     "default": 200000,
-                    "description": "Minimum cluster size for MetaBAT2.",
+                    "description": "Minimum size (bp) of a bin for MetaBAT2 to write it.",
                     "fa_icon": "fas fa-weight",
                     "hidden": true
                 },
-                "metawrap_completeness": {
+                "bin_min_completeness": {
                     "type": "integer",
-                    "default": 50,
                     "minimum": 0,
                     "maximum": 100,
-                    "description": "Minimum bin completeness threshold for MetaWRAP.",
+                    "description": "Minimum CheckM2 completeness (%) of a refined bin (Binette, with >= 2 binners). Default 50.",
                     "fa_icon": "fas fa-percentage"
+                },
+                "bin_max_contamination": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Maximum CheckM2 contamination (%) of a refined bin (Binette, with >= 2 binners). Default 10.",
+                    "fa_icon": "fas fa-percentage"
+                },
+                "metawrap_completeness": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Deprecated alias of --bin_min_completeness (MetaWRAP was replaced by Binette).",
+                    "fa_icon": "fas fa-percentage",
+                    "hidden": true
                 },
                 "metawrap_contamination": {
                     "type": "integer",
-                    "default": 10,
                     "minimum": 0,
                     "maximum": 100,
-                    "description": "Maximum bin contamination threshold for MetaWRAP.",
-                    "fa_icon": "fas fa-percentage"
+                    "description": "Deprecated alias of --bin_max_contamination (MetaWRAP was replaced by Binette).",
+                    "fa_icon": "fas fa-percentage",
+                    "hidden": true
                 },
                 "semibin_env_model": {
                     "type": "string",
-                    "default": "human_gut",
                     "enum": [
                         "human_gut",
                         "dog_gut",
@@ -479,8 +923,43 @@
                         "chicken_caecum",
                         "global"
                     ],
-                    "description": "SemiBin environment model for binning.",
+                    "description": "SemiBin2 pre-trained environment model for per-sample assemblies. Default human_gut, with a launch warning when not set: use global for samples that are not from a human gut.",
                     "fa_icon": "fas fa-globe"
+                },
+                "semibin_coassembly_mode": {
+                    "type": "string",
+                    "default": "pretrained",
+                    "enum": ["pretrained", "train_self"],
+                    "description": "SemiBin2 under --assembly_mode coassembly: a pre-trained model (--semibin_coassembly_env_model) on the pooled BAM, or a model trained on the co-assembly (train_self; ~40x the CPU time).",
+                    "fa_icon": "fas fa-brain"
+                },
+                "semibin_coassembly_env_model": {
+                    "type": "string",
+                    "default": "global",
+                    "enum": ["human_gut", "dog_gut", "ocean", "soil", "cat_gut", "human_oral", "mouse_gut", "pig_gut", "built_environment", "wastewater", "chicken_caecum", "global"],
+                    "description": "SemiBin2 pre-trained model for the co-assembly (--semibin_coassembly_mode pretrained). Per-sample assemblies use --semibin_env_model.",
+                    "fa_icon": "fas fa-globe"
+                },
+                "semibin_random_seed": {
+                    "type": "integer",
+                    "default": 11,
+                    "minimum": 0,
+                    "description": "SemiBin2 --random-seed. A fixed seed makes reruns on the same input give the same bins (unseeded runs differ by about one bin).",
+                    "fa_icon": "fas fa-dice"
+                },
+                "comebin_random_seed": {
+                    "type": "integer",
+                    "default": 11,
+                    "minimum": 0,
+                    "description": "COMEBin -s random seed, so reruns on the same input give the same bins.",
+                    "fa_icon": "fas fa-dice"
+                },
+                "gtdbtk_pplacer_cpus": {
+                    "type": "integer",
+                    "default": 4,
+                    "minimum": 1,
+                    "description": "Threads for GTDB-Tk's pplacer step (--pplacer_cpus), capped at the task's CPUs. Each thread adds memory: 4 threads place genomes 1.5-2x faster than 1 for ~7 % more.",
+                    "fa_icon": "fas fa-microchip"
                 }
             }
         },
@@ -507,8 +986,8 @@
                     "fa_icon": "fas fa-percentage"
                 },
                 "deeparg_arg_alignment_evalue": {
-                    "type": "string",
-                    "default": 1e-10,
+                    "type": ["string", "number"],
+                    "default": "1e-10",
                     "description": "Maximum E-value for DeepARG alignments.",
                     "fa_icon": "fas fa-calculator"
                 },
@@ -539,11 +1018,81 @@
                 }
             }
         },
+        "contig_taxonomy_options": {
+            "title": "Contig taxonomy options",
+            "type": "object",
+            "fa_icon": "fas fa-tags",
+            "description": "Metabuli classification of the contigs (--contig_tax_and_arg).",
+            "properties": {
+                "metabuli_min_score": {
+                    "type": "number",
+                    "default": 0.2,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Metabuli --min-score: minimum sequence similarity score for a contig to be classified.",
+                    "help_text": "Chosen with --metabuli_min_sp_score in the benchmark docs/benchmarks/contig_classifiers_2026.md: without cutoffs Metabuli classifies ~97 % of contigs, but its low-score calls mostly disagree with BLAST.",
+                    "fa_icon": "fas fa-percentage"
+                },
+                "metabuli_min_sp_score": {
+                    "type": "number",
+                    "default": 0.5,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Metabuli --min-sp-score: minimum score for a species-level (or lower) call; below it the call moves up to genus or higher.",
+                    "fa_icon": "fas fa-percentage"
+                }
+            }
+        },
+        "read_alignment_options": {
+            "title": "Read alignment options",
+            "type": "object",
+            "fa_icon": "fas fa-align-left",
+            "description": "Aligner for host/phiX removal, reads-to-contigs mapping and co-assembly bin depth. Woltka and HUMAnN always use bowtie2 with their own databases.",
+            "properties": {
+                "read_aligner": {
+                    "type": "string",
+                    "default": "bwamem3",
+                    "enum": ["bwamem3", "bowtie2"],
+                    "description": "Short-read aligner: 'bwamem3' (bwa-mem3; strict decontamination: a pair is clean only when both mates are unmapped) or 'bowtie2' (fallback).",
+                    "help_text": "bwa-mem3 needs a CPU with AVX2 and its own decontamination index (a bwa-mem2 index also works); building it for a human host needs ~75 GB RAM. A Bowtie2 --custom_decontamination_index is rejected under 'bwamem3': pass --read_aligner bowtie2 to keep using it. 'bowtie2' is the fallback for CPUs without AVX2 or nodes with less memory.",
+                    "fa_icon": "fas fa-random"
+                },
+                "bwamem3_dense_sa": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Build the bwa-mem3 decontamination index with a denser suffix array (-u 1): faster mapping, ~12 GB more RAM for a human host.",
+                    "fa_icon": "fas fa-tachometer-alt"
+                },
+                "decontam_min_score": {
+                    "type": "integer",
+                    "default": 30,
+                    "minimum": 1,
+                    "description": "bwa-mem3 minimum alignment score (-T) for a read to count as a contaminant hit (--read_aligner bwamem3), applied to each mate on its own (pairing is off, -P).",
+                    "fa_icon": "fas fa-filter"
+                },
+                "bwamem3_min_identity": {
+                    "type": "number",
+                    "default": 0.95,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Minimum identity (1 - NM / aligned columns) for a bwa-mem3 read-to-contig or read-to-bin alignment to count (--read_aligner bwamem3); failing reads are kept as unmapped. 0 turns the identity check off.",
+                    "help_text": "bwa mem aligns locally, so reads from genomes missing from the assembly still place short or divergent partial hits, which inflate gene counts and bin depth in poorly covered samples. Applies to contig depth, binning, featureCounts and co-assembly bin depth; not to decontamination.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "bwamem3_min_aligned_length": {
+                    "type": "integer",
+                    "default": 50,
+                    "minimum": 0,
+                    "description": "Minimum aligned bases (CIGAR M) for a bwa-mem3 read-to-contig or read-to-bin alignment to count (--read_aligner bwamem3); a read shorter than this needs 80% of its length aligned instead. Failing reads are kept as unmapped. 0 turns the length check off.",
+                    "fa_icon": "fas fa-ruler-horizontal"
+                }
+            }
+        },
         "bowtie2_options": {
             "title": "Bowtie2 alignment options",
             "type": "object",
             "fa_icon": "fas fa-align-center",
-            "description": "Parameters for Bowtie2 read alignment and filtering.",
+            "description": "Parameters for Bowtie2 read alignment during host filtering; they apply only under --read_aligner bowtie2.",
             "hidden": true,
             "properties": {
                 "bowtie_ma": {
@@ -553,13 +1102,13 @@
                     "fa_icon": "fas fa-plus"
                 },
                 "bowtie_mp": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "6,2",
                     "description": "Mismatch penalty for Bowtie2.",
                     "fa_icon": "fas fa-minus"
                 },
                 "bowtie_score_min": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "G,15,6",
                     "description": "Minimum alignment score function for Bowtie2.",
                     "fa_icon": "fas fa-calculator"
@@ -589,7 +1138,7 @@
                     "fa_icon": "fas fa-redo"
                 },
                 "bowtie_i": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "S,1,0.75",
                     "description": "Interval function for Bowtie2 seeding.",
                     "fa_icon": "fas fa-function"
@@ -603,9 +1152,9 @@
             "description": "Parameters for taxonomic visualization and output formatting.",
             "properties": {
                 "taxonomy_plot_levels": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "Phylum,Family,Genus,Species",
-                    "description": "Comma-separated list of taxonomic levels to plot.",
+                    "description": "Comma-separated list of taxonomic levels to plot, from Kingdom, Phylum, Class, Order, Family, Genus and Species (capitalised as here; any other name is skipped with a warning).",
                     "fa_icon": "fas fa-layer-group"
                 },
                 "taxonomy_top_n_taxa": {
@@ -617,6 +1166,7 @@
                 },
                 "create_phyloseq_rds": {
                     "type": "boolean",
+                    "default": false,
                     "description": "Generate R phyloseq RDS files for downstream analysis.",
                     "fa_icon": "fas fa-file-code"
                 }
@@ -630,7 +1180,7 @@
             "hidden": true,
             "properties": {
                 "databases_dir": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Directory for storing downloaded databases (separate from results output).",
                     "fa_icon": "fas fa-folder"
@@ -681,6 +1231,7 @@
             "properties": {
                 "help": {
                     "type": "boolean",
+                    "default": false,
                     "description": "Display help text.",
                     "fa_icon": "fas fa-question-circle",
                     "hidden": true
@@ -689,7 +1240,7 @@
                     "type": "string",
                     "default": "copy",
                     "description": "Method used to save pipeline results to output directory.",
-                    "help_text": "The Nextflow `publishDir` option specifies which intermediate files should be saved to the output directory. This option tells the pipeline what method should be used to move these files. See [Nextflow docs](https://www.nextflow.io/docs/latest/process.html#publishdir) for details.",
+                    "help_text": "How results are saved from the work directory to `--output`. `link` makes hard links: no extra space, results survive deleting the work directory, and copying the results folder elsewhere copies full files; it needs the work directory and `--output` on the same filesystem, otherwise the first publish fails (Invalid cross-device link) and the run stops, since Nextflow does not fall back to copying. `symlink` and `rellink` point into the work directory and break when it is deleted. Don't use `move`. See [Nextflow docs](https://www.nextflow.io/docs/latest/process.html#publishdir) for details.",
                     "fa_icon": "fas fa-copy",
                     "enum": [
                         "symlink",
@@ -701,31 +1252,45 @@
                     ],
                     "hidden": true
                 },
+                "publish_intermediates": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also publish MEGAHIT's contigs before the length filter, and each binner's bins when Binette refines them (two or more binners).",
+                    "help_text": "No later stage, summary or merge reads these files from the results. With one binner its bins are the final ones and are always published. A finished run can be repeated with this option and `-resume`: the files are published from the work directory.",
+                    "fa_icon": "fas fa-folder-open"
+                },
                 "store_clean_reads": {
                     "type": "boolean",
+                    "default": false,
                     "description": "Publish decontaminated reads to <output>/clean_reads/ (publishing, not caching: -resume is the cache).",
                     "fa_icon": "fas fa-save"
                 },
+                "trace_report_suffix": {
+                    "type": ["string", "number"],
+                    "description": "Timestamp suffix for the execution timeline/report/trace/dag file names.",
+                    "hidden": true,
+                    "fa_icon": "far fa-clock"
+                },
                 "config_profile_name": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile name.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
                 },
                 "config_profile_description": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile description.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
                 },
                 "config_profile_contact": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile contact.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
                 },
                 "config_profile_url": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Institutional config profile URL.",
                     "hidden": true,
                     "fa_icon": "fas fa-users-cog"
@@ -736,10 +1301,10 @@
             "title": "RGI options",
             "type": "object",
             "fa_icon": "fas fa-shield-virus",
-            "description": "Parameters for RGI AMR prediction with pathogen-of-origin (used when --rgi_prediction).",
+            "description": "Parameters for RGI: the read-level stage (--rgi_prediction); rgi_card_version also applies to --rgi_contig_prediction.",
             "properties": {
                 "rgi_card_version": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "default": "latest",
                     "description": "CARD version to download: 'latest' or a specific version.",
                     "fa_icon": "fas fa-code-branch"
@@ -764,40 +1329,211 @@
                 "rgi_kmer_size": {
                     "type": "integer",
                     "default": 61,
-                    "description": "K-mer size for pathogen-of-origin prediction.",
+                    "description": "K-mer size for pathogen-of-origin prediction: a size WildCARD provides (61 or 15); with any other the step is skipped with a warning.",
                     "fa_icon": "fas fa-ruler"
                 },
                 "rgi_min_kmer_coverage": {
                     "type": "integer",
                     "default": 10,
-                    "description": "Minimum k-mer coverage for pathogen-of-origin prediction.",
+                    "description": "Minimum number of k-mers in the called category for a pathogen-of-origin call (rgi kmer_query -m); a count, not a coverage.",
                     "fa_icon": "fas fa-layer-group"
+                },
+                "rgi_summary_min_coverage": {
+                    "type": "number",
+                    "default": 80,
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "rgi bwt lists every gene with at least one mapped read. In the summaries (RGI_REPORT's *_cov<N> columns and plots, and 00_summary) an RGI gene counts when reads cover at least this % of its best-covered reference sequence. The raw RGI tables are not filtered.",
+                    "fa_icon": "fas fa-percentage"
                 }
             }
         },
-        "metacerberus_options": {
-            "title": "MetaCerberus options",
+        "kmarvel_options": {
+            "title": "K-MARVEL options",
             "type": "object",
-            "fa_icon": "fas fa-project-diagram",
-            "description": "Parameters for MetaCerberus functional annotation (used when --contig_level_metacerberus).",
+            "fa_icon": "fas fa-shield-virus",
+            "description": "Parameters for K-MARVEL read-level ARG detection (used when --kmarvel_prediction). K-MARVEL runs in short-read mode, whose k-mer and extension sizes are fixed by the tool.",
             "properties": {
-                "metacerberus_hmm": {
-                    "type": "string",
-                    "default": "KOFam_all, COG, VOG, PHROG, CAZy",
-                    "description": "HMM databases for MetaCerberus (quoted comma-separated list).",
-                    "fa_icon": "fas fa-list"
-                },
-                "metacerberus_minscore": {
+                "kmarvel_min_coverage": {
                     "type": "integer",
-                    "default": 25,
-                    "description": "Minimum HMM score for MetaCerberus annotations.",
-                    "fa_icon": "fas fa-sort-numeric-up"
+                    "default": 90,
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Minimum coverage (%) of the CARD reference protein by an assembled ARG.",
+                    "fa_icon": "fas fa-percentage"
                 },
-                "metacerberus_evalue": {
+                "kmarvel_min_identity": {
+                    "type": "integer",
+                    "default": 90,
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Minimum identity (%) of an assembled ARG to its CARD reference protein.",
+                    "fa_icon": "fas fa-percentage"
+                },
+                "kmarvel_min_read_length": {
+                    "type": "integer",
+                    "default": 100,
+                    "minimum": 1,
+                    "maximum": 199,
+                    "description": "Minimum read length (bp); shorter reads (e.g. after fastp trimming) are ignored. Must be below 200 in short-read mode.",
+                    "fa_icon": "fas fa-ruler"
+                }
+            }
+        },
+        "results_summary_options": {
+            "title": "Results summary options",
+            "type": "object",
+            "fa_icon": "fas fa-clipboard-list",
+            "description": "Run-level summary in 00_summary/: tables, Excel workbook, figures, HTML and PDF reports, README and LLM guide of every stage that ran. The same script (bin/results_summary.py) merges several finished results directories outside the pipeline.",
+            "properties": {
+                "results_summary": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Write the run-level summary (00_summary/).",
+                    "fa_icon": "fas fa-clipboard-list"
+                },
+                "sample_metadata": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.(tsv|csv|txt)$",
+                    "description": "TSV or CSV with a 'sample' column (or sample names in the first column) and any metadata columns, carried into every summary table.",
+                    "fa_icon": "fas fa-table"
+                },
+                "summary_group_by": {
+                    "type": ["string", "number"],
+                    "description": "Metadata column that groups samples in the summary figures and the per-group ARG detection table (e.g. subject, site). Needs --sample_metadata.",
+                    "fa_icon": "fas fa-object-group"
+                },
+                "summary_order_by": {
+                    "type": ["string", "number"],
+                    "description": "Metadata column that orders samples within a group (e.g. visit, day); with --summary_group_by it orders each group's samples and the per-group detection patterns of tier 1 and 2 genes (group_arg_detection). Needs --sample_metadata.",
+                    "fa_icon": "fas fa-sort"
+                },
+                "summary_batch_label": {
+                    "type": ["string", "number"],
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                    "description": "Label in the 'batch' column of the summary tables (letters, digits, '.', '_', '-'). Defaults to the name of the --output directory, or of its parent when it is called 'results' (as bin/results_summary.py labels a directory); set it when that does not tell the batches of a project apart, so their summaries can be merged.",
+                    "fa_icon": "fas fa-tag"
+                },
+                "summary_min_clean_pairs": {
+                    "type": "integer",
+                    "default": 1000000,
+                    "minimum": 0,
+                    "description": "Samples with fewer clean read pairs are flagged as low depth: an ARG or taxon not found there is reported as unknown (NA_low_depth), not absent. Samples are never dropped.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "summary_min_nonpareil_coverage": {
                     "type": "number",
-                    "default": 1e-09,
-                    "description": "E-value threshold for MetaCerberus.",
-                    "fa_icon": "fas fa-calculator"
+                    "default": 0.6,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "With --nonpareil: samples whose Nonpareil coverage (0-1) is below this are listed under Attention in the summary's overview (a large part of their community is unsampled). The low-depth flag (--summary_min_clean_pairs) is not changed.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "summary_min_arg_saturation": {
+                    "type": "number",
+                    "default": 0.8,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "With a read-level ARG method (K-MARVEL, RGI, ARGs-OAP): the summary gives each sample a half-depth ratio per method (sequencing_depth arg_saturation_<method>: genes expected with half the reads over genes at full depth). Samples whose ARGs-OAP ratio is below this are listed under Attention; the K-MARVEL and RGI ratios are model estimates and raise no item. 0 turns the item off. No table value changes.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "summary_top_n": {
+                    "type": "integer",
+                    "default": 40,
+                    "minimum": 1,
+                    "description": "Maximum rows in the summary ARG heatmap (the taxonomy heatmaps use --summary_taxa_per_sample).",
+                    "fa_icon": "fas fa-sort-numeric-down"
+                },
+                "summary_taxa_per_sample": {
+                    "type": "integer",
+                    "default": 5,
+                    "minimum": 1,
+                    "description": "The summary species and genus heatmaps show the union of each sample's N most abundant taxa, with no row cap, grouped by phylum and alphabetical within each phylum.",
+                    "fa_icon": "fas fa-th"
+                },
+                "summary_depth_marks": {
+                    "type": ["string", "number"],
+                    "default": "10000000,20000000",
+                    "pattern": "^(\\d+(,\\d+)*)?$",
+                    "description": "Comma-separated clean read-pair depths drawn as reference lines in the summary QC figure and counted in the report header ('' for none).",
+                    "fa_icon": "fas fa-ruler-vertical"
+                },
+                "summary_args_oap_min_hits": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 1,
+                    "description": "ARGs-OAP in the summary's read-level method comparison: a sample x CARD gene counts as an ARGs-OAP detection when at least this many filtered read hits map to the gene through argNorm with a Perfect, Strict or Manual mapping (Loose mappings never count). ARGs-OAP counts any read hit, so a lower value lets a gene in on one or two reads.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "card_prevalence": {
+                    "type": ["string", "number"],
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "WildCARD card_prevalence.txt (in an RGI WildCARD database: wildcard/card_prevalence.txt). Adds, per ARG call, the species of the same sample that CARD lists as carriers of the ARO (co-occurrence, not linkage) and whether CARD finds it on plasmids.",
+                    "fa_icon": "fas fa-file"
+                },
+                "arg_priority_table": {
+                    "type": ["string", "number"],
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Pipeline-defined ARG reporting tier rules (regular expressions on CARD names and gene families, with an optional basis column per rule); copy and edit the default to change the tiers.",
+                    "fa_icon": "fas fa-layer-group"
+                },
+                "summary_watchlist": {
+                    "type": ["string", "number"],
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Taxa reported in the summary watchlist (species or genus; GTDB suffixes are ignored when matching).",
+                    "fa_icon": "fas fa-binoculars"
+                }
+            }
+        },
+        "functional_annotation_options": {
+            "title": "Functional annotation options",
+            "type": "object",
+            "fa_icon": "fas fa-sitemap",
+            "description": "Parameters for functional annotation: the contig branch (--contig_level_functional) and the read-level branch (--read_level_functional).",
+            "properties": {
+                "featurecounts_multimap": {
+                    "type": "string",
+                    "default": "primary",
+                    "enum": ["primary", "all", "none"],
+                    "description": "featureCounts multi-mapping policy for gene quantification: 'primary' counts primary alignments only, 'all' counts every reported alignment (-M), 'none' excludes multi-mapping reads entirely.",
+                    "fa_icon": "fas fa-layer-group"
+                },
+                "microbecensus": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Run MicrobeCensus on host-removed reads to estimate average genome size and genome equivalents, enabling copies-per-genome-equivalent (CPGE) normalization alongside TPM. Failure is non-fatal: affected samples fall back to TPM-only.",
+                    "fa_icon": "fas fa-balance-scale"
+                },
+                "functional_cazy": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Run run_dbcan CAZy annotation on the predicted proteins when the contig functional branch is enabled. Adds db=dbcan rows to the gene/function tables and dedicated function_wide_cazy_dbcan_* matrices alongside the eggNOG-derived CAZy calls.",
+                    "fa_icon": "fas fa-cubes"
+                },
+                "dbcan_consensus": {
+                    "type": "string",
+                    "default": "recommended",
+                    "enum": ["recommended", "any"],
+                    "description": "Which dbCAN calls feed aggregation: 'recommended' uses the tool's Recommend Results column (calls supported by at least 2 of DIAMOND/dbCAN HMM/dbCAN-sub), 'any' uses the union of the per-tool calls.",
+                    "fa_icon": "fas fa-check-double"
+                },
+                "woltka_uniq": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Woltka backend multi-mapping policy. Default (false): a read whose reported alignments (up to 16 within the score threshold) overlap k ORFs is divided 1/k to each (reads are aligned with the SHOGUN multi-hit Bowtie2 settings). true: such ambiguous reads are left unassigned (woltka --uniq) and reported in read_sample_summary.tsv.",
+                    "fa_icon": "fas fa-layer-group"
+                },
+                "superfocus_aligner": {
+                    "type": "string",
+                    "default": "diamond",
+                    "enum": ["diamond", "mmseqs2"],
+                    "description": "SUPER-FOCUS search backend: 'diamond' (DIAMOND blastx) or 'mmseqs2' (MMseqs2 easy-search). Selects which DB_90 archive is downloaded; a --custom_superfocus_db must contain that aligner's files.",
+                    "fa_icon": "fas fa-search"
                 }
             }
         },
@@ -805,58 +1541,58 @@
             "title": "Cloud & HPC profile options",
             "type": "object",
             "fa_icon": "fas fa-cloud",
-            "description": "Parameters consumed by the aws/gcp/azure/slurm profiles (conf/*.config). The *_workdir parameters are required when their profile is active.",
+            "description": "Parameters consumed by the aws/gcp/azure/slurm profiles (conf/*.config). With the aws, gcp or azure profile, give its *_workdir parameter or an object-storage -work-dir.",
             "properties": {
                 "aws_workdir": {
-                    "type": "string",
-                    "description": "S3 work directory (required with -profile aws), e.g. s3://my-bucket/work",
+                    "type": ["string", "number"],
+                    "description": "S3 work directory (or use -work-dir), e.g. s3://my-bucket/work",
                     "hidden": true
                 },
                 "aws_queue": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "AWS Batch job queue",
                     "default": "default",
                     "hidden": true
                 },
                 "aws_region": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "AWS region",
                     "default": "us-east-1",
                     "hidden": true
                 },
                 "aws_cli_path": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Path to the aws CLI on the Batch AMI",
                     "default": "/home/ec2-user/miniconda/bin/aws",
                     "hidden": true
                 },
                 "aws_job_role": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "IAM job role ARN",
                     "hidden": true
                 },
                 "aws_execution_role": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "IAM execution role ARN",
                     "hidden": true
                 },
                 "aws_volumes": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Container volumes for scratch space",
                     "hidden": true
                 },
                 "gcp_workdir": {
-                    "type": "string",
-                    "description": "GCS work directory (required with -profile gcp), e.g. gs://my-bucket/work",
+                    "type": ["string", "number"],
+                    "description": "GCS work directory (or use -work-dir), e.g. gs://my-bucket/work",
                     "hidden": true
                 },
                 "gcp_project": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "GCP project id",
                     "hidden": true
                 },
                 "gcp_region": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "GCP location",
                     "default": "us-central1",
                     "hidden": true
@@ -868,23 +1604,23 @@
                     "hidden": true
                 },
                 "gcp_boot_disk_size": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Boot disk size per VM",
                     "default": "50.GB",
                     "hidden": true
                 },
                 "gcp_service_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Service account email",
                     "hidden": true
                 },
                 "gcp_network": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "VPC network",
                     "hidden": true
                 },
                 "gcp_subnetwork": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "VPC subnetwork",
                     "hidden": true
                 },
@@ -895,39 +1631,39 @@
                     "hidden": true
                 },
                 "azure_workdir": {
-                    "type": "string",
-                    "description": "Azure Blob work directory (required with -profile azure), e.g. az://my-container/work",
+                    "type": ["string", "number"],
+                    "description": "Azure Blob work directory (or use -work-dir), e.g. az://my-container/work",
                     "hidden": true
                 },
                 "azure_pool": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure Batch pool name",
                     "default": "auto",
                     "hidden": true
                 },
                 "azure_region": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure location",
                     "default": "eastus",
                     "hidden": true
                 },
                 "azure_batch_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure Batch account name",
                     "hidden": true
                 },
                 "azure_batch_key": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure Batch account key",
                     "hidden": true
                 },
                 "azure_storage_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure storage account name",
                     "hidden": true
                 },
                 "azure_storage_key": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "Azure storage account key",
                     "hidden": true
                 },
@@ -938,48 +1674,52 @@
                     "hidden": true
                 },
                 "azure_vm_type": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "VM type for auto pools",
                     "default": "Standard_D4_v3",
                     "hidden": true
                 },
                 "azure_vm_count": {
                     "type": "integer",
-                    "description": "Initial VM count",
+                    "description": "Number of VMs in the auto pool, 1 or more. The pool keeps this size: it does not scale with the queue.",
                     "default": 1,
-                    "hidden": true
-                },
-                "azure_max_vms": {
-                    "type": "integer",
-                    "description": "Maximum VM count",
-                    "default": 10,
+                    "minimum": 1,
                     "hidden": true
                 },
                 "azure_spot": {
                     "type": "boolean",
-                    "description": "Use low-priority (spot) VMs",
+                    "description": "Use spot VMs instead of dedicated ones",
                     "default": false,
                     "hidden": true
                 },
                 "slurm_queue": {
-                    "type": "string",
-                    "description": "Default SLURM partition",
-                    "default": "normal",
+                    "type": ["string", "number"],
+                    "description": "Default SLURM partition (unset: the cluster's own default partition)",
                     "hidden": true
                 },
                 "slurm_queue_short": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "SLURM partition for short jobs",
                     "hidden": true
                 },
                 "slurm_queue_long": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "SLURM partition for long jobs",
                     "hidden": true
                 },
+                "slurm_queue_download": {
+                    "type": ["string", "number"],
+                    "description": "SLURM partition for the database downloads (nodes with internet access)",
+                    "hidden": true
+                },
                 "slurm_account": {
-                    "type": "string",
+                    "type": ["string", "number"],
                     "description": "SLURM account for job submission",
+                    "hidden": true
+                },
+                "slurm_cluster_options": {
+                    "type": ["string", "number"],
+                    "description": "Extra sbatch options for every job, e.g. --slurm_cluster_options='--qos=long --constraint=avx2'",
                     "hidden": true
                 },
                 "slurm_queue_size": {
@@ -989,23 +1729,13 @@
                     "hidden": true
                 },
                 "singularity_cache": {
-                    "type": "string",
-                    "description": "Singularity image cache directory",
+                    "type": ["string", "number"],
+                    "description": "Image cache directory for Singularity and Apptainer, under any profile",
                     "hidden": true
                 },
                 "singularity_run_options": {
-                    "type": "string",
-                    "description": "Extra singularity run options",
-                    "hidden": true
-                },
-                "config_profile_name": {
-                    "type": "string",
-                    "description": "Institutional/profile config name (informational)",
-                    "hidden": true
-                },
-                "config_profile_description": {
-                    "type": "string",
-                    "description": "Institutional/profile config description (informational)",
+                    "type": ["string", "number"],
+                    "description": "Extra run options for Singularity and Apptainer, under any profile",
                     "hidden": true
                 }
             }
@@ -1037,10 +1767,22 @@
             "$ref": "#/$defs/deeparg_options"
         },
         {
+            "$ref": "#/$defs/contig_taxonomy_options"
+        },
+        {
             "$ref": "#/$defs/rgi_options"
         },
         {
-            "$ref": "#/$defs/metacerberus_options"
+            "$ref": "#/$defs/kmarvel_options"
+        },
+        {
+            "$ref": "#/$defs/results_summary_options"
+        },
+        {
+            "$ref": "#/$defs/functional_annotation_options"
+        },
+        {
+            "$ref": "#/$defs/read_alignment_options"
         },
         {
             "$ref": "#/$defs/bowtie2_options"

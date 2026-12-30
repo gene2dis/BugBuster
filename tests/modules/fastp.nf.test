@@ -17,8 +17,10 @@ nextflow_process {
                 input[0] = [
                     [ id: 'test_sample', single_end: false ],
                     [
-                        file("https://github.com/nf-core/test-datasets/raw/modules/data/genomics/prokaryotes/bacteroides_fragilis/illumina/fastq/test1_1.fastq.gz", checkIfExists: true),
-                        file("https://github.com/nf-core/test-datasets/raw/modules/data/genomics/prokaryotes/bacteroides_fragilis/illumina/fastq/test1_2.fastq.gz", checkIfExists: true)
+                        // local subset of the nf-core reads: no download (roadmap
+                        // Phase 25, RV27; review R8-11)
+                        file("${projectDir}/tests/data/reads/test_sample1_R1.fastq.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/reads/test_sample1_R2.fastq.gz", checkIfExists: true)
                     ],
                     []
                 ]
@@ -46,12 +48,14 @@ nextflow_process {
 
             assert process.out.html
             assert process.out.log
-            assert process.out.versions
+            assert process.out.versions_fastp
         }
     }
 
     test("FASTP stub run") {
         options "-stub"
+        // local subset of the nf-core reads (tests/bin/make_test_read_fixtures.sh):
+        // a stub run needs no download
 
         when {
             process {
@@ -59,8 +63,8 @@ nextflow_process {
                 input[0] = [
                     [ id: 'test_sample', single_end: false ],
                     [
-                        file("https://github.com/nf-core/test-datasets/raw/modules/data/genomics/prokaryotes/bacteroides_fragilis/illumina/fastq/test1_1.fastq.gz", checkIfExists: true),
-                        file("https://github.com/nf-core/test-datasets/raw/modules/data/genomics/prokaryotes/bacteroides_fragilis/illumina/fastq/test1_2.fastq.gz", checkIfExists: true)
+                        file("${projectDir}/tests/data/reads/test_sample1_R1.fastq.gz", checkIfExists: true),
+                        file("${projectDir}/tests/data/reads/test_sample1_R2.fastq.gz", checkIfExists: true)
                     ],
                     []
                 ]
@@ -74,7 +78,7 @@ nextflow_process {
         then {
             assert process.success
             assert process.out.reads
-            assert process.out.versions
+            assert process.out.versions_fastp
         }
     }
 }

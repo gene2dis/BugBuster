@@ -27,8 +27,12 @@ nextflow run main.nf \
 - Downloads CARD JSON database
 - Downloads WildCARD variants
 - Processes WildCARD annotations (30-60 minutes)
-- Combines both into a single database
-- Builds KMA indices
+- Combines both into a single database (`rgi load --local`)
+- RGI builds the aligner (KMA) indices it is missing at run time, inside each
+  RGI_BWT task (the shared database is only read, through symlinks)
+
+`--rgi_card_version` pins CARD only; WildCARD is always CARD's latest release. For a fully
+fixed database, prepare it once and pass it with `--custom_rgi_card_db` (Scenario 2).
 
 ## Scenario 2: Pre-Prepared Complete Database
 
@@ -44,26 +48,32 @@ nextflow run main.nf \
 ```
 
 **Requirements:**
-- Database must be RGI-loaded (created with `rgi load`)
-- Must contain KMA indices
+- Database must be RGI-loaded (created with `rgi load --local`): the pipeline
+  checks only for its `localDB/` directory
+- KMA indices are optional: RGI builds missing ones in each task
 - WildCARD must already be integrated
+- The k-mer database must be loaded for the pathogen-of-origin step (RGI_KMER):
+  `localDB/<k>mer_database.json` and `localDB/amr_<k>mer.txt`, for the
+  `--rgi_kmer_size` in use (61 by default). Without them the pipeline warns at
+  launch and skips the pathogen-of-origin step; `rgi bwt` and its reports still
+  run. See Step 4 of the manual preparation below
 
 **Database structure:**
 ```
 complete_card_database/
+├── localDB/                                (required: the rgi load --local database)
+│   ├── card.json
+│   ├── card_reference.fasta
+│   ├── card_wildcard_reference.fasta
+│   ├── 61mer_database.json, amr_61mer.txt  (pathogen of origin)
+│   ├── loaded_databases.json
+│   └── bwt/card_wildcard_reference/kma.*   (optional: KMA index, see Step 5)
 ├── card.json
 ├── card_database_v*.fasta
-├── card_database_v*.fasta.comp.b
-├── card_database_v*.fasta.length.b
-├── card_database_v*.fasta.name
-├── card_database_v*.fasta.seq.b
-├── card_database_v*.fasta.index.b
-├── wildcard_database_v*.fasta
-├── wildcard_database_v*.fasta.comp.b
-└── ... (other WildCARD KMA indices)
+└── wildcard_database_v*.fasta
 ```
 
-## Scenario 3: Separate CARD and WildCARD Databases (NEW)
+## Scenario 3: Separate CARD and WildCARD Databases
 
 If you have CARD and WildCARD databases stored separately, the pipeline can combine them:
 
@@ -80,8 +90,13 @@ nextflow run main.nf \
 **What happens:**
 - Uses your existing CARD database
 - Processes WildCARD annotations from your directory
-- Combines them into a new database
-- Builds necessary KMA indices
+- Loads the WildCARD k-mer database for the pathogen-of-origin step
+- Combines them into a new database, published to `<databases_dir>/rgi/card_db_with_wildcard`
+
+This copies both directories into the task's work directory, and the published
+copy is a full one: with a large WildCARD directory that is tens of GB twice. A
+database loaded once by hand (manual preparation below) and passed with
+`--custom_rgi_card_db` alone is linked, not copied.
 
 ### CARD Database Requirements
 
@@ -103,10 +118,18 @@ wildcard_directory/
 ├── nucleotide_fasta_protein_overexpression_model_variants.fasta
 ├── nucleotide_fasta_protein_variant_model_variants.fasta
 ├── nucleotide_fasta_rRNA_gene_variant_model_variants.fasta
+├── 61_kmer_db.json          (k-mer database, pathogen of origin)
+├── all_amr_61mers.txt       (k-mer database, pathogen of origin)
 └── ... (other variant files)
 ```
 
-**Note:** Files can be gzipped (.gz) - the pipeline will decompress them.
+The k-mer files must match `--rgi_kmer_size` (61 by default). When they are
+missing the database step still succeeds (it warns that the k-mer database is not
+loaded), and the pathogen-of-origin step is skipped with a warning; `rgi bwt` and
+its reports still run, and the summary reports the samples' RGI hosts as
+`no_kmer_data`.
+
+**Note:** The files must be decompressed (`gunzip *.gz` first): this path passes the directory to `rgi wildcard_annotation` as is. Only the automatic download decompresses WildCARD.
 
 ## How to Download WildCARD Separately
 
@@ -142,8 +165,9 @@ gunzip *.gz
 ### Storage Requirements
 
 - **CARD only**: ~500 MB
-- **WildCARD raw files**: ~5 GB
-- **CARD + WildCARD combined**: ~20-50 GB (with indices)
+- **WildCARD files, decompressed**: ~9 GB
+- **CARD + WildCARD, loaded with the KMA index**: ~10 GB, or ~20 GB with the raw files kept
+  (CARD 4.0.1; later releases may be larger)
 
 ## Complete Examples
 
@@ -160,7 +184,7 @@ nextflow run main.nf \
     -profile docker
 ```
 
-Result: Database saved to `/shared/databases/rgi/` for future use.
+Result: Database stored in `/shared/databases/rgi/latest_wildcard_k61/card_db`; later runs with the same `--databases_dir` reuse it without downloading again.
 
 ### Example 2: Reuse Complete Database
 
@@ -170,7 +194,7 @@ nextflow run main.nf \
     --input samplesheet.csv \
     --output ./results \
     --rgi_prediction true \
-    --custom_rgi_card_db /shared/databases/rgi/card_db \
+    --custom_rgi_card_db /shared/databases/rgi/latest_wildcard_k61/card_db \
     -profile docker
 ```
 
@@ -189,7 +213,7 @@ nextflow run main.nf \
     -profile docker
 ```
 
-This creates a new combined database in the work directory and uses it for analysis.
+This creates a new combined database, uses it for the analysis, and publishes it to `<databases_dir>/rgi/card_db_with_wildcard`; pass that path with `--custom_rgi_card_db` in later runs to skip the 30-60 minute preparation.
 
 ### Example 4: CARD Only (No WildCARD)
 
@@ -211,43 +235,21 @@ nextflow run main.nf \
     --output ./results \
     --rgi_prediction true \
     --custom_rgi_card_db /data/card_only \
+    --rgi_include_wildcard false \
     -profile docker
 ```
 
+`--rgi_include_wildcard` (default `true`) also adds `--include_wildcard` to
+`rgi bwt`, so set it to `false` for a CARD-only database.
+
+RGI on the contigs (`--rgi_contig_prediction`) reads CARD only: with it and without
+`--rgi_prediction`, a CARD-only database is enough and `--rgi_include_wildcard` has no effect.
+
 ## Troubleshooting
 
-### Issue: WildCARD Processing Fails
-
-**Symptom**: Error during `rgi wildcard_annotation`
-
-**Solutions:**
-1. Ensure WildCARD files are decompressed
-2. Check CARD and WildCARD versions match
-3. Verify `index-for-model-sequences.txt` exists
-
-### Issue: Version Mismatch
-
-**Symptom**: "Version mismatch between CARD and WildCARD"
-
-**Solution:**
-```bash
-# Check CARD version
-grep '"version"' /path/to/card_database/card.json
-
-# Check WildCARD version
-grep "version" /path/to/wildcard/index-for-model-sequences.txt
-
-# Download matching versions
-```
-
-### Issue: Insufficient Disk Space
-
-**Symptom**: Pipeline fails during WildCARD processing
-
-**Solution:**
-- Ensure at least 100 GB free space in work directory
-- Use `--databases_dir` to specify location with sufficient space
-- Consider using CARD-only mode if space is limited
+RGI problems are in [`troubleshooting.md`](troubleshooting.md#arg-prediction-issues):
+WildCARD processing (`RGI_LOAD_WILDCARD`), disk use of `RGI_BWT`, and the `RGI_BWT` /
+`RGI_KMER` failures.
 
 ## Best Practices
 
@@ -264,8 +266,9 @@ on systems without internet access during pipeline execution), then point the
 pipeline at it with `--custom_rgi_card_db`.
 
 > **Important:** the pipeline expects the prepared directory to contain a
-> `localDB/` subdirectory (created by `rgi load --local` in that directory) —
-> runs fail fast if it is missing.
+> `localDB/` subdirectory (created by `rgi load --local` in that directory);
+> without it the first RGI task stops with `does not contain a localDB directory`. Give the
+> folder that contains `localDB/`, not `localDB/` itself.
 
 ### Step 1: Install RGI
 
@@ -273,10 +276,10 @@ pipeline at it with `--custom_rgi_card_db`.
 # Conda/mamba (recommended)
 mamba create -n rgi -c conda-forge -c bioconda -c defaults rgi
 conda activate rgi
-rgi --version
+rgi main --version
 
 # Or Docker (the image the pipeline pins)
-docker pull quay.io/biocontainers/rgi:6.0.3--pyha8f3691_0
+docker pull quay.io/biocontainers/rgi:6.0.8--pyh05cac1d_0
 ```
 
 ### Step 2: Download CARD
@@ -293,7 +296,7 @@ tar -xvf data ./card.json
 wget https://card.mcmaster.ca/download/0/broadstreet-v3.2.9.tar.bz2
 tar -xjf broadstreet-v3.2.9.tar.bz2
 
-grep '"version"' card.json | head -1
+python3 -c "import json; print(json.load(open('card.json'))['_version'])"
 ```
 
 ### Step 3: Load CARD (protein homolog models)
@@ -315,13 +318,16 @@ rgi database --version --local   # verify
 
 ### Step 4: Add WildCARD (optional but recommended)
 
+Only the read-level stage (`--rgi_prediction`) uses WildCARD and the k-mers. For
+`--rgi_contig_prediction` alone, skip this step.
+
 ```bash
 wget -O wildcard_data.tar.bz2 https://card.mcmaster.ca/latest/variants
 mkdir -p wildcard
 tar -xjf wildcard_data.tar.bz2 -C wildcard
 gunzip wildcard/*.gz
 
-CARD_VERSION=$(grep '"version"' card.json | head -1 | sed 's/.*: "\(.*\)".*/\1/')
+CARD_VERSION=$(python3 -c "import json; print(json.load(open('card.json'))['_version'])")
 
 # CPU-intensive; may take 30-60 minutes
 rgi wildcard_annotation -i wildcard --card_json card.json -v ${CARD_VERSION} \
@@ -334,8 +340,21 @@ rgi load \
     --card_annotation card_database_v<version>.fasta \
     --local
 
+# k-mer database for the pathogen-of-origin step (rgi kmer_query). rgi load
+# needs --card_json on every call; this call adds to the load above
+rgi load --card_json card.json \
+    --kmer_database wildcard/61_kmer_db.json \
+    --amr_kmers wildcard/all_amr_61mers.txt \
+    --kmer_size 61 \
+    --local
+
 rgi database --version --local   # verify both are loaded
+cat localDB/loaded_databases.json   # "card_kmers": {"kmer_sizes": ["61"]}
 ```
+
+Without the k-mer load, the pipeline warns at launch that the pathogen-of-origin
+step (RGI_KMER, `rgi kmer_query`) is skipped, and does not run it; `rgi bwt` and
+its reports still run.
 
 ### Step 5: Use the prepared database
 
@@ -348,14 +367,28 @@ nextflow run main.nf \
     -profile docker
 ```
 
-Aligner indices (KMA by default) are built by RGI on first use; verify with
-`ls localDB/` after a first run if in doubt.
+Aligner indices (KMA by default) are built by RGI when missing, inside each
+RGI_BWT task's own `localDB/`; they are not written back to the prepared
+database. With WildCARD the KMA index takes about 10 minutes (and 1 GB) per
+sample, so build it once in the database instead; `rgi bwt` reuses it when its
+four files are present:
+
+```bash
+# inside the database directory, in the RGI image
+mkdir -p localDB/bwt/card_wildcard_reference
+kma index -i localDB/card_wildcard_reference.fasta \
+    -o localDB/bwt/card_wildcard_reference/kma
+ls localDB/bwt/card_wildcard_reference/   # kma.comp.b kma.length.b kma.name kma.seq.b
+```
+
+(`card_reference` instead of `card_wildcard_reference` for a CARD-only
+database.)
 
 ### Sizing
 
 - **CARD only**: ~500 MB
-- **CARD + WildCARD**: ~20-50 GB (version-dependent); allow ~100 GB of
-  temporary space during preparation
+- **CARD + WildCARD**: ~10 GB loaded, ~20 GB with the raw files kept (CARD 4.0.1; later
+  releases may be larger); allow several times that while you prepare it
 - Use persistent storage, not temporary directories
 
 ### Updating CARD
@@ -376,8 +409,9 @@ tar -xvf data ./card.json
 
 | Parameter | Purpose | When to Use |
 |-----------|---------|-------------|
-| `--rgi_prediction` | Enable RGI | Always required for RGI analysis |
-| `--rgi_include_wildcard` | Download WildCARD | Automatic download mode only |
+| `--rgi_prediction` | RGI on the reads (`rgi bwt`, pathogen of origin) | For ARGs in the reads |
+| `--rgi_contig_prediction` | RGI on the genes of the contigs (`rgi main`) | For ARGs in the contigs; needs an assembly and only CARD |
+| `--rgi_include_wildcard` | Download WildCARD (automatic mode) and pass `--include_wildcard` to `rgi bwt` | Default `true`; set `false` for a CARD-only database |
 | `--custom_rgi_card_db` | Use existing CARD database | When you have pre-prepared CARD |
 | `--custom_rgi_wildcard` | Add separate WildCARD | When CARD and WildCARD are separate |
 

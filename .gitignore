@@ -23,5 +23,13 @@ work/
 .nf-test/
 .nf-test.log
 test_results/
-null/
 /databases/
+
+# Ad-hoc acceptance-run work dirs and outputs (e.g. work_t6_assembly/,
+# results_t6_assembly/ from real-run verification sessions)
+/work_*/
+/results_*/
+
+# Python bytecode (bin/ scripts run in containers can leave a root-owned bin/__pycache__/)
+__pycache__/
+*.pyc

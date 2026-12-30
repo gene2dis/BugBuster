@@ -6,12 +6,13 @@
     
     Generates a comprehensive summary report showing:
     - Samples where all contigs were filtered out by BBMAP
-    - Samples where empty contigs were detected by BOWTIE2_SAMTOOLS
+    - Samples where empty contigs were detected at the alignment stage
+      (BWAMEM3_SAMTOOLS, the default aligner, or BOWTIE2_SAMTOOLS)
     - Filtering statistics (contigs before/after, thresholds)
     
     Input:
         path(filter_reports) - Collection of BBMAP filter reports
-        path(empty_reports)  - Collection of BOWTIE2_SAMTOOLS empty contig reports
+        path(empty_reports)  - Collection of BWAMEM3_SAMTOOLS / BOWTIE2_SAMTOOLS empty contig reports
     
     Output:
         summary_report: path(contig_filtering_summary.txt)
@@ -20,11 +21,11 @@
 */
 
 process CONTIG_FILTER_SUMMARY {
+    tag "contig_filter_summary"
     label 'process_single'
     
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/ubuntu:22.04' :
-        'ubuntu:22.04' }"
+    // ubuntu 24.04, for every engine. By digest alone: apptainer refuses a tag with a digest
+    container 'docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac'
     
     input:
     path(filter_reports)
@@ -43,15 +44,15 @@ process CONTIG_FILTER_SUMMARY {
     
     # Create summary report header
     cat > contig_filtering_summary.txt <<-HEADER
-# Contig Filtering Summary Report
-# Generated: \$(date -u +"%Y-%m-%d %H:%M:%S UTC")
-# Pipeline: BugBuster
-#
-# This report tracks samples where contig filtering resulted in empty outputs
-#
-================================================================================
+    # Contig Filtering Summary Report
+    # Generated: \$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+    # Pipeline: BugBuster
+    #
+    # This report tracks samples where contig filtering resulted in empty outputs
+    #
+    ================================================================================
 
-HEADER
+    HEADER
     
     # Section 1: BBMAP Filtering Statistics
     echo "## BBMAP Contig Filtering Statistics" >> contig_filtering_summary.txt
@@ -80,7 +81,7 @@ HEADER
     echo "" >> contig_filtering_summary.txt
     echo "" >> contig_filtering_summary.txt
     
-    # Section 2: Samples with Empty Contigs (caught by BOWTIE2_SAMTOOLS)
+    # Section 2: Samples with Empty Contigs (caught by BWAMEM3_SAMTOOLS or BOWTIE2_SAMTOOLS)
     echo "## Samples with Empty Contigs Detected at Alignment Stage" >> contig_filtering_summary.txt
     echo "" >> contig_filtering_summary.txt
     
@@ -144,37 +145,37 @@ HEADER
     stub:
     """
     cat > contig_filtering_summary.txt << 'EOF'
-# Contig Filtering Summary Report
-# Generated: 2026-01-22 21:20:00 UTC
-# Pipeline: BugBuster
+    # Contig Filtering Summary Report
+    # Generated: 2026-01-22 21:20:00 UTC
+    # Pipeline: BugBuster
 
-================================================================================
+    ================================================================================
 
-## BBMAP Contig Filtering Statistics
+    ## BBMAP Contig Filtering Statistics
 
-Sample_ID	Contigs_Before	Contigs_After	Min_Length	All_Filtered
-------------------------------------------------------------------------
-sample1	100	50	1000	FALSE
-sample2	25	0	1000	TRUE
+    Sample_ID	Contigs_Before	Contigs_After	Min_Length	All_Filtered
+    ------------------------------------------------------------------------
+    sample1	100	50	1000	FALSE
+    sample2	25	0	1000	TRUE
 
-## Samples with Empty Contigs Detected at Alignment Stage
+    ## Samples with Empty Contigs Detected at Alignment Stage
 
-Sample_ID	Stage	Timestamp	Action_Taken
-------------------------------------------------------------------------
-sample2	BOWTIE2_SAMTOOLS	2026-01-22 21:15:00 UTC	Created empty BAM file
+    Sample_ID	Stage	Timestamp	Action_Taken
+    ------------------------------------------------------------------------
+    sample2	BWAMEM3_SAMTOOLS	2026-01-22 21:15:00 UTC	Created empty BAM file
 
-## Summary Statistics
+    ## Summary Statistics
 
-Total samples processed: 2
-Samples with all contigs filtered: 1
-Percentage of samples with empty contigs: 50.00%
+    Total samples processed: 2
+    Samples with all contigs filtered: 1
+    Percentage of samples with empty contigs: 50.00%
 
-================================================================================
-EOF
+    ================================================================================
+    EOF
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        bash: 5.1.0
+        bash: 5.2.21(1)-release
     END_VERSIONS
     """
 }

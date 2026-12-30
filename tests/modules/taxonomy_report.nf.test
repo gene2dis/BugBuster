@@ -25,13 +25,11 @@ nextflow_process {
             }
             process {
                 """
-                input[0] = [
+                input[0] = [ 'kraken2', 'standard-8', [
                     file("${projectDir}/tests/data/taxonomy/sample1.kraken2.report.txt", checkIfExists: true),
                     file("${projectDir}/tests/data/taxonomy/sample2.kraken2.report.txt", checkIfExists: true)
-                ]
+                ] ]
                 input[1] = file("${projectDir}/tests/data/taxonomy/Reads_report_fixture.csv", checkIfExists: true)
-                input[2] = 'kraken2'
-                input[3] = 'standard-8'
                 """
             }
         }
@@ -39,7 +37,7 @@ nextflow_process {
         then {
             assert process.success
 
-            def lines = path(process.out.report.get(0)).readLines()
+            def lines = path(process.out.report.get(0)[1]).readLines()
             assert lines[0] == "Id,Raw reads,Fastp,Clean reads (contaminants removed),Kraken DB,Unclassified,Classified"
             assert lines.contains("sample1,120000,110000,100000,standard-8,12.5,87.5")
             assert lines.contains("sample2,90000,85000,80000,standard-8,0.0,100.0")
@@ -57,6 +55,34 @@ nextflow_process {
         }
     }
 
+    test("merges SYLPH_PROFILE reports without their Read pairs column") {
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            process {
+                """
+                input[0] = [ 'sylph', 'gtdb', [
+                    file("${projectDir}/tests/data/taxonomy/sample1_sylph_gtdb_report.tsv", checkIfExists: true)
+                ] ]
+                input[1] = file("${projectDir}/tests/data/taxonomy/Reads_report_fixture.csv", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def lines = path(process.out.report.get(0)[1]).readLines()
+            assert lines[0] == "Id,Raw reads,Fastp,Clean reads (contaminants removed),Sylph DB,Unclassified,Classified"
+            assert lines.contains("sample1,120000,110000,100000,gtdb,0.2404,0.7596")
+            // the classification plot as PDF, SVG, PNG and its plotted values
+            assert process.out.plots.get(0).collect { f -> file(f).name }.sort() ==
+                ["sylph_tax_classified_reads.csv", "sylph_tax_classified_reads.pdf", "sylph_tax_classified_reads.png",
+                 "sylph_tax_classified_reads.svg"]
+        }
+    }
+
     test("stub emits the reads report") {
         options "-stub"
 
@@ -66,12 +92,10 @@ nextflow_process {
             }
             process {
                 """
-                input[0] = [
+                input[0] = [ 'kraken2', 'standard-8', [
                     file("${projectDir}/tests/data/taxonomy/sample1.kraken2.report.txt", checkIfExists: true)
-                ]
+                ] ]
                 input[1] = file("${projectDir}/tests/data/taxonomy/Reads_report_fixture.csv", checkIfExists: true)
-                input[2] = 'kraken2'
-                input[3] = 'standard-8'
                 """
             }
         }
@@ -79,6 +103,43 @@ nextflow_process {
         then {
             assert process.success
             assert process.out.report.size() == 1
+            assert process.out.report.get(0)[0] == 'kraken2'
+        }
+    }
+
+    test("merges mOTUs' assigned share and marker inserts (.relab and .mgc tables)") {
+        // roadmap Phase 34d: Classified = 1 - the unassigned row's share (marker-gene inserts, not reads)
+        when {
+            params {
+                output = "${outputDir}"
+            }
+            process {
+                """
+                input[0] = [ 'motus', '4.1', [
+                    file("${projectDir}/tests/data/taxonomy/sampleA_motus_4.1.motus.relab", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleA_motus_4.1.motus.mgc", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleB_motus_4.1.motus.relab", checkIfExists: true),
+                    file("${projectDir}/tests/data/taxonomy/sampleB_motus_4.1.motus.mgc", checkIfExists: true)
+                ] ]
+                def reads = file("${outputDir}/reads/Reads_report.csv")
+                reads.parent.mkdirs()
+                reads.text = "Id,Raw reads,Fastp,Clean reads (contaminants removed)\\nsampleA,130000,124000,120000\\nsampleB,5000,4400,4000\\n"
+                input[1] = reads
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.report.get(0)[0] == 'motus'
+
+            def lines = path(process.out.report.get(0)[1]).readLines()
+            assert lines[0] == "Id,Raw reads,Fastp,Clean reads (contaminants removed),mOTUs DB,Unclassified,Classified,Marker inserts"
+            assert lines.contains("sampleA,130000,124000,120000,4.1,0.01414,0.98586,50690")
+            assert lines.contains("sampleB,5000,4400,4000,4.1,0.035034,0.964966,10427")
+            assert process.out.plots.get(0).collect { f -> file(f).name }.sort() ==
+                ["motus_assigned_marker_inserts.csv", "motus_assigned_marker_inserts.pdf",
+                 "motus_assigned_marker_inserts.png", "motus_assigned_marker_inserts.svg"]
         }
     }
 }

@@ -1,0 +1,65 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    INTEGRONFINDER Module Test
+
+    nf-core integronfinder (IntegronFinder 2.0.5, roadmap Phase 32b, CT2), run
+    for real on the positive control tests/data/integronfinder/OQ116833.1.fa:
+    a class 1 integron (In2244, 4,966 bp, NCBI) with its intI1 and three attC
+    sites, whose cassettes carry blaVIM-4, dfrA1 and aadA1. None of the Phase
+    32a assemblies had an integron, so this is the only positive case the
+    pipeline's integron columns are checked on. IntegronFinder ships its models,
+    so no database is staged.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test INTEGRONFINDER Process"
+    script "../../modules/nf-core/integronfinder/main.nf"
+    process "INTEGRONFINDER"
+
+    test("class 1 integron: one complete integron with its intI and three attC sites") {
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleI' ], file("${projectDir}/tests/data/integronfinder/OQ116833.1.fa", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def summary = path(process.out.summary[0][1]).readLines().findAll { l -> !l.startsWith('#') }
+            def head = summary[0].split('\t') as List
+            def row = summary[1].split('\t') as List
+            assert row[head.indexOf('ID_replicon')] == 'OQ116833.1'
+            assert [row[head.indexOf('complete')], row[head.indexOf('In0')], row[head.indexOf('CALIN')]] == ['1', '0', '0']
+            def elements = path(process.out.integrons[0][1]).readLines()
+                .findAll { l -> l.startsWith('integron_') }.collect { l -> l.split('\t') as List }
+            assert elements.count { e -> e[8] == 'intI' } == 1
+            assert elements.count { e -> e[7] == 'attC' } == 3
+            assert elements.every { e -> e[10] == 'complete' }
+            // the integron spans the intI and the last cassette (4-4126)
+            assert elements.collect { e -> e[3] as Integer }.min() == 4
+            assert elements.collect { e -> e[4] as Integer }.max() == 4126
+        }
+    }
+
+    test("stub writes the output names") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'sampleI' ], file("${projectDir}/tests/data/integronfinder/OQ116833.1.fa", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert file(process.out.summary[0][1]).name == 'sampleI.summary'
+            assert file(process.out.integrons[0][1]).name == 'sampleI.integrons'
+        }
+    }
+}

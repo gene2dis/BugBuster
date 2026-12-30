@@ -1,0 +1,96 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    RGI_KMER Module Test
+
+    rgi kmer_query logs an error and exits 0 when the RGI database has no
+    k-mer database loaded, and RGI_KMER then wrote an empty '{}' result for
+    every sample without saying why. It now warns and skips kmer_query (the
+    empty JSON keeps the declared output; rgi bwt results are unaffected).
+    Fixture:
+    tests/data/rgi/card_db_no_kmers/ is a localDB/ with CARD and WildCARD
+    recorded and no k-mers (the BAM is never read).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test RGI_KMER Process"
+    script "../../modules/local/rgi_kmer/main.nf"
+    process "RGI_KMER"
+
+    test("warns and skips when the RGI database has no k-mer database") {
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 's1' ],
+                    // stands in for the BAM, which is never read; not named like an output
+                    file("${projectDir}/tests/data/rgi/s1_rgi_bwt.gene_mapping_data.txt", checkIfExists: true)
+                ]
+                input[1] = file("${projectDir}/tests/data/rgi/card_db_no_kmers", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.kmer_json.get(0)[1]).text.trim() == "{}"
+            assert process.out.gene_predictions.size() == 0
+            def err = path(process.out.kmer_json.get(0)[1]).resolveSibling(".command.err").text
+            assert err.contains("WARNING: the RGI database has no 61-mer database")
+            assert process.out.versions.size() == 1
+        }
+    }
+
+    // --rgi_min_kmer_coverage 0 is a minimum of 0, not the default 10 (roadmap
+    // Phase 21, RV11; review R1-01): read with != null, not ?:. The script is
+    // built before the k-mer database check, so .command.sh shows the value
+    test("--rgi_min_kmer_coverage 0 reaches kmer_query as 0") {
+        when {
+            params {
+                rgi_min_kmer_coverage = 0
+            }
+            process {
+                """
+                input[0] = [
+                    [ id: 's1' ],
+                    file("${projectDir}/tests/data/rgi/s1_rgi_bwt.gene_mapping_data.txt", checkIfExists: true)
+                ]
+                input[1] = file("${projectDir}/tests/data/rgi/card_db_no_kmers", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def script = path(process.out.kmer_json.get(0)[1]).resolveSibling(".command.sh").text
+            assert script =~ /(?m)^\s*-m 0 \\$/
+            // ext.time_limit is a number of seconds (roadmap Phase 31, RF5)
+            assert script.contains('--time-limit 7200 ')
+        }
+    }
+
+    // A duration string from an older -c file ('8h') is still read as a
+    // duration, as before ext.time_limit became seconds (roadmap Phase 31, RF5)
+    test("a duration string in ext.time_limit is read as a duration") {
+        config "./rgi_kmer_time_limit.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 's1' ],
+                    file("${projectDir}/tests/data/rgi/s1_rgi_bwt.gene_mapping_data.txt", checkIfExists: true)
+                ]
+                input[1] = file("${projectDir}/tests/data/rgi/card_db_no_kmers", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def script = path(process.out.kmer_json.get(0)[1]).resolveSibling(".command.sh").text
+            assert script.contains('--time-limit 28800 ')
+        }
+    }
+}

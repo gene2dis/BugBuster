@@ -1,0 +1,56 @@
+name: motus
+description: Read-level taxonomic profiling with mOTUs 4 - aligns the paired host-removed reads to the mOTUs marker gene database (bwa) and reports one row per detected mOTU with its GTDB lineage; keeps the counts, relative abundance and marker gene cluster tables and deletes the alignment
+keywords:
+  - taxonomy
+  - taxonomic profiling
+  - marker genes
+  - mOTUs
+  - GTDB
+  - metagenomics
+tools:
+  - motus:
+      description: Marker gene-based operational taxonomic unit (mOTU) profiler (4.1.0)
+      homepage: https://www.motus-tool.org/
+      documentation: https://www.motus-tool.org/profiler/index.html
+      doi: "10.1186/s40168-022-01410-z"
+      licence: ["GPL-3.0"]
+
+input:
+  - meta:
+      type: map
+      description: Sample metadata (meta.id is the sample name)
+  - reads:
+      type: file
+      description: Host-removed reads [R1, R2]; a singleton file is not passed (-s was not measured)
+      pattern: "*.fastq.gz"
+  - db:
+      type: directory
+      description: mOTUs marker gene database, the parent of db_mOTU/ (which holds the empty marker file db_mOTU.downloaded); read only
+  - db_name:
+      type: value
+      description: Database label, used in the output file names
+
+output:
+  - counts:
+      type: file
+      description: mOTU counts (mOTU id, GTDB lineage, counts in the -y mode; only detected mOTUs, plus the mOTUv4.0_unassigned row; header-only when no mOTU is called or no read aligned)
+      pattern: "*_motus_*.motus"
+  - relab:
+      type: file
+      description: The same table as relative abundances (fractions that include the unassigned row)
+      pattern: "*_motus_*.motus.relab"
+  - mgc:
+      type: file
+      description: Abundance per marker gene cluster (INSERT_RAW, INSERT_NORM, INSERT_SCALED, BASE_RAW, BASE_NORM); the sum of INSERT_RAW is the number of marker-gene inserts the profile rests on
+      pattern: "*_motus_*.motus.mgc"
+  - log:
+      type: file
+      description: mOTUs' log (reads aligned, inserts read, multimappers)
+      pattern: "*_motus_*.motus.log"
+  - versions:
+      type: file
+      description: Software versions (motus, bwa, plus the database version)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

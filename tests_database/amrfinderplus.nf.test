@@ -1,0 +1,70 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    AMRFinderPlus with its real database (roadmap Phase 38d, RW21)
+
+    The patched nf-core module (amrfinderplus-run.diff) in combined mode, with
+    the pipeline's own arguments, on two contigs that differ in one base:
+    ctxm15 carries blaCTX-M-15 and ctxm3 blaCTX-M-3. The two alleles must be
+    told apart, each as an exact allele of its Pyrodigal protein.
+
+    Not part of the nf-test suite (testsDir is tests/): it needs the indexed
+    database, 245 MB. .github/workflows/amrfinderplus.yml downloads it on the
+    runner and runs this file. By hand, with a database you have:
+
+        AMRFINDERPLUS_TEST_DB=/path/to/db nf-test test tests_database/amrfinderplus.nf.test
+
+    The expected rows were made with database 2025-12-03.1
+    (tests/bin/make_ctxm_fixtures.sh); only columns that do not depend on the
+    database version are compared.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_workflow {
+
+    name "AMRFinderPlus with its real database"
+    script "./amrfinderplus.nf"
+    workflow "AMRFINDERPLUS_REAL"
+
+    test("combined mode tells two alleles one base apart") {
+        when {
+            params {
+                output     = "${outputDir}"
+                max_cpus   = 2
+                max_memory = "6.GB"
+            }
+            workflow {
+                """
+                input[0] = channel.of([
+                    [ id: 'ctxm_pair' ],
+                    file("${projectDir}/tests/data/isecp1_ctxm/ctxm_pair.fa", checkIfExists: true),
+                    '', false,
+                    file("${projectDir}/tests/data/isecp1_ctxm/ctxm_pair.faa.gz", checkIfExists: true),
+                    file("${projectDir}/tests/data/isecp1_ctxm/ctxm_pair.gff.gz", checkIfExists: true)
+                ])
+                input[1] = channel.value(file("${System.getenv('AMRFINDERPLUS_TEST_DB') ?: '/AMRFINDERPLUS_TEST_DB/is/not/set'}", checkIfExists: true))
+                """
+            }
+        }
+
+        then {
+            def columns = ['Protein id', 'Contig id', 'Start', 'Stop', 'Strand', 'Element symbol', 'Type', 'Subtype',
+                'Class', 'Subclass', 'Method', '% Coverage of reference', '% Identity to reference']
+            def rows = { table ->
+                def lines = path(table.toString()).readLines()
+                def header = lines[0].split('\t') as List
+                assert header.containsAll(columns)
+                lines.drop(1).collect { line ->
+                    def cells = line.split('\t', -1)
+                    columns.collect { c -> cells[header.indexOf(c)] }
+                }.sort { row -> row[1] }
+            }
+            assert workflow.success
+            assert workflow.out.report.size() == 1
+            assert file(workflow.out.report[0][1]).name == 'ctxm_pair.amrfinderplus.tsv'
+            def found = rows(workflow.out.report[0][1])
+            assert found.collect { row -> [row[0], row[5], row[10]] } ==
+                [['ctxm15_2', 'blaCTX-M-15', 'ALLELEP'], ['ctxm3_2', 'blaCTX-M-3', 'ALLELEP']]
+            assert found == rows("${projectDir}/tests/data/isecp1_ctxm/ctxm_pair.amrfinderplus.tsv")
+        }
+    }
+}

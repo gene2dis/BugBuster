@@ -1,0 +1,95 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    RGI_LOAD Module Test (roadmap Phase 41c, RX19)
+
+    The real process in the RGI image on the synthetic CARD + WildCARD pair of
+    tests/data/rgi/wildcard_mini, which a stand-in for wget packs as CARD's two
+    archives: nothing is downloaded. A damaged WildCARD file stops the task; it
+    was skipped, and the database built without it (Phase 41a, RX10).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test RGI_LOAD Process"
+    script "../../modules/local/rgi_load/main.nf"
+    process "RGI_LOAD"
+
+    test("CARD alone") {
+        config "./rgi_load_stand_in.config"
+        when {
+            process {
+                """
+                input[0] = 'latest'
+                input[1] = false
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def db = path(process.out.card_db.get(0))
+            assert db.resolve("localDB/card_reference.fasta").text.contains(">")
+            assert !db.resolve("wildcard").exists()
+            def versions = new groovy.yaml.YamlSlurper().parseText(path(process.out.versions.get(0)).text)
+            assert versions['RGI_LOAD'] == [rgi: '6.0.8', card: '1.0.0']
+        }
+    }
+
+    test("CARD with WildCARD") {
+        config "./rgi_load_stand_in.config"
+        when {
+            process {
+                """
+                input[0] = 'latest'
+                input[1] = true
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def db = path(process.out.card_db.get(0))
+            assert db.resolve("localDB/card_wildcard_reference.fasta").text.contains(">")
+            assert db.resolve("localDB/loaded_databases.json").text.contains('"card_variants"')
+            // decompressed, and the archives removed
+            assert !new File(db.toString(), "wildcard").list().any { n -> n.endsWith('.gz') }
+            assert !new File(db.toString()).list().any { n -> n.endsWith('.tar.bz2') }
+        }
+    }
+
+    test("a damaged WildCARD file stops the task") {
+        config "./rgi_load_damaged.config"
+        when {
+            process {
+                """
+                input[0] = 'latest'
+                input[1] = true
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            // BusyBox's gunzip, which names no file
+            assert (process.stdout + process.stderr).any { line -> line.contains("gunzip: invalid magic") }
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+        when {
+            process {
+                """
+                input[0] = 'latest'
+                input[1] = true
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.card_db.get(0)).resolve("card.json").exists()
+        }
+    }
+}

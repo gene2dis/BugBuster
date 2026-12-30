@@ -1,0 +1,4 @@
+# integron_finder 2.0.5 
+# cmd: integron_finder --cpu 1 OQ116833.1.fa
+ID_replicon	CALIN	complete	In0	topology	size
+OQ116833.1	0	1	0	lin	4966

@@ -1,0 +1,55 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    BIN_ARG_SPLIT Module Test (roadmap Phase 41c, RX19)
+
+    The real script in the report image: DeepARG's hits and the proteins of an
+    assembly, split by bin. Every bin gets both files, a gene on an unbinned
+    contig is in none, and a blank line in DeepARG's table is skipped
+    (Phase 41a, RX8).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test BIN_ARG_SPLIT Process"
+    script "../../modules/local/bin_arg_split/main.nf"
+    process "BIN_ARG_SPLIT"
+
+    test("two bins, one without a hit, and an unbinned contig") {
+        setup {
+            def dir = new File("${outputDir}/in")
+            dir.mkdirs()
+            new File(dir, "lake_contig_bins.tsv").text = "contig\tbin\nk1\tbin1\nk2\tbin2\n"
+            new File(dir, "lake.faa").text = ">k1_1 # 1 # 9 # 1\nMK\nAA\n>k2_1\nMKCC\n>k3_1\nMKDD\n"
+            new File(dir, "lake_deep_arg.out.mapping.ARG").text =
+                "#ARG\tquery-start\tquery-end\tread_id\tpredicted_ARG-class\nSYNA\t1\t4\tk1_1\tmulti drug\n\nSYNB\t1\t4\tk3_1\tx\n"
+        }
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'lake' ],
+                    file("${outputDir}/in/lake_contig_bins.tsv", checkIfExists: true),
+                    file("${outputDir}/in/lake.faa", checkIfExists: true),
+                    file("${outputDir}/in/lake_deep_arg.out.mapping.ARG", checkIfExists: true) ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def (meta, proteins, hits) = process.out.bin_args.get(0)
+            assert meta.id == 'lake'
+            def texts = { dir -> new File(dir.toString()).listFiles().collectEntries { f -> [f.name, f.text] } }
+            assert texts(proteins) == [
+                'lake_bin1_proteins.faa': ">k1_1 # 1 # 9 # 1\nMK\nAA\n",
+                'lake_bin2_proteins.faa': ">k2_1\nMKCC\n"
+            ]
+            def header = "#ARG\tquery-start\tquery-end\tread_id\tpredicted_ARG-class\n".toString()
+            assert texts(hits) == [
+                'lake_bin1_deep_arg.out.mapping.ARG': header + "SYNA\t1\t4\tk1_1\tmulti drug\n",
+                'lake_bin2_deep_arg.out.mapping.ARG': header
+            ]
+            assert path(process.out.versions.get(0)).text.startsWith('"BIN_ARG_SPLIT":')
+        }
+    }
+}

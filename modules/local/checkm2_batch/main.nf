@@ -4,15 +4,18 @@
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     Batched bin quality assessment using CheckM2
     
-    Processes all bins from all samples in a single CheckM2 run for improved performance.
-    Database is loaded once instead of N times (N = number of samples).
-    
+    Runs only with a single binner: with two or more, Binette's own CheckM2
+    reports replace it (performance review M7, modules/local/binette).
+    One checkm2 predict over every bin of every sample and binner (bins renamed
+    <sample>__<binner>__<bin>), so the DIAMOND database is searched and the
+    models are loaded once per run instead of once per binner (performance
+    review E5); the report is split back into one file per sample and binner.
+
     Input:
-        tuple val(meta_list), path(all_bins, stageAs: 'input_bins/*'), path(checkm_db)
+        tuple val(meta_list), path(all_bins, stageAs: 'bin_?/*'), path(checkm_db)
     
     Output:
         all_reports: tuple val(meta), path(quality_reports) - per sample
-        metawrap_report: tuple val(meta), path(metawrap_quality_report) - per sample (optional; only when MetaWRAP ran)
         versions: path(versions.yml)
 ----------------------------------------------------------------------------------------
 */
@@ -21,7 +24,7 @@ process CHECKM2_BATCH {
     tag "batch_all_samples"
     label 'process_medium'
     
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/checkm2:1.1.0--pyh7e72e81_1' :
         'quay.io/biocontainers/checkm2:1.1.0--pyh7e72e81_1' }"
 
@@ -30,25 +33,43 @@ process CHECKM2_BATCH {
 
     output:
     tuple val(meta_list), path("*_*_quality_report.tsv"), emit: all_reports
-    tuple val(meta_list), path("*_metawrap_quality_report.tsv"), emit: metawrap_report, optional: true
     path "versions.yml", emit: versions
 
     when:
     task.ext.when == null || task.ext.when
 
     script:
+    // Extra tool options from a -c config (withName ... ext.args), as in every
+    // other tool module (review R2-14); none set by default
+    def args = task.ext.args ?: ''
     def meta_ids = meta_list.collect { m -> m instanceof Map ? (m.id ?: m['id']) : m.toString() }.unique().join(' ')
-    def metawrap_suffix = task.ext.metawrap_dir_suffix ?: "metawrap_${params.metawrap_completeness}_${params.metawrap_contamination}_bins"
+    // The sample of each staged bin directory, from the meta list (one meta
+    // per path, in the order Nextflow stages them as bin_1, bin_2, ...), so no
+    // id is recovered from a directory name or the resolved work path
+    // (roadmap Phase 20, RV5). One line of quoted pairs: a multi-line value
+    // would break the script's indentation stripping (R4-04)
+    def bin_paths = all_bins instanceof List ? all_bins : [all_bins]
+    if (bin_paths.size() != meta_list.size()) {
+        error "CHECKM2_BATCH: ${bin_paths.size()} bin directories for ${meta_list.size()} metas"
+    }
+    def staged_ids = [bin_paths, meta_list].transpose().collect { p, m -> "'${p}' '${m instanceof Map ? m.id : m}'" }.join(' ')
     """
     set -euo pipefail
 
-    # Create organized directory structure
-    mkdir -p batch_bins
+    # staged bin directory -> sample id
+    printf '%s\\t%s\\n' ${staged_ids} > staged_ids.tsv
+
+    # Every bin of every sample and binner goes into one directory as
+    # <sample>__<binner>__<bin>.fa, so one checkm2 run (one DIAMOND search,
+    # one model load) covers them all. bin_map.tsv maps each CheckM2 name
+    # (the file name without .fa) back to its sample, binner and bin name.
+    mkdir -p all_bins
+    printf 'name\\tsample_id\\tbinner\\tbin\\n' > bin_map.tsv
+    : > binners.txt
 
     # Process ALL staged bin directories - parse sample_id and binner from directory names
     # Bins are staged as bin_1/*, bin_2/*, etc. by Nextflow. Every staged dir is a
-    # binner output, so identify_bin_dir.sh fails loudly on naming drift (audit #6);
-    # the MetaWRAP dir name depends on params.metawrap_* and is passed in via ext.
+    # binner output, so identify_bin_dir.sh fails loudly on naming drift (audit #6).
     for staged_dir in bin_*/; do
         staged_dir=\${staged_dir%/}  # Remove trailing slash
 
@@ -56,114 +77,97 @@ process CHECKM2_BATCH {
         bin_dir=\$(find "\$staged_dir" -mindepth 1 -maxdepth 1 -type d -o -type l | head -1)
         [ -z "\$bin_dir" ] && continue
 
-        id_line=\$(identify_bin_dir.sh "\$bin_dir" "${metawrap_suffix}")
+        staged_id=\$(awk -F '\\t' -v d="\$bin_dir" '\$1 == d {print \$2}' staged_ids.tsv)
+        [ -n "\$staged_id" ] || { echo "ERROR: \$bin_dir is not in staged_ids.tsv (staged inputs and the meta list disagree)" >&2; exit 1; }
+        id_line=\$(identify_bin_dir.sh "\$bin_dir" "\$staged_id")
         sample_id=\${id_line%%\$'\\t'*}
         binner=\${id_line##*\$'\\t'}
 
         echo "Processing \$bin_dir -> sample_id=\$sample_id, binner=\$binner"
-        
-        mkdir -p "batch_bins/\${sample_id}_\${binner}"
-        
-        # Find and copy bins with prefixed names
-        bin_count=\$(find -L "\$bin_dir" -type f \\( -name "*.fa" -o -name "*.fasta" -o -name "*.fna" \\) 2>/dev/null | wc -l)
-        
-        if [ "\$bin_count" -gt 0 ]; then
-            echo "Found \$bin_count bins for \${sample_id} \${binner}"
-            find -L "\$bin_dir" -type f \\( -name "*.fa" -o -name "*.fasta" -o -name "*.fna" \\) | while read bin_file; do
-                bin_name=\$(basename "\$bin_file")
-                cp "\$bin_file" "batch_bins/\${sample_id}_\${binner}/\${sample_id}__\${bin_name}"
-            done
-        fi
-    done
-    
-    # Run CheckM2 on each binner's combined bins across all samples.
-    # The binner list is derived from the staged directories (batch_bins/<sample>_<binner>)
-    # instead of a fixed set, so no header-only reports are fabricated for binners
-    # that never ran (audit #6).
-    discovered_binners=\$(for d in batch_bins/*/; do
-        [ -d "\$d" ] || continue
-        b=\$(basename "\$d")
-        echo "\${b##*_}"
-    done | sort -u)
+        echo "\$binner" >> binners.txt
 
-    if [ -z "\$discovered_binners" ]; then
+        # Only the samples of this batch get reports
+        case " ${meta_ids} " in
+            *" \$sample_id "*) ;;
+            *) continue ;;
+        esac
+
+        # Linked, not copied, and named .fa whatever the extension, since
+        # checkm2 runs with -x .fa
+        find -L "\$bin_dir" -type f \\( -name "*.fa" -o -name "*.fasta" -o -name "*.fna" \\) | while read bin_file; do
+            bin_name=\$(basename "\$bin_file")
+            bin_name=\${bin_name%.*}
+            ln -s "../\$bin_file" "all_bins/\${sample_id}__\${binner}__\${bin_name}.fa"
+            printf '%s\\t%s\\t%s\\t%s\\n' "\${sample_id}__\${binner}__\${bin_name}" "\$sample_id" "\$binner" "\$bin_name" >> bin_map.tsv
+        done
+    done
+
+    # The binner list is derived from the staged directories instead of a fixed
+    # set, so no header-only reports are fabricated for binners that never ran
+    # (audit #6)
+    if [ ! -s binners.txt ]; then
         echo "ERROR: no binner output directories were staged/recognized" >&2
         exit 1
     fi
 
-    for binner in \$discovered_binners; do
-        # Collect all bins for this binner across all samples
-        mkdir -p combined_\${binner}
-        
-        total_bins=0
-        for meta_id in ${meta_ids}; do
-            if [ -d "batch_bins/\${meta_id}_\${binner}" ]; then
-                bin_count=\$(find -L batch_bins/\${meta_id}_\${binner} -maxdepth 1 -type f \\( -name "*.fa" -o -name "*.fasta" -o -name "*.fna" \\) 2>/dev/null | wc -l)
-                if [ "\$bin_count" -gt 0 ]; then
-                    cp batch_bins/\${meta_id}_\${binner}/* combined_\${binner}/ 2>/dev/null || true
-                    total_bins=\$((total_bins + bin_count))
-                fi
-            fi
-        done
-        
-        if [ "\$total_bins" -eq 0 ]; then
-            echo "WARNING: No genome bins found for \$binner across all samples. Creating empty reports."
-            
-            # Create empty reports for each sample
-            for meta_id in ${meta_ids}; do
-                echo -e "Name\\tCompleteness\\tContamination\\tCompleteness_Model_Used\\tTranslation_Table_Used\\tCoding_Density\\tContig_N50\\tAverage_Gene_Length\\tGenome_Size\\tGC_Content\\tTotal_Coding_Sequences\\tAdditional_Notes" > \${meta_id}_\${binner}_quality_report.tsv
-            done
-        else
-            echo "Found \$total_bins genome bins for \$binner across all samples. Running CheckM2 assessment..."
-            
-            checkm2 predict \\
-                --threads ${task.cpus} \\
-                --input combined_\${binner} \\
-                --output-directory checkm2_\${binner}_output \\
-                --database_path ${checkm_db} \\
-                -x .fa
-            
-            # Split the combined report by sample prefix
-            if [ -f checkm2_\${binner}_output/quality_report.tsv ]; then
-                # Process the combined report and split by sample
-                python3 <<-PYEOF
-				import sys
-				import os
-				
-				binner = "\${binner}"
-				meta_ids = "${meta_ids}".split()
-				
-				# Read the combined report
-				with open(f"checkm2_{binner}_output/quality_report.tsv", 'r') as f:
-				    header = f.readline()
-				    lines = f.readlines()
-				
-				# Create per-sample reports
-				sample_reports = {meta_id: [] for meta_id in meta_ids}
-				
-				for line in lines:
-				    if line.strip():
-				        # Extract sample ID from bin name (format: sampleID__binname.fa)
-				        bin_name = line.split('\t')[0]
-				        if '__' in bin_name:
-				            sample_id = bin_name.split('__')[0]
-				            if sample_id in sample_reports:
-				                # Remove the sample prefix from bin name in output
-				                original_bin_name = '__'.join(bin_name.split('__')[1:])
-				                modified_line = line.replace(bin_name, original_bin_name, 1)
-				                sample_reports[sample_id].append(modified_line)
-				
-				# Write per-sample reports
-				for meta_id in meta_ids:
-				    with open(f"{meta_id}_{binner}_quality_report.tsv", 'w') as f:
-				        f.write(header)
-				        if sample_reports[meta_id]:
-				            f.writelines(sample_reports[meta_id])
-				PYEOF
-            fi
+    total_bins=\$(( \$(wc -l < bin_map.tsv) - 1 ))
+    if [ "\$total_bins" -gt 0 ]; then
+        echo "Found \$total_bins genome bins across all samples and binners. Running CheckM2 assessment..."
+        checkm2 predict \\
+            ${args} \\
+            --threads ${task.cpus} \\
+            --input all_bins \\
+            --output-directory checkm2_output \\
+            --database_path ${checkm_db} \\
+            -x .fa
+        if [ ! -s checkm2_output/quality_report.tsv ]; then
+            echo "ERROR: checkm2 predict wrote no checkm2_output/quality_report.tsv for \$total_bins bins" >&2
+            exit 1
         fi
-    done
-    
+    else
+        echo "WARNING: No genome bins found across all samples. Creating empty reports."
+    fi
+
+    # One report per sample and binner: the binner's rows of the combined
+    # report, sorted by bin name, with the sample/binner prefix removed. A
+    # binner without bins in any sample gets header-only reports. The body is
+    # indented with the script's 4 spaces plus a tab: Nextflow strips the 4
+    # spaces, <<- the tab. Tab-only lines made the common indentation one
+    # character, so END_VERSIONS below kept 3 spaces and was written into
+    # versions.yml (roadmap Phase 21, RV12)
+    python3 <<-PYEOF
+    	import csv
+
+    	meta_ids = "${meta_ids}".split()
+    	binners = sorted(set(open("binners.txt").read().split()))
+    	empty_header = "Name\\tCompleteness\\tContamination\\tCompleteness_Model_Used\\tTranslation_Table_Used\\tCoding_Density\\tContig_N50\\tAverage_Gene_Length\\tGenome_Size\\tGC_Content\\tTotal_Coding_Sequences\\tTotal_Contigs\\tMax_Contig_Length\\tAdditional_Notes\\n"
+
+    	with open("bin_map.tsv") as f:
+    	    bin_map = {row["name"]: row for row in csv.DictReader(f, delimiter="\\t")}
+    	binners_with_bins = {row["binner"] for row in bin_map.values()}
+
+    	header, rows = None, {}
+    	if bin_map:
+    	    with open("checkm2_output/quality_report.tsv") as f:
+    	        header = f.readline()
+    	        for line in f:
+    	            if not line.strip():
+    	                continue
+    	            name, rest = line.split("\\t", 1)
+    	            entry = bin_map[name]
+    	            key = (entry["sample_id"], entry["binner"])
+    	            rows.setdefault(key, []).append((entry["bin"], entry["bin"] + "\\t" + rest))
+
+    	for binner in binners:
+    	    for meta_id in meta_ids:
+    	        with open(f"{meta_id}_{binner}_quality_report.tsv", "w") as out:
+    	            if binner not in binners_with_bins:
+    	                out.write(empty_header)
+    	                continue
+    	            out.write(header)
+    	            out.writelines(line for _, line in sorted(rows.get((meta_id, binner), [])))
+    	PYEOF
+
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         checkm2: \$(checkm2 --version 2>&1 | sed 's/checkm2: version //')
@@ -171,16 +175,27 @@ process CHECKM2_BATCH {
     """
     
     stub:
-    def meta_ids = meta_list.collect { m -> m instanceof Map ? (m.id ?: m['id']) : m.toString() }.join(' ')
+    def meta_ids = meta_list.collect { m -> m instanceof Map ? (m.id ?: m['id']) : m.toString() }.unique().join(' ')
+    def bin_paths = all_bins instanceof List ? all_bins : [all_bins]
+    def staged_ids = [bin_paths, meta_list].transpose().collect { p, m -> "'${p}' '${m instanceof Map ? m.id : m}'" }.join(' ')
     """
-    # Create stub quality report files for each sample and binner
+    # Reports for the binners that were staged, as the script writes them
+    # (not a fixed metabat/semibin/comebin set), with CheckM2 1.1.0's 14 columns
+    # (review R4-13)
+    printf '%s\\t%s\\n' ${staged_ids} > staged_ids.tsv
+    : > binners.txt
+    for staged_dir in bin_*/; do
+        staged_dir=\${staged_dir%/}
+        bin_dir=\$(find "\$staged_dir" -mindepth 1 -maxdepth 1 -type d -o -type l | head -1)
+        [ -z "\$bin_dir" ] && continue
+        staged_id=\$(awk -F '\\t' -v d="\$bin_dir" '\$1 == d {print \$2}' staged_ids.tsv)
+        identify_bin_dir.sh "\$bin_dir" "\$staged_id" | cut -f2 >> binners.txt
+    done
     for meta_id in ${meta_ids}; do
-        for binner in metabat semibin comebin metawrap; do
-            cat > \${meta_id}_\${binner}_quality_report.tsv << 'EOF'
-Name	Completeness	Contamination
-bin.1	95.5	2.1
-bin.2	87.3	1.5
-EOF
+        for binner in \$(sort -u binners.txt); do
+            printf 'Name\\tCompleteness\\tContamination\\tCompleteness_Model_Used\\tTranslation_Table_Used\\tCoding_Density\\tContig_N50\\tAverage_Gene_Length\\tGenome_Size\\tGC_Content\\tTotal_Coding_Sequences\\tTotal_Contigs\\tMax_Contig_Length\\tAdditional_Notes\\n' > \${meta_id}_\${binner}_quality_report.tsv
+            printf 'bin.1\\t95.5\\t2.1\\tGradient Boost (General Model)\\t11\\t0.9\\t50000\\t300\\t2000000\\t0.5\\t1800\\t60\\t120000\\tNone\\n' >> \${meta_id}_\${binner}_quality_report.tsv
+            printf 'bin.2\\t87.3\\t1.5\\tGradient Boost (General Model)\\t11\\t0.88\\t30000\\t290\\t1500000\\t0.48\\t1400\\t75\\t90000\\tNone\\n' >> \${meta_id}_\${binner}_quality_report.tsv
         done
     done
     

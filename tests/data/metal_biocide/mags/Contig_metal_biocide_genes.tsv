@@ -1,0 +1,6 @@
+Sample	contig_name	gene_id	start	stop	gene	class	also_drug	compound	found_by	identity	panres_id	panres_gene	panres_identity	panres_coverage	panres_ecoli_homolog	panres_source	amrfinderplus_symbol	amrfinderplus_name	amrfinderplus_subtype	amrfinderplus_class	amrfinderplus_subclass	amrfinderplus_method	amrfinderplus_identity	amrfinderplus_coverage	bin	is_arg	arg_called_by	contig_other_arg_genes	contig_other_args	arg_tools
+sampleA	k141_1	k141_1_2	300	1900	merA	metal	0	Mercury	both	99.1															sampleA_binette_bin1	0		0		amrfinderplus
+sampleA	k141_1	k141_1_3	2000	3200	czcA	metal+biocide	0	Cadmium;Cobalt;Zinc;Peroxide	panres	99.1															sampleA_binette_bin1	0		0		amrfinderplus
+sampleA	k141_7	k141_7_1	10	340	qacEdelta1	biocide	1	Quaternary_Ammonium_Compounds_(Qacs)	both	99.1															sampleA_binette_bin2	0		0		amrfinderplus
+sampleA	k141_9	k141_9_4	500	900	arsD	metal	0	Arsenic	amrfinderplus	99.1																0		0		amrfinderplus
+sampleB	k141_2	k141_2_1	40	1300	silE	metal	0	Silver	panres	99.1																0		0		amrfinderplus

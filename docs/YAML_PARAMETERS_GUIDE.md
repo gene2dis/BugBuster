@@ -1,454 +1,94 @@
-# YAML Parameters Guide: Multiple Genomes
+# YAML Parameters Guide: Writing a `-params-file`
 
-## Overview
+A params file holds the pipeline's parameters in YAML (or JSON), so a run can be repeated
+and shared without a long command line.
 
-This guide explains how to specify multiple contaminant genomes (and other list-like options) in YAML parameter files for BugBuster.
-
-## Basic Syntax
-
-### Multiple Genomes as Comma-Separated String
-
-The recommended approach is to provide multiple FASTA files as a **comma-separated string**:
+## Basic Usage
 
 ```yaml
+# params.yaml: keys are the parameter names without the leading --
 input: "samplesheet.csv"
 output: "results"
-quality_control: true
-
-custom_host_fasta: "/path/to/human.fasta,/path/to/mouse.fasta,/path/to/ecoli.fasta"
-custom_phiX_fasta: "/path/to/phix174.fasta"
+assembly_mode: "none"        # read-level results only
+nonpareil: true
+rgi_prediction: true
+max_memory: "128.GB"        # the machine's RAM; the default aligner's human index build needs ~75 GB
 ```
-
-## Common Use Cases
-
-### 1. Human + Mouse Samples
-
-For samples that may contain both human and mouse contamination:
-
-```yaml
-input: "samplesheet.csv"
-output: "results"
-quality_control: true
-
-custom_host_fasta: "/data/genomes/human_GRCh38.fasta,/data/genomes/mouse_GRCm39.fasta"
-custom_phiX_fasta: "/data/genomes/phix174.fasta"
-```
-
-**Usage:**
-```bash
-nextflow run main.nf -params-file params.yaml
-```
-
-### 2. Multiple Host Organisms
-
-For complex samples with multiple potential hosts:
-
-```yaml
-input: "samplesheet.csv"
-output: "results"
-quality_control: true
-
-# Human + Mouse + Rat
-custom_host_fasta: "/data/genomes/human.fasta,/data/genomes/mouse.fasta,/data/genomes/rat.fasta"
-custom_phiX_fasta: "/data/genomes/phix.fasta"
-
-# Optional: adjust resources for larger index
-max_memory: "64.GB"
-max_cpus: 16
-```
-
-### 3. Host + Common Lab Contaminants
-
-Remove host plus common laboratory contaminants:
-
-```yaml
-input: "samplesheet.csv"
-output: "results"
-quality_control: true
-
-# Human + E. coli + Yeast
-custom_host_fasta: "/data/genomes/human.fasta,/data/genomes/ecoli_K12.fasta,/data/genomes/yeast_S288C.fasta"
-custom_phiX_fasta: "/data/genomes/phix.fasta"
-```
-
-### 4. Host + Cloning Vectors
-
-Remove host genome and common cloning vectors:
-
-```yaml
-input: "samplesheet.csv"
-output: "results"
-quality_control: true
-
-# Human + pUC19 + pBR322 vectors
-custom_host_fasta: "/data/genomes/human.fasta,/data/vectors/pUC19.fasta,/data/vectors/pBR322.fasta"
-custom_phiX_fasta: "/data/genomes/phix.fasta"
-```
-
-### 5. Compressed FASTA Files
-
-Mix compressed and uncompressed files (both work):
-
-```yaml
-input: "samplesheet.csv"
-output: "results"
-quality_control: true
-
-# Mix of .gz and uncompressed
-custom_host_fasta: "/data/genomes/human.fasta.gz,/data/genomes/mouse.fasta,/data/genomes/ecoli.fasta.gz"
-custom_phiX_fasta: "/data/genomes/phix174.fasta.gz"
-```
-
-## Advanced Configurations
-
-### With Quoted Paths (Spaces in Filenames)
-
-If your paths contain spaces, use quotes:
-
-```yaml
-input: "samplesheet.csv"
-output: "results"
-quality_control: true
-
-# Note the single quotes around the entire string, and double quotes around each path
-custom_host_fasta: '"/data/genomes/human genome.fasta","/data/genomes/mouse genome.fasta"'
-```
-
-### Pre-built Combined Index
-
-If you've already built a combined index from multiple genomes:
-
-```yaml
-input: "samplesheet.csv"
-output: "results"
-quality_control: true
-
-# Use pre-built index (fastest option)
-custom_decontamination_index: "/data/databases/contaminants_index"
-```
-
-**How to build the index:**
-```bash
-# Concatenate all genomes
-cat human.fasta mouse.fasta ecoli.fasta phix.fasta > contaminants.fasta
-
-# Build index
-mkdir contaminants_index
-bowtie2-build --threads 16 contaminants.fasta contaminants_index/contaminants
-```
-
-### Complete Production Configuration
-
-Full parameter set with multiple genomes:
-
-```yaml
-# Input/Output
-input: "samplesheet.csv"
-output: "results"
-
-# Quality Control
-quality_control: true
-min_read_sample: 10000000  # optional; default 0 disables the sample filter
-store_clean_reads: true
-
-# Multiple contaminant genomes
-custom_host_fasta: "/data/genomes/human.fasta,/data/genomes/mouse.fasta,/data/genomes/rat.fasta"
-custom_phiX_fasta: "/data/genomes/phix.fasta"
-
-# Bowtie2 alignment parameters
-bowtie_ma: 2
-bowtie_mp: "6,2"
-bowtie_score_min: "G,15,6"
-bowtie_k: 1
-bowtie_N: 1
-bowtie_L: 20
-bowtie_R: 2
-bowtie_i: "S,1,0.75"
-
-# Resource limits
-max_memory: "128.GB"
-max_cpus: 32
-max_time: "240.h"
-
-# Database storage
-databases_dir: "/shared/databases"
-
-# Assembly and profiling
-assembly_mode: "assembly"
-taxonomic_profiler: "sourmash"
-
-# Feature toggles
-read_arg_prediction: false
-rgi_prediction: false
-contig_tax_and_arg: false
-include_binning: false
-```
-
-## Important Notes
-
-### 1. Comma-Separated Format
-
-✅ **Correct:**
-```yaml
-custom_host_fasta: "/path/file1.fasta,/path/file2.fasta,/path/file3.fasta"
-```
-
-❌ **Incorrect (no spaces after commas):**
-```yaml
-custom_host_fasta: "/path/file1.fasta, /path/file2.fasta, /path/file3.fasta"
-```
-
-### 2. YAML List Format
-
-The pipeline currently expects comma-separated strings, **not** YAML lists:
-
-❌ **Not supported (yet):**
-```yaml
-custom_host_fasta:
-  - "/path/file1.fasta"
-  - "/path/file2.fasta"
-  - "/path/file3.fasta"
-```
-
-### 3. File Path Requirements
-
-- Use **absolute paths** or paths relative to where you run Nextflow
-- Ensure all FASTA files exist and are readable
-- Both compressed (`.gz`) and uncompressed files work
-- Files can be mixed (some compressed, some not)
-
-### 4. Memory Considerations
-
-More genomes = larger combined index = more memory needed:
-
-```yaml
-# For 2-3 genomes
-max_memory: "32.GB"
-
-# For 4-6 genomes
-max_memory: "64.GB"
-
-# For 7+ genomes
-max_memory: "128.GB"
-```
-
-## Usage Examples
-
-### Basic Usage
 
 ```bash
-# Create params.yaml with your configuration
-nextflow run main.nf -params-file params.yaml
-```
-
-### With Profile
-
-```bash
-# Use Docker profile
 nextflow run main.nf -params-file params.yaml -profile docker
-
-# Use Slurm profile
-nextflow run main.nf -params-file params.yaml -profile slurm
-
-# Use low disk profile
-nextflow run main.nf -params-file params.yaml -profile low_disk
 ```
 
-### Override Specific Parameters
+Every run needs a container engine: a container profile (`-profile docker`, `singularity`,
+`apptainer` or `podman`), or a site profile that turns one on (`slurm`: singularity; `aws`,
+`gcp`, `azure`: docker). Without one, every task runs on the host and fails at the first tool
+that is not installed.
+
+## Types and Values
+
+- **On/off options** are YAML booleans, unquoted: `include_binning: true`,
+  `nonpareil: false`.
+- **Numbers** unquoted: `min_read_sample: 20000000`, `bbmap_length: 1500`.
+- **Text and paths** in quotes, safest for anything with `:`, `#`, `,` or spaces in it:
+  `binners: "semibin,metabat2"`, `max_memory: "128.GB"`, `max_time: "48.h"`.
+- **Comma-separated lists** are one quoted string, not a YAML list:
+  `binners: "semibin,metabat2"`, `custom_host_fasta: "/g/human.fa,/g/mouse.fa"`.
+  The one parameter that takes a YAML list is `custom_sourmash_db` (the k-mer database
+  and its lineages file: `custom_sourmash_db: ["/db/kmers.zip", "/db/lineages.csv"]`).
+- **Paths** are absolute, or relative to the directory you launch Nextflow in.
+- **Unknown keys stop the run** at launch, as unknown `--options` do: the file is
+  validated against the pipeline's parameter schema
+  ([`parameters.md`](parameters.md) lists every parameter).
+
+The file keeps these types on every Nextflow version. On the command line, Nextflow 26.04
+and later pass every value as text (`--nonpareil false` is the string `"false"`); the
+pipeline reads its options so that both forms work, but a params file is the one place
+where `false` and numbers are typed exactly as written.
+
+## Combining With the Command Line and Config Files
+
+Checked on Nextflow 25.10 and 26.04: a `--parameter` on the command line overrides the
+same key in the params file, and the params file overrides `params` set in a config file
+passed with `-c` (and the pipeline's defaults). Profiles are chosen on the command line
+only (`-profile`), not in the params file.
 
 ```bash
-# Override output directory
-nextflow run main.nf -params-file params.yaml --output different_results
+# The file's settings, with another output folder and more memory for this run
+nextflow run main.nf -params-file params.yaml --output results_b --max_memory 256.GB -profile docker
 
-# Override max memory
-nextflow run main.nf -params-file params.yaml --max_memory 256.GB
+# Resume a failed run: the same command plus -resume
+nextflow run main.nf -params-file params.yaml -profile docker -resume
+
+# Check the parameters and the workflow without running any task
+nextflow run main.nf -params-file params.yaml -profile docker -preview
 ```
 
-### Resume Failed Run
+Resource and executor settings that are not parameters (a process's memory, the SLURM
+queue size) go in a config file passed with `-c`; see the manual,
+[Advanced Configuration](manual.md#11-advanced-configuration).
+
+## Checking a Params File
 
 ```bash
-# Resume from last checkpoint
-nextflow run main.nf -params-file params.yaml -resume
+# YAML syntax
+python3 -c "import yaml; print(yaml.safe_load(open('params.yaml')))"
+
+# Parameter names and types, without running any task
+nextflow run main.nf -params-file params.yaml -profile docker -preview
+
+# Also the input files: a stub run reads the samplesheet and runs no tool
+nextflow run main.nf -params-file params.yaml -profile docker -stub --output stub_check
 ```
 
-## Validation
+## Examples
 
-### Check Your YAML Syntax
+- Several host genomes for decontamination, and a pre-built combined index:
+  [`DECONTAMINATION_QUICK_REFERENCE.md`](DECONTAMINATION_QUICK_REFERENCE.md#multiple-host-genomes-in-a-params-file),
+  and the example file `examples/params_multiple_genomes.yaml`.
+- Choosing binners (`binners: "semibin,metabat2"`): the manual,
+  [Binning](manual.md#57-binning).
+- A full run with binning as a params file: the manual, Example 3b
+  ([Usage Examples](manual.md#10-usage-examples)).
 
-```bash
-# Validate YAML syntax
-python3 -c "import yaml; yaml.safe_load(open('params.yaml'))"
-```
-
-### Test File Paths
-
-```bash
-# Check if files exist
-for file in $(grep "custom_.*_fasta:" params.yaml | cut -d'"' -f2 | tr ',' '\n'); do
-  echo "Checking: $file"
-  ls -lh "$file"
-done
-```
-
-### Dry Run
-
-```bash
-# See what would be executed without running
-nextflow run main.nf -params-file params.yaml -preview
-```
-
-## Troubleshooting
-
-### Issue: "File not found" error
-
-**Solution:** Use absolute paths or verify relative paths:
-```yaml
-# Absolute path (recommended)
-custom_host_fasta: "/data/genomes/human.fasta,/data/genomes/mouse.fasta"
-
-# Relative path (from where you run nextflow)
-custom_host_fasta: "genomes/human.fasta,genomes/mouse.fasta"
-```
-
-### Issue: YAML parsing error
-
-**Solution:** Check for proper quoting:
-```yaml
-# Correct
-custom_host_fasta: "/path/file1.fasta,/path/file2.fasta"
-
-# Also correct (with quotes)
-custom_host_fasta: '/path/file1.fasta,/path/file2.fasta'
-```
-
-### Issue: High memory usage
-
-**Solution:** Increase memory allocation:
-```yaml
-max_memory: "128.GB"
-
-# Or in command line
-nextflow run main.nf -params-file params.yaml --max_memory 128.GB
-```
-
-### Issue: Index building takes too long
-
-**Solution:** Pre-build the index once:
-```bash
-# Build index manually
-cat genome1.fasta genome2.fasta genome3.fasta > combined.fasta
-bowtie2-build --threads 16 combined.fasta contaminants_index/contaminants
-
-# Then use in YAML
-custom_decontamination_index: "/path/to/contaminants_index"
-```
-
-## Complete Example Files
-
-See the `examples/` directory for a complete YAML example:
-- `params_multiple_genomes.yaml` - Multiple genome configurations
-
-## Binning Configuration
-
-### Selecting Binners
-
-Use the `binners` parameter to choose which binning tools to run. Accepts a comma-separated string with any combination of `semibin`, `metabat2`, and `comebin`. At least one is required when `include_binning: true`.
-
-**Key rule:** MetaWRAP bin refinement is **only invoked when ≥2 binners are selected**.
-
-#### Single Binner (Fast, Default)
-
-```yaml
-include_binning: true
-binners: "semibin"
-semibin_env_model: "human_gut"
-```
-
-```bash
-nextflow run main.nf --input samplesheet.csv --output results \
-    --include_binning true --binners semibin --semibin_env_model human_gut \
-    -profile docker
-```
-
-#### Two Binners + MetaWRAP Refinement
-
-```yaml
-include_binning: true
-binners: "semibin,metabat2"
-semibin_env_model: "human_gut"
-metawrap_completeness: 50
-metawrap_contamination: 10
-```
-
-```bash
-nextflow run main.nf --input samplesheet.csv --output results \
-    --include_binning true --binners semibin,metabat2 \
-    --semibin_env_model human_gut \
-    --metawrap_completeness 50 --metawrap_contamination 10 \
-    -profile docker
-```
-
-#### All Three Binners + MetaWRAP Refinement
-
-```yaml
-include_binning: true
-binners: "semibin,metabat2,comebin"
-semibin_env_model: "human_gut"
-metawrap_completeness: 50
-metawrap_contamination: 10
-```
-
-```bash
-nextflow run main.nf --input samplesheet.csv --output results \
-    --include_binning true --binners semibin,metabat2,comebin \
-    --metawrap_completeness 50 --metawrap_contamination 10 \
-    -profile docker
-```
-
-#### Complete Binning Configuration in YAML
-
-```yaml
-# Input/Output
-input: "samplesheet.csv"
-output: "results"
-
-# Pipeline
-assembly_mode: "assembly"
-taxonomic_profiler: "sourmash"
-include_binning: true
-
-# Binner selection — ≥2 enables MetaWRAP refinement automatically
-binners: "semibin,metabat2"
-
-# SemiBin
-semibin_env_model: "human_gut"
-
-# MetaWRAP thresholds (only used when ≥2 binners selected)
-metawrap_completeness: 50
-metawrap_contamination: 10
-
-# MetaBAT2 contig filter (only used when metabat2 selected)
-metabat_minContig: 2500
-```
-
-### Valid Binner Values
-
-| Value | Tool | Notes |
-|-------|------|-------|
-| `semibin` | SemiBin2 | Fast; requires `--semibin_env_model` |
-| `metabat2` | MetaBAT2 | Requires contig depth calculation |
-| `comebin` | COMEBin | Slow on CPU; best with GPU |
-
-### Important Notes
-
-- `binners` accepts a **comma-separated string without spaces**: `"semibin,metabat2"` ✅, `"semibin, metabat2"` ❌
-- `metawrap_completeness` and `metawrap_contamination` are **ignored** when only one binner is selected
-- CheckM2 and GTDB-Tk **always run** regardless of binner selection
-
----
-
-## References
-
-- **Nextflow Parameters**: https://www.nextflow.io/docs/latest/config.html#scope-params
-- **YAML Syntax**: https://yaml.org/spec/1.2/spec.html
-- **BugBuster Documentation**: [`manual.md`](manual.md), [`parameters.md`](parameters.md)
+Problems with a params file (a file not found, an option that seems ignored, a memory
+limit): [`troubleshooting.md`](troubleshooting.md#inputsamplesheet-errors).

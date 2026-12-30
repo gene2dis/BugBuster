@@ -1,0 +1,2 @@
+#ARG	query-start	query-end	read_id	predicted_ARG-class	best-hit	probability	identity	alignment-length	alignment-bitscore	alignment-evalue	counts
+TETM	1	50	contig_long1_1	tetracycline	X|FEATURES|tetM|tetracycline|tetM	0.99	99.0	50	100.0	1e-20	1

@@ -1,0 +1,46 @@
+name: metal_biocide_reads
+description: ARGs-OAP 4.0.0 stage one and stage two on the host-removed reads of one sample with PanRes's metal / biocide proteins as custom database (--metal_biocide_reads), ARGs-OAP's defaults. The cell and 16S estimate does not depend on the database - with the SARG run's metadata.txt of the same sample stage one runs with --skip and that file is taken; without it stage one makes the estimate. The package is run from a copy in the task directory (the image is read-only under singularity/apptainer); stage two is skipped when no metadata row has reads, 16S and cells, and its exit for no hit is not an error (the outcome goes to stage_two_status.txt)
+keywords:
+  - metal resistance
+  - biocide resistance
+  - panres
+  - cell number
+  - normalization
+  - metagenomics
+tools:
+  - args_oap:
+      description: Online Analysis Pipeline for antibiotic resistance gene detection from metagenomic data (ARGs-OAP 4.0.0), here with a custom database
+      homepage: https://github.com/xinehc/args_oap
+      documentation: https://github.com/xinehc/args_oap/blob/main/README.md
+      doi: "10.1016/j.eng.2022.10.011"
+      licence: ["MIT"]
+
+input:
+  - meta:
+      type: map
+      description: Sample metadata (meta.id is the sample name)
+  - reads:
+      type: file
+      description: Host-removed reads [R1, R2, optional singleton], linked as ARGS_OAP links them (<sample>_tmp_reads_{R1,R2,S}, gzipped or plain)
+      pattern: "*.{fastq,fastq.gz}"
+  - sarg_metadata:
+      type: file
+      description: metadata.txt of the sample's ARGS_OAP folder (nRead, n16S, nCell), or [] when the SARG run does not exist
+      pattern: "metadata.txt"
+  - db:
+      type: directory
+      description: METAL_BIOCIDE_READ_DB's folder (metal_biocide.faa with its indexes, structure.txt)
+      pattern: "metal_biocide_read_db"
+
+output:
+  - args_oap:
+      type: directory
+      description: <sample>_metal_biocide_args_oap - stage_two_status.txt (ok, no_hit or not_normalised), metadata.txt, extracted.fa, blastout.txt and, when stage two kept reads, blastout.filtered.txt (one row per read and PanRes protein) and ARGs-OAP's normalised tables by gene (PanRes protein), subtype (class__gene) and type (class)
+      pattern: "*_metal_biocide_args_oap"
+  - versions:
+      type: file
+      description: Software versions (args_oap, diamond)
+      pattern: "versions.yml"
+
+authors:
+  - "@juanu"

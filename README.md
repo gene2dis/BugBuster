@@ -1,167 +1,84 @@
 ![image](https://github.com/user-attachments/assets/a10c01f6-ef6c-40c4-a4ac-26a0c4f87564)
 
-[![Nextflow](https://img.shields.io/badge/nextflow%20DSL2-%E2%89%A524.04.0-23aa62.svg)](https://www.nextflow.io/)
+[![Nextflow](https://img.shields.io/badge/nextflow%20DSL2-%E2%89%A525.10.0-23aa62.svg)](https://www.nextflow.io/)
 [![run with docker](https://img.shields.io/badge/run%20with-docker-0db7ed?logo=docker)](https://www.docker.com/)
 [![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg)](https://sylabs.io/docs/)
 
+[![BugBuster overview: reads go through quality control, then read-level taxonomy, ARG and functional profiling, assembly with binning into MAGs, and contig-level ARG, taxonomy, mobile-element and functional branches; every stage feeds the run summary. Green boxes run by default, dashed boxes are optional.](docs/images/bugbuster_overview.svg)](docs/images/bugbuster_overview.png)
+
+Green boxes run by default; dashed boxes are switched on by a parameter. Every stage and its switch: [docs/WORKFLOW_DIAGRAM.md](docs/WORKFLOW_DIAGRAM.md).
+
 ## Introduction
 
-**Bacterial Unraveling and metaGenomic Binning with Up-Scale Throughput, Efficient and Reproducible** 
+**Bacterial Unraveling and metaGenomic Binning with Up-Scale Throughput, Efficient and Reproducible**
 
-**BugBuster** is a bioinformatics best-practice analysis pipeline for microbial metagenomic analysis and antimicrobial resistance gene prediction.
-
-The pipeline is built using [Nextflow](https://www.nextflow.io), a workflow tool to run tasks across multiple compute infrastructures in a very portable manner. It uses Docker/Singularity containers making installation trivial and results highly reproducible. The [Nextflow DSL2](https://www.nextflow.io/docs/latest/dsl2.html) implementation uses one container per process which makes it easier to maintain and update software dependencies.
+**BugBuster** is a [Nextflow](https://www.nextflow.io) pipeline for shotgun metagenomes: read quality control and host removal, taxonomic and functional profiles of the reads, assembly and binning into genomes, and antimicrobial resistance genes (ARGs), metal and biocide resistance genes at the read, contig and genome level. Every step runs in a container (Docker, Singularity/Apptainer or Podman), on a workstation, a SLURM cluster or AWS, Google Cloud and Azure, and the run ends with one summary of every stage that ran.
 
 ### Key Features
 
-- **Multi-platform support**: Run locally, on HPC clusters (SLURM), or cloud (AWS, GCP, Azure)
-- **Flexible execution modes**: Per-sample assembly, co-assembly, or taxonomy-only
-- **Comprehensive analysis**: QC, taxonomy, assembly, binning, and ARG prediction
-- **Automatic database management**: Databases download automatically on first use
-- **Resource optimization**: Dynamic resource allocation with retry strategies
+- **Runs anywhere Nextflow does**: locally, on SLURM, or on AWS Batch, Google Cloud Batch and Azure Batch
+- **Per-sample assembly, co-assembly (also per metadata group), or no assembly**
+- **ARGs three ways**: from the reads (RGI with pathogen of origin, K-MARVEL, ARGs-OAP), on contigs with their taxonomy and mobile elements (plasmids, viruses, integrons, IS elements), and per genome
+- **Metal and biocide resistance genes**, in the reads, on the contigs and per genome
+- **Databases managed for you**: downloaded on first use, stored once per `--databases_dir` and reused by later runs
+- **One results summary**: tables, an Excel workbook, figures, an offline HTML report and a PDF report
 
-## Pipeline summary
-![Diagrama_BugBuster drawio](https://github.com/user-attachments/assets/40d02c04-e84e-48b4-b517-c93dccd68abc)
+## Pipeline at a glance
 
+Stages in the order they run; the default column says which run without any option.
 
-1. Read QC, clean, and filter reads. [`FastP`](https://github.com/OpenGene/fastp)
-2. Optionally remove samples that fall below a minimum read count after quality filtering (`--min_read_sample`, default `0` = filter disabled).
-3. Remove host contamintant reads. [`Bowtie2`](https://github.com/BenLangmead/bowtie2)
-4. If requested Antibiotic resistance prediction at read level using KARGA and KARGVA [`KARGA`](https://github.com/DataIntellSystLab/KARGA), [`KARGVA`](https://github.com/DataIntellSystLab/KARGVA)
-5. If requested AMR gene prediction with pathogen-of-origin analysis using RGI [`RGI`](https://github.com/arpcard/rgi)
-6. Normalization of predicted genes by estimating cell number with ARGs-OAP. [`ARGs-OAP`](https://github.com/xinehc/args_oap)
-7. Taxonomic profile [`Kraken2`](https://ccb.jhu.edu/software/kraken2/) or [`Sourmash`](https://sourmash.readthedocs.io/en/latest/index.html)
-8. Abundance estimation [`Bracken`](https://github.com/jenniferlu717/Bracken)
-9. Read traceback and taxonomic reports (abundance tables and Phyloseq-compatible outputs).
-10. Genome assembly [`Megahit`](https://github.com/voutcn/megahit)
-11. Contig filter [`BBmap`](https://jgi.doe.gov/data-and-tools/software-tools/bbtools/bb-tools-user-guide/bbmap-guide/)
-12. Taxonomic annotation of contigs using Blastn and BlobTools. [`BlobTools`](https://github.com/DRL/blobtools), [`Blast`](https://blast.ncbi.nlm.nih.gov/doc/blast-help/downloadblastdata.html)
-13. Functional assignation of contigs with MetaCerberus. [`MetaCerberus`](https://github.com/raw-lab/MetaCerberus)
-14. ORF prediction in contigs with Prodigal. [`Prodigal`](https://github.com/hyattpd/Prodigal)
-15. Prediction of resistance genes at the contig level with DeepARG. [`DeepARG`](https://github.com/gaarangoa/deeparg)
-16. Contig reports, scatter plot of taxonomy at Phylum level and scatter plot of resistance genes in contigs.
-17. Binning with user-selectable tools (default: SemiBin; options: [`Metabat2`](https://bitbucket.org/berkeleylab/metabat/src/master/), [`SemiBin`](https://github.com/BigDataBiology/SemiBin), [`COMEBin`](https://github.com/ziyewang/COMEBin))
-18. Binning refinement with [`MetaWrap`](https://github.com/bxlab/metaWRAP) (only when ≥2 binners are selected)
-19. Bin quality prediction [`CheckM2`](https://github.com/chklovski/CheckM2)
-20. Bin taxonomic prediction [`GTDB-TK`](https://github.com/Ecogenomics/GTDBTk)
-21. Bin reports.
-22. If requested functional annotation of Bins **(work in progress)** [`MetaCerberus`](https://github.com/raw-lab/MetaCerberus)
-23. If requested ARG clustering [`mmseqs2`](https://github.com/soedinglab/MMseqs2)
-24. Assembly modes: "coassembly", "assembly", "none"
+| Stage | Tools | Switch | Default |
+|-------|-------|--------|---------|
+| Read quality control | [fastp](https://github.com/OpenGene/fastp) | `--quality_control` | on |
+| Host and phiX removal | [bwa-mem3](https://github.com/fg-labs/bwa-mem3), or [Bowtie2](https://github.com/BenLangmead/bowtie2) with `--read_aligner bowtie2` | `--quality_control` (with fastp) | on, bwa-mem3 |
+| Sequencing coverage | [Nonpareil](https://github.com/lmrodriguezr/nonpareil) | `--nonpareil` | on |
+| Taxonomic profile | [sylph](https://github.com/bluenote-1577/sylph) + [sylph-tax](https://github.com/bluenote-1577/sylph-tax), [Kraken2](https://ccb.jhu.edu/software/kraken2/) + [Bracken](https://github.com/jenniferlu717/Bracken), [sourmash](https://sourmash.readthedocs.io/en/latest/index.html), or [mOTUs](https://github.com/motu-tool/mOTUs); several can run side by side (`sylph,kraken2`) | `--taxonomic_profiler` | sylph |
+| Read-level ARGs | [RGI](https://github.com/arpcard/rgi) (with pathogen of origin), [K-MARVEL](https://bitbucket.org/amr-avengers/k-marvel), [ARGs-OAP](https://github.com/xinehc/args_oap) | `--rgi_prediction`, `--kmarvel_prediction`, `--args_oap_prediction` | off |
+| Read-level functions | [Woltka](https://github.com/qiyunzhu/woltka), [SUPER-FOCUS](https://github.com/metageni/SUPER-FOCUS) or [HUMAnN 4](https://github.com/biobakery/humann) | `--read_level_functional` | off |
+| Assembly | [MEGAHIT](https://github.com/voutcn/megahit), contig length filter with [BBMap](https://jgi.doe.gov/data-and-tools/software-tools/bbtools/) | `--assembly_mode` | on, per sample |
+| Binning into MAGs | [SemiBin2](https://github.com/BigDataBiology/SemiBin), [MetaBAT2](https://bitbucket.org/berkeleylab/metabat/src/master/), [COMEBin](https://github.com/ziyewang/COMEBin); [Binette](https://github.com/genotoul-bioinfo/Binette) refinement with two or more; [CheckM2](https://github.com/chklovski/CheckM2), [GTDB-Tk](https://github.com/Ecogenomics/GTDBTk) | `--include_binning`, `--binners` | off |
+| MAG checks, multi-sample binning, dereplication | [GUNC](https://github.com/grp-bork/gunc) chimerism; multi-sample binning; dereplication with [galah](https://github.com/wwood/galah) + [CoverM](https://github.com/wwood/CoverM) | `--gunc_prediction`, `--multisample_binning`, `--dereplicate_mags` | off |
+| Contig taxonomy and ARGs | [Pyrodigal](https://github.com/althonos/pyrodigal), [Metabuli](https://github.com/steineggerlab/Metabuli), [BlobTools](https://github.com/DRL/blobtools), [DeepARG](https://github.com/gaarangoa/deeparg) | `--contig_tax_and_arg` | off |
+| Contig ARGs, second tool | [AMRFinderPlus](https://github.com/ncbi/amr) (combined mode, allele calls) | `--amrfinderplus_prediction` | off |
+| Contig ARGs with CARD | [RGI](https://github.com/arpcard/rgi) (`rgi main`) on the genes of the contigs | `--rgi_contig_prediction` | off |
+| Metal and biocide resistance genes on the contigs | [AMRFinderPlus](https://github.com/ncbi/amr) stress genes and [DIAMOND](https://github.com/bbuchfink/diamond) against [PanRes](https://doi.org/10.5281/zenodo.24012302) | `--metal_biocide_contigs` | off |
+| Metal and biocide resistance genes per MAG | The contig-level genes whose contig is in a refined bin (no search of its own) | `--metal_biocide_mags` | off |
+| Metal and biocide resistance genes in the reads | [ARGs-OAP](https://github.com/xinehc/args_oap) with the metal / biocide proteins of [PanRes](https://doi.org/10.5281/zenodo.24012302) as its database | `--metal_biocide_reads` | off |
+| Integrons | [IntegronFinder](https://github.com/gem-pasteur/Integron_Finder) | `--integronfinder_prediction` | off |
+| IS elements near the ARGs | [ISEScan](https://github.com/xiezhq/ISEScan) on the contigs with an ARG (or, with `--metal_biocide_contigs`, a metal / biocide gene) | `--isescan_prediction` | off |
+| Plasmids and viruses | [geNomad](https://github.com/apcamargo/genomad), [CheckV](https://bitbucket.org/berkeleylab/checkv) | `--genomad_prediction`, `--checkv_prediction` | off |
+| Contig functions | [eggNOG-mapper](https://github.com/eggnogdb/eggnog-mapper), [run_dbcan](https://github.com/bcb-unl/run_dbcan), [featureCounts](https://subread.sourceforge.net), [MicrobeCensus](https://github.com/snayfach/MicrobeCensus) | `--contig_level_functional` | off |
+| MAG annotation | [Bakta](https://github.com/oschwengers/bakta) | `--mag_level_functional` | off |
+| ARG clusters across MAGs | [MMseqs2](https://github.com/soedinglab/MMseqs2) | `--arg_bin_clustering` (with `--include_binning`) | off |
+| Results summary | tables, workbook, figures, HTML and PDF report | `--results_summary` | on |
+
+What each stage needs and costs: [manual, section 5](docs/manual.md#5-choosing-what-runs); every stage with the parameter that gates it: [docs/WORKFLOW_DIAGRAM.md](docs/WORKFLOW_DIAGRAM.md).
+
+Terms used throughout: **singleton reads** are reads whose mate was lost (for example in an earlier trimming step), given in the samplesheet's optional `s` column; a **MAG** (metagenome-assembled genome) is a genome bin recovered from an assembly; **CPGE** is a function's reads per kb of gene divided by the sample's genome equivalents, the number of genomes its reads amount to (estimated by MicrobeCensus); it is proportional to copies per genome, not a count of them (a single-copy gene is about 1000 / read length).
 
 ## Quick Start
 
 ### Requirements
 
-- [Nextflow](https://www.nextflow.io/docs/latest/getstarted.html#installation) (`>=24.04.0`)
-- Container runtime: [Docker](https://docs.docker.com/engine/installation/), [Singularity](https://sylabs.io/guides/), or [Podman](https://podman.io/)
+- [Nextflow](https://www.nextflow.io/docs/latest/getstarted.html#installation) 25.10.0 or later, with Java 17 to 25 (17 to 26 with Nextflow 26.04)
+- A container engine: [Docker](https://docs.docker.com/engine/installation/), [Apptainer](https://apptainer.org/docs/admin/main/installation.html) or Singularity 3.6+, or [Podman](https://podman.io/)
+- For the default aligner, bwa-mem3: an x86-64 CPU with AVX2 (Haswell 2013 or newer), and ~75 GB of RAM once, to build its human index. With less RAM or an older CPU, use `--read_aligner bowtie2`. Other stages' needs: [hardware requirements](docs/manual.md#hardware-requirements)
 
-### Basic Usage
+### Install and check the installation
 
 ```bash
-# Clone the repository
 git clone https://github.com/gene2dis/BugBuster.git
 cd BugBuster
 
-# Create your samplesheet from the bundled example and edit it
-# with the paths to your reads (see "Samplesheet Format" below)
-cp assets/samplesheet_example.csv samplesheet.csv
-
-# Run with Docker
-nextflow run main.nf \
-    --input samplesheet.csv \
-    --output ./results \
-    -profile docker
-
-# Run with Singularity (HPC)
-nextflow run main.nf \
-    --input samplesheet.csv \
-    --output ./results \
-    -profile singularity
+# Test run: two small samples from GitHub, QC only, no database download
+nextflow run main.nf -profile test,docker    # or test,singularity / test,apptainer
 ```
 
-### Available Profiles
+The test run takes a few minutes (about two once the container images are pulled), writes its results to `test_results/` and ends with `Pipeline completed successfully`. What it runs: [manual, section 3](docs/manual.md#check-the-installation-test-profile).
 
-| Profile | Description |
-|---------|-------------|
-| `docker` | Run with Docker containers |
-| `singularity` | Run with Singularity containers |
-| `podman` | Run with Podman containers |
-| `apptainer` | Run with Apptainer containers |
-| `conda` | Run with Conda environments (containers are recommended; most modules only define containers) |
-| `slurm` | Run on SLURM HPC cluster |
-| `aws` | Run on AWS Batch |
-| `gcp` | Run on Google Cloud |
-| `azure` | Run on Azure Batch |
-| `low_disk` | Progressive work-dir cleanup for limited disk space (runs are not resumable) |
-| `test` | Run with minimal test data |
+### First real run
 
-Combine profiles as needed: `-profile slurm,singularity` or `-profile aws,docker`
-
-### Cloud Execution Examples
-
-```bash
-# AWS Batch
-nextflow run main.nf \
-    --input s3://bucket/samplesheet.csv \
-    --output s3://bucket/results \
-    -profile aws,docker \
-    -work-dir s3://bucket/work
-
-# Google Cloud
-nextflow run main.nf \
-    --input gs://bucket/samplesheet.csv \
-    --output gs://bucket/results \
-    -profile gcp,docker \
-    --gcp_project my-project \
-    -work-dir gs://bucket/work
-```
-
-See [docs/deployment.md](docs/deployment.md) for detailed deployment instructions, and [docs/troubleshooting.md](docs/troubleshooting.md) for solutions to common problems.
-
-## Databases
-
-All databases are automatically downloaded on first use and stored in `<output_dir>/../databases/` by default (configurable via `--databases_dir`), separate from the results directory. Only databases required for your selected pipeline options will be downloaded.
-
-You can use custom databases by specifying paths with `--custom_*` parameters (see table below).
-
-### Automatic Download Databases
-
-| Database | Size | Used For | Trigger Parameter | Custom Path Parameter |
-|----------|------|----------|-------------------|----------------------|
-| **phiX174 Genome** | 5.4 kB | PhiX contamination removal (combined index built locally) | `quality_control=true` | `--custom_phiX_fasta` |
-| **Human Host Genome (T2T-CHM13v2.0)** | 940 MB | Host read removal (combined index built locally) | `quality_control=true` | `--custom_host_fasta` (or `--custom_decontamination_index` for a pre-built index) |
-| **Kraken2 Standard-8** | 7.5 GB | Taxonomic profiling | `taxonomic_profiler='kraken2'` | `--custom_kraken_db` |
-| **Kraken2 GTDB r220** | 497 GB | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
-| **Sourmash GTDB r220** | 17 GB | Taxonomic profiling | `taxonomic_profiler='sourmash'` | `--custom_sourmash_db` |
-| **NCBI Taxdump** | 448 MB | BlobTools taxonomy | `contig_tax_and_arg=true` | `--custom_taxdump_files` |
-| **NCBI NT** | 434 GB | Contig BLAST | `contig_tax_and_arg=true` | `--custom_blast_db` |
-| **DeepARG** | 4.8 GB | Contig ARG prediction | `contig_tax_and_arg=true` | `--custom_deeparg_db` |
-| **KARGA (MEGARes)** | 9.2 MB | Read ARG prediction | `read_arg_prediction=true` | `--custom_karga_db` |
-| **KARGVA** | 1.5 MB | Read ARG variant prediction | `read_arg_prediction=true` | `--custom_kargva_db` |
-| **CARD (RGI)** | 500 MB - 50 GB | AMR gene prediction with pathogen-of-origin | `rgi_prediction=true` | `--custom_rgi_card_db`, `--custom_rgi_wildcard` |
-| **CheckM2** | 2.9 GB | Bin quality assessment | `include_binning=true` | `--custom_checkm2_db` |
-| **GTDB-TK r220** | 109 GB | Bin taxonomic classification | `include_binning=true` | `--custom_gtdbtk_db` |
-
-### Database Sources
-
-- **phiX_index**: [`phage phiX174 genome`](https://www.ncbi.nlm.nih.gov/nuccore/NC_001422.1?report=genbank)
-- **host_db**: [`T2T-CHM13v2.0 genome (chm13v2.0.fa.gz)`](https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/chm13v2.0.fa.gz)
-- **kraken2_db**: [`kraken2 index`](https://benlangmead.github.io/aws-indexes/k2)
-- **sourmash_db**: [`sourmash kmers`](https://farm.cse.ucdavis.edu/~ctbrown/sourmash-db/gtdb-rs220/)
-- **taxdump_files**: [`taxdump.tar.gz`](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz)
-- **blast_db**: [`ncbi nt`](https://ftp.ncbi.nlm.nih.gov/blast/db/)
-- **deeparg_db**: [`deeparg`](https://github.com/gaarangoa/deeparg)
-- **karga_db**: [`megares`](https://www.meglab.org/megares/download/)
-- **kargva_db**: [`kargva_db`](https://github.com/DataIntellSystLab/KARGVA/tree/main)
-- **card_db**: [`CARD`](https://card.mcmaster.ca/) - Comprehensive Antibiotic Resistance Database
-- **checkm2_db**: [`Checkm2_docs`](https://github.com/chklovski/CheckM2)
-- **gtdbtk_db**: [`gtdbtk_db`](https://ecogenomics.github.io/GTDBTk/installing/index.html)
-
-## Samplesheet Format
-
-Create a CSV file with your sample information (a template is provided at
-`assets/samplesheet_example.csv`):
+Write a samplesheet (template: `assets/samplesheet_example.csv`; paired-end reads only; rules for names and paths in [the manual](docs/manual.md#samplesheet-format)):
 
 ```csv
 sample,r1,r2,s
@@ -169,193 +86,46 @@ sample1,/path/to/sample1_R1.fastq.gz,/path/to/sample1_R2.fastq.gz,
 sample2,/path/to/sample2_R1.fastq.gz,/path/to/sample2_R2.fastq.gz,/path/to/sample2_singletons.fastq.gz
 ```
 
-| Column | Required | Description |
-|--------|----------|-------------|
-| `sample` | Yes | Unique sample identifier |
-| `r1` | Yes | Path to forward reads (R1) |
-| `r2` | Yes | Path to reverse reads (R2) |
-| `s` | No | Path to singleton reads (optional) |
-
-## Pipeline Parameters
-
-### Core Options
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--input` | *required* | Path to samplesheet CSV |
-| `--output` | *required* | Output directory |
-| `--quality_control` | `true` | Enable QC and host filtering |
-| `--assembly_mode` | `assembly` | `assembly`, `coassembly`, or `none` |
-| `--taxonomic_profiler` | `sourmash` | `kraken2`, `sourmash`, or `none` |
-| `--include_binning` | `false` | Enable binning and refinement |
-| `--binners` | `semibin` | Binners to run: `comebin`, `semibin`, `metabat2` (comma-separated; ≥2 enables MetaWRAP) |
-| `--min_read_sample` | `0` | Minimum reads required after QC |
-
-### Feature Toggles
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--read_arg_prediction` | `false` | Read-level ARG prediction (KARGA/KARGVA) |
-| `--rgi_prediction` | `false` | AMR gene prediction with pathogen-of-origin (RGI/CARD) |
-| `--contig_tax_and_arg` | `false` | Contig taxonomy and ARG prediction |
-| `--contig_level_metacerberus` | `false` | Functional annotation with MetaCerberus |
-| `--arg_bin_clustering` | `false` | Bin-level ARG prediction and clustering |
-
-### Database Selection
-
-| Parameter | Default | Options | Description |
-|-----------|---------|---------|-------------|
-| `--kraken2_db` | `standard-8` | `standard-8`, `gtdb_220` | Kraken2 database version |
-| `--sourmash_db` | `gtdb_220_k31` | `gtdb_220_k31` | Sourmash database version |
-| `--databases_dir` | `<output>/../databases` | Path | Database storage location |
-
-### Quality Control Options
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--fastp_qualified_quality_phred` | `20` | Phred quality threshold |
-| `--fastp_unqualified_percent_limit` | `10` | Max % unqualified bases |
-| `--fastp_n_base_limit` | `5` | Max N bases per read |
-
-### Taxonomy Options
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--kraken_confidence` | `0.1` | Kraken2 confidence threshold (0-1) |
-| `--bracken_tax_level` | `S` | Bracken level: D, P, C, O, F, G, S |
-| `--sourmash_tax_rank` | `species` | Sourmash rank: genus, species, strain |
-| `--taxonomy_plot_levels` | `Phylum,Family,Genus,Species` | Taxonomic levels to plot |
-| `--taxonomy_top_n_taxa` | `10` | Number of top taxa in plots |
-| `--create_phyloseq_rds` | `false` | Generate R phyloseq RDS files |
-
-### Assembly & Binning Options
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--bbmap_length` | `1000` | Minimum contig length after filtering |
-| `--binners` | `semibin` | Binners to run (comma-separated). `≥2` selected → MetaWRAP refinement enabled |
-| `--metabat_minContig` | `2500` | Minimum contig length for MetaBAT2 |
-| `--metawrap_completeness` | `50` | Minimum bin completeness (%) — used only when ≥2 binners |
-| `--metawrap_contamination` | `10` | Maximum bin contamination (%) — used only when ≥2 binners |
-| `--semibin_env_model` | `human_gut` | SemiBin environment model |
-
-**SemiBin Models**: `human_gut`, `dog_gut`, `cat_gut`, `mouse_gut`, `pig_gut`, `human_oral`, `chicken_caecum`, `ocean`, `soil`, `wastewater`, `built_environment`, `global`
-
-**Binner selection examples:**
 ```bash
-# Default: single fast binner, no MetaWRAP
---include_binning true --binners semibin
-
-# Two binners + MetaWRAP refinement
---include_binning true --binners semibin,metabat2
-
-# All three binners + MetaWRAP
---include_binning true --binners semibin,metabat2,comebin
+nextflow run main.nf --input samplesheet.csv --output ./results -profile docker
 ```
 
-### ARG Prediction Options
+**What this default run does and costs.** It runs fastp, removes phiX and human reads with bwa-mem3, estimates sequencing coverage with Nonpareil, profiles the reads with sylph, assembles each sample with MEGAHIT and writes the results summary. On first use it downloads the human genome (940 MB) and the sylph database (20 GB), and builds the human bwa-mem3 index (~75 GB RAM, once per `--databases_dir`, by default `<output>/../databases`); decontamination and MEGAHIT request 72 GB each, so set `--max_memory` and `--max_cpus` to what the machine has (defaults 128 GB and 16), for example `--max_memory 96.GB --max_cpus 12`. The two usual changes: `--assembly_mode none` for read-level results only, and `--read_aligner bowtie2` on a machine with less than ~75 GB of RAM.
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--deeparg_min_prob` | `0.8` | Minimum probability threshold |
-| `--deeparg_arg_alignment_identity` | `50` | Minimum alignment identity (%) |
-| `--deeparg_arg_alignment_evalue` | `1e-10` | Maximum E-value |
-| `--deeparg_model_version` | `v2` | DeepARG model version |
-| `--rgi_card_version` | `latest` | CARD database version |
-| `--rgi_include_wildcard` | `true` | Include WildCARD variants |
-| `--rgi_aligner` | `kma` | RGI aligner: kma, bowtie2, bwa |
-| `--rgi_kmer_size` | `61` | K-mer size for pathogen prediction |
-| `--rgi_min_kmer_coverage` | `10` | Minimum k-mer coverage |
+Profiles combine an engine with a site: `-profile docker`, `singularity`, `apptainer` or `podman`; `-profile slurm,singularity`; `-profile aws,docker` (all profiles: [manual, section 6.2](docs/manual.md#62-available-profiles); clusters and clouds: [docs/deployment.md](docs/deployment.md)). The main options: `nextflow run main.nf --help`; every option: [docs/parameters.md](docs/parameters.md). The commands are run from the cloned folder; from elsewhere, give the full path (`nextflow run /path/to/BugBuster/main.nf ...`).
 
-### Resource Limits
+## Results
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--max_cpus` | `16` | Maximum CPUs per process |
-| `--max_memory` | `128.GB` | Maximum memory per process |
-| `--max_time` | `240.h` | Maximum time per process |
-
-### Help
-
-```bash
-nextflow run main.nf --help
-```
-
-## Output Structure
-
-The pipeline generates organized output with numbered prefixes:
-
-```
-results/
-├── pipeline_info/              # Execution reports, logs, contig filtering summary
-├── clean_reads/                # Decontaminated reads (only if --store_clean_reads)
-├── 01_quality_control/         # QC results (if quality_control=true)
-│   ├── fastp/                  # Per-sample FastP reports
-│   └── summary/                # Aggregated statistics
-├── 02_taxonomy/                # Taxonomic profiling (if taxonomic_profiler != 'none')
-│   ├── kraken2/ or sourmash/   # Per-sample profiler results
-│   ├── bracken/                # Bracken abundance estimates (kraken2 only)
-│   ├── tables/                 # Abundance tables
-│   ├── phyloseq/               # Phyloseq objects (*.h5, *.RDS)
-│   └── figures/                # Taxonomy plots
-├── 03_assembly/                # Genome assembly (if assembly_mode != 'none')
-│   ├── per_sample/             # Per-sample assemblies
-│   └── coassembly/             # Co-assembly results
-├── 04_binning/                 # Metagenomic binning (if include_binning=true)
-│   ├── per_sample/{sample}/ or coassembly/
-│   │   ├── raw_bins/           # MetaBAT2, SemiBin, COMEBin
-│   │   ├── refined_bins/       # MetaWRAP refined bins
-│   │   ├── quality/            # CheckM2 reports
-│   │   └── taxonomy/           # GTDB-TK classifications
-│   ├── coassembly/coverage/    # Per-bin coverage (coassembly mode)
-│   ├── coassembly/summary/     # Bin summary (coassembly mode)
-│   ├── quality/summary/        # Aggregated quality reports
-│   └── taxonomy/summary/       # Aggregated taxonomy reports
-├── 05_arg_prediction/          # ARG predictions
-│   ├── read_level/             # Read-level predictions
-│   │   ├── karga/              # KARGA results (if read_arg_prediction=true)
-│   │   ├── kargva/             # KARGVA results (if read_arg_prediction=true)
-│   │   ├── args_oap/           # ARGs-OAP results (if read_arg_prediction=true)
-│   │   ├── summary/            # Normalized ARG report (if read_arg_prediction=true)
-│   │   ├── rgi/                # RGI per-sample results (if rgi_prediction=true)
-│   │   ├── rgi_kmer/           # RGI pathogen-of-origin (if rgi_prediction=true)
-│   │   └── rgi_summary/        # RGI aggregated reports (if rgi_prediction=true)
-│   ├── contig_level/           # Contig-level ARG (if contig_tax_and_arg=true)
-│   │   ├── deeparg/            # Per-sample DeepARG predictions
-│   │   ├── prodigal/           # Per-sample contig ORFs
-│   │   ├── summary/            # Combined tax + ARG report
-│   │   └── figures/            # ARG scatter plots
-│   └── bin_level/              # Bin-level ARG (if arg_bin_clustering=true)
-│       ├── proteins/           # Per-bin ORFs (Prodigal)
-│       ├── deeparg/            # Per-bin DeepARG predictions
-│       └── clustering/         # MMseqs2 ARG clusters
-├── 06_contig_taxonomy/         # Contig taxonomy (if contig_tax_and_arg=true)
-│   └── figures/                # BlobTools plots
-└── 07_functional_annotation/   # MetaCerberus (if contig_level_metacerberus=true)
-    └── contigs/{sample}/       # Per-sample contig annotation results
-```
-
-**Database Storage**: Databases are stored separately at `<output_dir>/../databases/` by default (configurable via `--databases_dir`).
-
-For detailed output descriptions, see [`docs/manual.md`](docs/manual.md#8-output-structure).
+Start with `results/00_summary/`: `results_summary.html` opens the report (it works offline, and has a page per sample), `results_summary.pdf` is the same report typeset without those pages, `results_summary.xlsx` holds every table, and `README.md` there describes every table and figure. The numbered folders (`01_quality_control/` ... `07_functional_annotation/`) hold each stage's own outputs. What every folder and file holds, and how to read it: [manual, section 7](docs/manual.md#7-outputs-and-how-to-read-them). Several finished runs (batches) can be summarised together: [manual, section 9](docs/manual.md#9-merging-batches).
 
 ## Documentation
 
 | Document | Contents |
 |----------|----------|
-| [`docs/manual.md`](docs/manual.md) | Complete user manual: installation, databases, parameters, examples, output structure |
-| [`docs/parameters.md`](docs/parameters.md) | Full parameter reference with types, defaults, and examples |
-| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Solutions to common problems |
-| [`docs/deployment.md`](docs/deployment.md) | Deployment on HPC (SLURM) and cloud (AWS, GCP, Azure) |
-| [`docs/WORKFLOW_DIAGRAM.md`](docs/WORKFLOW_DIAGRAM.md) | Pipeline stage diagram and the parameters that gate each stage |
-| [`docs/DECONTAMINATION_QUICK_REFERENCE.md`](docs/DECONTAMINATION_QUICK_REFERENCE.md) | Host/phiX decontamination options and custom reference genomes |
-| [`docs/RGI_WILDCARD_USAGE.md`](docs/RGI_WILDCARD_USAGE.md) | Manual CARD/WildCARD database preparation for RGI |
-| [`docs/YAML_PARAMETERS_GUIDE.md`](docs/YAML_PARAMETERS_GUIDE.md) | Running the pipeline with `-params-file` YAML files |
-| [`docs/DISK_OPTIMIZATION.md`](docs/DISK_OPTIMIZATION.md) | Reducing disk usage (`low_disk` profile, work-dir cleanup) |
+| [`docs/manual.md`](docs/manual.md) | The user manual: requirements, installation and test, samplesheet, choosing what runs, running, outputs and how to read them, databases, merging batches, examples |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed in each version. **Coming from 1.1?** Read [Upgrading from 1.1](CHANGELOG.md#upgrading-from-11) first: new defaults, removed options, moved outputs |
+| [`docs/parameters.md`](docs/parameters.md) | Every parameter, with its type, default and options |
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Problems and their solutions |
+| [`docs/deployment.md`](docs/deployment.md) | Running on SLURM and on AWS, Google Cloud and Azure |
+| [`docs/WORKFLOW_DIAGRAM.md`](docs/WORKFLOW_DIAGRAM.md) | One diagram per stage, with the parameter that gates each step |
+| [`docs/DECONTAMINATION_QUICK_REFERENCE.md`](docs/DECONTAMINATION_QUICK_REFERENCE.md) | Host and phiX removal: other and multiple host genomes, pre-built indexes |
+| [`docs/RGI_WILDCARD_USAGE.md`](docs/RGI_WILDCARD_USAGE.md) | Preparing CARD and WildCARD by hand for RGI |
+| [`docs/YAML_PARAMETERS_GUIDE.md`](docs/YAML_PARAMETERS_GUIDE.md) | Writing a `-params-file` YAML file: types, lists, and how it combines with the command line |
+| [`docs/DISK_OPTIMIZATION.md`](docs/DISK_OPTIMIZATION.md) | Disk use: the `low_disk` profile, work-directory cleanup, publishing modes |
+| [`docs/benchmarks/`](docs/benchmarks/) | Benchmarks behind the defaults (aligner, assembly, binning, multi-sample binning, contig taxonomy, report system) |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | For contributors: development setup, conventions, tests |
+
+## Citation
+
+If you use BugBuster, please cite the pipeline with its version (`nextflow run main.nf --version`) and repository, https://github.com/gene2dis/BugBuster, and cite the tools that ran: the Methods page of the run's report (`00_summary/report/`, and the PDF) lists every tool and database with its version and reference. [`CITATIONS.md`](CITATIONS.md) lists the references of every tool and database the pipeline can run, by pipeline step.
+
+## Licence
+
+BugBuster is released under the [MIT licence](LICENSE). The tools it runs and the databases it downloads keep their own licences and terms of use; for example, CARD (used by RGI and K-MARVEL) is free for academic use, and commercial use needs a licence from CARD.
 
 ## Credits
 
-gene2dis/BUGBUSTER was originally written by the Microbial Data Science Lab, Center for Bioinformatics and Integrative Biology, Universidad Andres Bello. Its development was led by Francisco A. Fuentes 
+BugBuster is developed by the Microbial Data Science Lab, Facultad de Ingeniería, Universidad del Desarrollo. Its development was led by Francisco A. Fuentes.
 
 We thank the following people for their extensive assistance in the development of this pipeline:
 
@@ -363,4 +133,4 @@ We thank the following people for their extensive assistance in the development 
 - Juan A. Ugalde
 - Carolina Curiqueo
 
-If you have any question of how to use the pipeline, you can contact the developer at the mail ffuentessantander@gmail.com. We will be happy to answer your questions!
+If you have any questions about how to use the pipeline, write to ffuentessantander@gmail.com or open an [issue](https://github.com/gene2dis/BugBuster/issues). We will be happy to answer!

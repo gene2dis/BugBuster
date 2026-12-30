@@ -1,0 +1,3 @@
+Protein id	Contig id	Start	Stop	Strand	Element symbol	Element name	Scope	Type	Subtype	Class	Subclass	Method	Target length	Reference sequence length	% Coverage of reference	% Identity to reference	Alignment length	Closest reference accession	Closest reference name	HMM accession	HMM description
+NA	contig_short	10	200	+	qnrB19	quinolone resistance pentapeptide repeat protein QnrB19	core	AMR	AMR	QUINOLONE	QUINOLONE	ALLELEX	63	214	100.00	100.00	63	WP_000000005.1	QnrB19	NA	NA
+contig_long2_1	contig_long2	5	300	+	merR	mercury resistance regulator MerR	plus	STRESS	METAL	MERCURY	MERCURY	BLASTP	98	144	66.00	80.00	98	WP_000000004.1	MerR	NA	NA

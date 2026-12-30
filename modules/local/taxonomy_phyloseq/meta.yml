@@ -1,11 +1,13 @@
 name: taxonomy_phyloseq
-description: Generate phyloseq-compatible tables and visualizations from Kraken2/Bracken or Sourmash taxonomy data
+description: Generate phyloseq-compatible tables and visualizations from Kraken2/Bracken, Sourmash, Sylph or mOTUs taxonomy data
 keywords:
   - taxonomy
   - phyloseq
   - kraken2
   - bracken
   - sourmash
+  - sylph
+  - motus
   - abundance
   - visualization
 tools:
@@ -17,16 +19,16 @@ tools:
       licence: ["MIT"]
 
 input:
-  - input_files:
-      type: file
-      description: Input files - BIOM files for Kraken2/Bracken or gather CSV files for Sourmash
-      pattern: "*.{biom,csv,report}"
   - profiler:
       type: value
-      description: Taxonomic profiler used ('kraken2' or 'sourmash')
+      description: Taxonomic profiler of this item ('kraken2', 'sourmash', 'sylph' or 'motus'); one item, and one task, per profiler listed in --taxonomic_profiler
   - db_name:
       type: value
       description: Database name for labeling outputs
+  - input_files:
+      type: file
+      description: Input files - kraken-style Bracken reports for Kraken2, gather CSV files with lineages for Sourmash, or sylph-tax .sylphmpa profiles plus the SYLPH_PROFILE per-sample report TSVs (for the read-pair counts) for Sylph, or the .motus counts and .motus.relab tables for mOTUs
+      pattern: "*.{txt,csv,sylphmpa,tsv,motus,relab}"
   - plot_levels:
       type: value
       description: Comma-separated taxonomic levels to plot (e.g., 'Phylum,Family,Genus,Species')
@@ -51,14 +53,22 @@ output:
       type: file
       description: Sample metadata table in TSV format
       pattern: "*_sample_metadata.tsv"
+  - phyloseq_tables:
+      type: file
+      description: The OTU, taxonomy and sample metadata tables of one profiler as one tuple (profiler, db_name, otu_table, tax_table, sample_metadata), the input of PHYLOSEQ_CONVERTER
+      pattern: "*_{otu_table,tax_table,sample_metadata}.tsv"
   - phyloseq_h5:
       type: file
       description: Phyloseq data in HDF5 format for Python analysis
       pattern: "*_phyloseq_data.h5"
+  - read_counts:
+      type: file
+      description: Sylph - estimated read pairs per genome (taxa × samples, same rows as the OTU table, which holds relative abundance), sequence_abundance / 100 × the sample's read pairs. mOTUs - its own counts per mOTU (the .motus tables, in the unit of --motus_count_mode). Not written for Kraken2 or Sourmash
+      pattern: "*_read_counts.tsv"
   - plots:
       type: file
-      description: Relative abundance plots at various taxonomic levels
-      pattern: "plots/*.png"
+      description: Relative abundance bars per taxonomic level (<profiler>_<db>_<level>_bar) as .pdf / .svg / .png (600 dpi), with their plotted values as .csv
+      pattern: "*_bar.{pdf,svg,png,csv}"
 
 authors:
   - "@ffuentessantander"

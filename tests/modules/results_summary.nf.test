@@ -1,0 +1,521 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    RESULTS_SUMMARY Module Test
+
+    Fixtures: tests/data/summary/ (tests/bin/make_summary_fixtures.sh) and the
+    K-MARVEL tables in tests/data/kmarvel/ (sampleA: TEM + CTX-M, sampleB: no
+    ARGs), with the RGI bwt and k-mer tables in tests/data/summary/rgi/ and the
+    ARGs-OAP, read functional and MicrobeCensus tables in
+    tests/data/summary/{args_oap,functional}/ (the stage_reports input). The
+    module lays the staged files out as a results directory for
+    bin/results_summary.py; this checks that layout, the ext.args built from
+    the summary params (grouping, ordering, low-depth threshold, batch label,
+    RGI coverage cutoff) and the published outputs. Numeric checks of the script are in
+    tests/bin/test_results_summary.sh.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test RESULTS_SUMMARY Process"
+    script "../../modules/local/results_summary/main.nf"
+    process "RESULTS_SUMMARY"
+
+    test("summarises QC, sylph and K-MARVEL results with grouping metadata") {
+        when {
+            params {
+                output                  = "${outputDir}"
+                summary_min_clean_pairs = 10000
+                summary_group_by        = "subject"
+                summary_order_by        = "visit"
+                summary_min_arg_saturation = 0.6
+                summary_batch_label     = "batch1"
+                rgi_summary_min_coverage = 80
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = [
+                    file("\${fix}/sylph_gtdb_otu_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_tax_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_read_counts.tsv", checkIfExists: true)
+                ]
+                input[3]  = [ file("\${fix}/sampleA_sylph_gtdb.tsv", checkIfExists: true) ]
+                input[4]  = [
+                    file("${projectDir}/tests/data/kmarvel/sampleA_kmarvel.tsv", checkIfExists: true),
+                    file("${projectDir}/tests/data/kmarvel/sampleB_kmarvel.tsv", checkIfExists: true)
+                ]
+                input[5]  = []
+                input[6]  = [
+                    file("\${fix}/rgi/sampleA_rgi_bwt.allele_mapping_data.txt", checkIfExists: true),
+                    file("\${fix}/rgi/sampleB_rgi_bwt.allele_mapping_data.txt", checkIfExists: true)
+                ]
+                input[7]  = [ file("\${fix}/rgi/sampleA_rgi_kmer_61mer_analysis.gene.txt", checkIfExists: true) ]
+                input[8]  = []
+                input[9]  = file("\${fix}/metadata.tsv", checkIfExists: true)
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = [
+                    file("\${fix}/args_oap/args_oap_long.tsv", checkIfExists: true),
+                    file("\${fix}/args_oap/args_oap_cells.tsv", checkIfExists: true),
+                    file("\${fix}/functional/read_function_abundance.tsv", checkIfExists: true),
+                    file("\${fix}/functional/read_annotated_fraction.tsv", checkIfExists: true),
+                    file("\${fix}/functional/read_sample_summary.tsv", checkIfExists: true),
+                    file("\${fix}/functional/sampleA.ags.tsv", checkIfExists: true)
+                ]
+                input[15] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables.keySet().containsAll([
+                "samples_qc.tsv", "taxonomy_long.tsv", "taxonomy_species_wide.tsv", "arg_long.tsv",
+                "arg_gene_rpkm.tsv", "arg_presence.tsv", "arg_priority_panel.tsv", "group_arg_detection.tsv"
+            ])
+
+            // read pairs = Reads_report reads / 2; sampleB is under the 10,000-pair threshold
+            def qc = tables["samples_qc.tsv"]
+            def header = qc[0].split("\t") as List
+            def rows = qc.drop(1).collectEntries { line -> def c = line.split("\t", -1); [ (c[0]): c ] }
+            assert rows["sampleA"][header.indexOf("clean_pairs")] == "60000"
+            assert rows["sampleA"][header.indexOf("subject")] == "S1"
+            assert rows["sampleB"][header.indexOf("low_depth")] == "True"
+            assert rows["sampleB"][header.indexOf("arg_status")] == "NA_low_depth"
+            // the batch column is --summary_batch_label (ext.batch_label)
+            assert rows["sampleA"][header.indexOf("batch")] == "batch1"
+
+            def presence = tables["arg_presence.tsv"]
+            assert presence.any { line -> line.startsWith("CTX-M\t2\t1\tNA_low_depth") }
+            assert tables["group_arg_detection.tsv"].any { line -> line.contains("V1:+ V2:NA") }
+
+            assert path(process.out.html.get(0)).text.contains("report/index.html")
+            def site = file(process.out.site.get(0))
+            assert path("${site}/index.html").text.contains("BugBuster results summary")
+            assert ["args.html", "compare.html", "sarg.html", "functional.html", "methods.html", "dictionary.html"]
+                .every { p -> file("${site}/${p}").exists() }
+            // one page per sample, listed in samples.html and linked from the sample table (roadmap Phase 34f)
+            assert ["samples.html", "samples/sampleA.html", "samples/sampleB.html"]
+                .every { p -> file("${site}/${p}").exists() }
+            assert path("${site}/index.html").text.contains('<a href="samples/sampleA.html">sampleA</a>')
+            assert path("${site}/samples/sampleA.html").text.contains('href="../samples.html"')
+            assert file(process.out.pdf.get(0)).size() > 10000
+            assert process.out.xlsx.size() == 1
+            assert process.out.figures.get(0).any { f -> file(f).name == "qc_read_fate.svg" }
+
+            // RGI tables laid out by the module: genes at >= 80% coverage, compared with K-MARVEL
+            assert tables.keySet().containsAll(["arg_method_comparison.tsv", "arg_method_overlap.tsv"])
+            def comp = tables["arg_method_comparison.tsv"]
+            def ch = comp[0].split("\t") as List
+            def byGene = comp.drop(1).collectEntries { line -> def c = line.split("\t", -1); [ (c[ch.indexOf("gene")]): c ] }
+            assert byGene["TEM"][ch.indexOf("detected_by")] == "K-MARVEL + RGI"
+            assert byGene["KPC"][ch.indexOf("detected_by")] == "RGI only"
+            // the k-mer table was laid out too: KPC's top host is a watchlist pathogen
+            assert byGene["KPC"][ch.indexOf("rgi_host_check")] == "watchlist_host"
+            assert process.out.figures.get(0).any { f -> file(f).name == "arg_method_upset.svg" }
+
+            // the stage reports laid out by file name: ARGs-OAP, read functional, MicrobeCensus
+            assert tables.keySet().containsAll(["arg_sarg_long.tsv", "arg_sarg_type_cpc.tsv", "arg_sarg_subtype_cpc.tsv",
+                                                "function_read_long.tsv", "function_read_ko.tsv"])
+            assert rows["sampleA"][header.indexOf("mc_genome_equivalents")] == "2.0"
+            assert rows["sampleA"][header.indexOf("args_oap_ncell")] == "16.0"
+            def readme = path(process.out.readme.get(0)).text
+            assert readme.contains("| Read-level ARGs: RGI bwt + k-mer pathogen of origin (CARD + WildCARD) | ran |")
+            assert readme.contains("`tables/function_read_ko.tsv`")
+            assert readme.contains("| Read-level ARGs: ARGs-OAP (SARG) | ran |")
+            def guide = path(process.out.llm_guide.get(0)).text
+            assert guide.contains("### arg_long.tsv") && guide.contains("### arg_sarg_long.tsv")
+            // the summary folder is shared: no local path (task dir, staged run/results copy, an input's path)
+            def taskDir = file(process.out.readme.get(0)).parent.toString()
+            assert !guide.contains(taskDir) && !readme.contains(taskDir)
+            assert !guide.contains("run/results") && !readme.contains("run/results")
+            assert !(readme =~ /--[a-z-]+ \/\w/) && readme.contains("--arg-priority arg_priority_tiers.tsv")
+            assert guide.contains("`tables/samples_qc.tsv`")
+            assert !file("${taskDir}/README.docx").exists()
+
+            // diversity and ARG sequencing depth (roadmap Phase 34e): the tables, the page, and the two options
+            // the module passes (the Attention cutoff from --summary_min_arg_saturation, K-MARVEL's coverage)
+            assert tables.keySet().containsAll(["diversity.tsv", "sequencing_depth.tsv", "arg_rarefaction.tsv"])
+            assert tables["sequencing_depth.tsv"][0].split("\t").contains("arg_saturation_kmarvel")
+            assert file("${site}/depth.html").exists()
+            assert process.out.figures.get(0).any { f -> file(f).name == "arg_rarefaction_curves.svg" }
+            assert readme.contains("--min-arg-saturation 0.6") && readme.contains("--kmarvel-min-coverage 90")
+            // only an ARGs-OAP ratio raises the item: sampleA's K-MARVEL ratio (0.5) is below 0.6 and is not listed
+            assert !readme.contains("with an ARG half-depth ratio below")
+        }
+    }
+
+    test("lays out the assembly, binning, contig ARG, bin ARG and contig functional stage files") {
+        // tests/data/summary/stages/assembly: a per-sample assembly results tree trimmed from a real run (two
+        // samples, one with two MAGs). Its files reach the module flat, as main.nf's ch_summary_reports gives them
+        when {
+            params {
+                output                  = "${outputDir}"
+                summary_min_clean_pairs = 10000
+                summary_batch_label     = "asm"
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = []
+                input[3]  = []
+                input[4]  = [
+                    file("${projectDir}/tests/data/kmarvel/sampleA_kmarvel.tsv", checkIfExists: true),
+                    file("${projectDir}/tests/data/kmarvel/sampleB_kmarvel.tsv", checkIfExists: true)
+                ]
+                // the hand-written CARD metadata of tests/data/summary/argnorm (as the K-MARVEL database
+                // gives it) for argNorm's DeepARG mapping
+                input[5]  = [file("\${fix}/argnorm/card", checkIfExists: true)]
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                // plus ARGNORM_DEEPARG's tables, staged by name into deeparg/<assembly>/ (roadmap Phase 27b)
+                def staged = files("\${fix}/stages/assembly/**", type: 'file') +
+                    files("\${fix}/argnorm/deeparg/*.deeparg.argnorm.tsv")
+                input[14] = staged.sort { f -> f.name }
+                input[15] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables.keySet().containsAll([
+                "assembly_stats.tsv", "assembly_read_use.tsv", "mags.tsv", "mag_abundance.tsv",
+                "arg_contig_long.tsv", "arg_contig_hosts.tsv", "arg_contig_abundance.tsv", "arg_mag_long.tsv",
+                "arg_cluster_sharing.tsv", "function_contig_long.tsv", "function_contig_ko.tsv",
+                "function_contig_cazy_dbcan.tsv", "arg_gene_rpkg.tsv", "arg_deeparg_card.tsv"
+            ])
+            // argNorm's DeepARG mapping with the CARD tier and the contig's bin
+            def dc = tables["arg_deeparg_card.tsv"]
+            def dh = dc[0].split("\t") as List
+            def lnu = dc.find { line -> line.split("\t")[dh.indexOf("gene_id")] == "k141_38188_192" }.split("\t")
+            assert lnu[dh.indexOf("gene")] == "lnuA" && lnu[dh.indexOf("tier")] == "2"
+            assert lnu[dh.indexOf("bin")] == "binette_bin2"
+            // the MIMAG tier needs Bakta, laid out under 07_functional_annotation/mags/<sample>/
+            def mags = tables["mags.tsv"]
+            def mh = mags[0].split("\t") as List
+            def bin10 = mags.find { line -> line.split("\t")[mh.indexOf("bin")] == "binette_bin10" }.split("\t")
+            assert bin10[mh.indexOf("quality_tier")] == "high"
+            assert bin10[mh.indexOf("tier_basis")] == "checkm2_rrna_trna"
+            // assembly statistics from 03_assembly/per_sample/<sample>/ and pipeline_info/
+            assert tables["assembly_stats.tsv"].any { line -> line.startsWith("sampleA\tasm\tassembly\t86387\t") }
+            def readme = path(process.out.readme.get(0)).text
+            assert readme.contains("`tables/mags.tsv`") && readme.contains("`tables/function_contig_long.tsv`")
+        }
+    }
+
+    test("lays out the dereplication files (--dereplicate_mags)") {
+        // the per-sample assembly stage files plus GALAH_CLUSTER's mag_clusters.tsv and a CoverM table, flat as
+        // main.nf gives them: they go to 04_binning/dereplicated/ and its abundance/ folder
+        when {
+            params {
+                output                  = "${outputDir}"
+                summary_min_clean_pairs = 10000
+                summary_batch_label     = "asm"
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                def d = new File("${outputDir}/derep")
+                d.mkdirs()
+                new File(d, 'mag_clusters.tsv').text = "assembly\\tbin\\tgenome\\trepresentative\\tani_pct\\n" +
+                    "sampleA\\tbinette_bin10\\tsampleA_binette_bin10\\tsampleA_binette_bin10\\t95\\n" +
+                    "sampleA\\tbinette_bin2\\tsampleA_binette_bin2\\tsampleA_binette_bin10\\t95\\n"
+                new File(d, 'sampleA_coverm_genome.tsv').text = "Genome\\tRelative Abundance (%)\\tMean\\tTrimmed Mean\\tCovered Fraction\\n" +
+                    "unmapped\\t60.5\\tNA\\tNA\\tNA\\nsampleA_binette_bin10\\t39.5\\t12.25\\t12\\t0.98\\n"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = []
+                input[3]  = []
+                input[4]  = []
+                input[5]  = []
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = (files("\${fix}/stages/assembly/**", type: 'file') + files("${outputDir}/derep/*")).sort { f -> f.name }
+                input[15] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables["mag_clusters.tsv"] == [
+                "batch\tcluster\tassembly\tbin\tis_representative\tcluster_size\tani_pct",
+                "asm\tsampleA_binette_bin10\tsampleA\tbinette_bin10\tTrue\t2\t95",
+                "asm\tsampleA_binette_bin10\tsampleA\tbinette_bin2\tFalse\t2\t95"
+            ]
+            assert tables["mag_cluster_abundance.tsv"].size() == 2
+            assert tables["mag_cluster_abundance.tsv"][1].startsWith("sampleA_binette_bin10\tasm\tsampleA\tbinette_bin10\tsampleA\t39.5\t12.25\t")
+        }
+    }
+
+    test("lays out the co-assembly stage files") {
+        // tests/data/summary/stages/coassembly: the coassembly_* names go to the coassembly/ folders, the bin
+        // depth files (one with the padded fields of older runs) to 04_binning/coassembly/coverage/
+        when {
+            params {
+                output                  = "${outputDir}"
+                summary_min_clean_pairs = 10000
+                summary_batch_label     = "co"
+                assembly_mode           = "coassembly"
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = []
+                input[3]  = []
+                input[4]  = []
+                input[5]  = []
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = files("\${fix}/stages/coassembly/**", type: 'file').sort { f -> f.name }
+                input[15] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables["assembly_stats.tsv"].any { line -> line.startsWith("coassembly\tco\tcoassembly\t180428\t") }
+            // every MAG has a depth row per sample
+            assert tables["mag_abundance.tsv"].size() == 1 + 2 * 2
+            assert tables["mag_abundance.tsv"].any { line -> line.startsWith("coassembly\tco\tbinette_bin1\tsampleC\t0.138756\t") }
+            assert tables["mags.tsv"].size() == 3
+        }
+    }
+
+    test("lays out the stage files of co-assembly groups") {
+        // tests/data/summary/stages/coassembly_groups (tests/bin/make_grouped_summary_tree.py: the co-assembly
+        // fixture as groups g1 = sampleC, g2 = sampleD): coassembly_groups.tsv sends the g1_* / g2_* names to the
+        // coassembly/<group>/ folders and each sample's bin depth to its own group's coverage/
+        when {
+            params {
+                output                  = "${outputDir}"
+                summary_min_clean_pairs = 10000
+                summary_batch_label     = "grp"
+                assembly_mode           = "coassembly"
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = []
+                input[3]  = []
+                input[4]  = []
+                input[5]  = []
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = files("\${fix}/stages/coassembly_groups/**", type: 'file').sort { f -> f.name }
+                input[15] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables["assembly_stats.tsv"].count { line -> line =~ /^g[12]\tgrp\tcoassembly\t180428\t/ } == 2
+            // each sample's depth row in its own group only
+            assert tables["mag_abundance.tsv"].size() == 1 + 2 * 2
+            assert tables["mag_abundance.tsv"].any { line -> line.startsWith("g1\tgrp\tbinette_bin1\tsampleC\t0.138756\t") }
+            assert tables["mag_abundance.tsv"].any { line -> line.startsWith("g2\tgrp\tbinette_bin1\tsampleD\t") }
+            assert tables["assembly_read_use.tsv"].any { line -> line.startsWith("sampleD\t") && line.tokenize('\t').contains("g2") }
+            assert tables["mags.tsv"].size() == 1 + 2 * 2
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+        when {
+            process {
+                """
+                input[0]  = file("${projectDir}/tests/data/summary/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = []
+                input[3]  = []
+                input[4]  = []
+                input[5]  = []
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = []
+                input[15] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.html.size() == 1
+            assert process.out.pdf.size() == 1
+            assert process.out.llm_guide.size() == 1
+            assert process.out.versions.size() == 1
+        }
+    }
+    test("lays out a further profiler's reads report and tables (--taxonomic_profiler sylph,kraken2)") {
+        when {
+            params {
+                output = "${outputDir}"
+                summary_min_clean_pairs = 10000
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = [
+                    file("\${fix}/sylph_gtdb_otu_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_tax_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_read_counts.tsv", checkIfExists: true),
+                    file("\${fix}/kraken2/kraken2_std8_otu_table.tsv", checkIfExists: true),
+                    file("\${fix}/kraken2/kraken2_std8_tax_table.tsv", checkIfExists: true)
+                ]
+                input[3]  = [ file("\${fix}/sampleA_sylph_gtdb.tsv", checkIfExists: true) ]
+                input[4]  = []
+                input[5]  = []
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = [ file("\${fix}/kraken2/taxonomic_profilers.tsv", checkIfExists: true) ]
+                // TAXONOMY_REPORT names every profiler's report Reads_report.csv
+                def other = file("${outputDir}/k2_report/Reads_report.csv")
+                other.parent.mkdirs()
+                file("\${fix}/kraken2/Reads_report_taxonomy_kraken2.csv", checkIfExists: true).copyTo(other)
+                input[15] = [ other ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables.keySet().containsAll([
+                "taxonomy_long.tsv", "taxonomy_species_wide.tsv", "watchlist.tsv",
+                "taxonomy_kraken2_long.tsv", "taxonomy_kraken2_species_wide.tsv", "watchlist_kraken2.tsv"
+            ])
+            def qc = tables["samples_qc.tsv"]
+            def header = qc[0].split("\t") as List
+            def rows = qc.drop(1).collectEntries { line -> def c = line.split("\t", -1); [ (c[0]): c ] }
+            // the primary profiler is the first of taxonomic_profilers.tsv; Kraken2's percentage becomes a fraction
+            assert rows["sampleA"][header.indexOf("taxonomy_db")] == "sylph_gtdb"
+            assert rows["sampleA"][header.indexOf("taxonomy_db_kraken2")] == "kraken2_std8"
+            assert rows["sampleA"][header.indexOf("classified_fraction")] == "1.0"
+            assert rows["sampleA"][header.indexOf("classified_fraction_kraken2")] == "0.375"
+
+            def site = file(process.out.site.get(0))
+            assert path("${site}/taxonomy.html").text.contains("Taxonomy (sylph)")
+            assert path("${site}/taxonomy_kraken2.html").text.contains("Taxonomy (kraken2)")
+            assert process.out.figures.get(0).any { f -> file(f).name == "taxonomy_kraken2_species_heatmap.svg" }
+        }
+    }
+
+    test("lays out mOTUs as a further profiler (--taxonomic_profiler sylph,motus)") {
+        // roadmap Phase 34d: the module names the report after its "mOTUs DB" column
+        when {
+            params {
+                output = "${outputDir}"
+                summary_min_clean_pairs = 10000
+            }
+            process {
+                """
+                def fix = "${projectDir}/tests/data/summary"
+                input[0]  = file("\${fix}/Reads_report.csv", checkIfExists: true)
+                input[1]  = []
+                input[2]  = [
+                    file("\${fix}/sylph_gtdb_otu_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_tax_table.tsv", checkIfExists: true),
+                    file("\${fix}/sylph_gtdb_read_counts.tsv", checkIfExists: true),
+                    file("\${fix}/motus/motus_4.1_otu_table.tsv", checkIfExists: true),
+                    file("\${fix}/motus/motus_4.1_tax_table.tsv", checkIfExists: true),
+                    file("\${fix}/motus/motus_4.1_read_counts.tsv", checkIfExists: true)
+                ]
+                input[3]  = [ file("\${fix}/sampleA_sylph_gtdb.tsv", checkIfExists: true) ]
+                input[4]  = []
+                input[5]  = []
+                input[6]  = []
+                input[7]  = []
+                input[8]  = []
+                input[9]  = []
+                input[10] = []
+                input[11] = file("${projectDir}/assets/arg_priority_tiers.tsv", checkIfExists: true)
+                input[12] = file("${projectDir}/assets/summary_watchlist.tsv", checkIfExists: true)
+                input[13] = [file("${projectDir}/assets/report", checkIfExists: true), "nf-test"]
+                input[14] = [ file("\${fix}/motus/taxonomic_profilers.tsv", checkIfExists: true) ]
+                def other = file("${outputDir}/motus_report/Reads_report.csv")
+                other.parent.mkdirs()
+                file("\${fix}/motus/Reads_report_taxonomy_motus.csv", checkIfExists: true).copyTo(other)
+                input[15] = [ other ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def tables = process.out.tables.get(0).collectEntries { f -> [ (file(f).name): path(f).readLines() ] }
+            assert tables.keySet().containsAll(["taxonomy_long.tsv", "taxonomy_motus_long.tsv", "watchlist_motus.tsv"])
+            assert (tables["taxonomy_motus_long.tsv"][0].split("\t") as List).contains("motus_count")
+            def qc = tables["samples_qc.tsv"]
+            def header = qc[0].split("\t") as List
+            def rows = qc.drop(1).collectEntries { line -> def c = line.split("\t", -1); [ (c[0]): c ] }
+            assert rows["sampleA"][header.indexOf("taxonomy_db")] == "sylph_gtdb"
+            assert rows["sampleA"][header.indexOf("taxonomy_db_motus")] == "motus_4.1"
+            assert rows["sampleA"][header.indexOf("classified_fraction_motus")] == "0.98586"
+            assert rows["sampleA"][header.indexOf("motus_marker_inserts")] == "50690"
+
+            def site = file(process.out.site.get(0))
+            assert path("${site}/taxonomy_motus.html").text.contains("marker-gene inserts")
+            assert !path("${site}/taxonomy.html").text.contains("marker-gene inserts")
+        }
+    }
+}

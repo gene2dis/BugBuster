@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="crumb"><a href="{{ root }}samples.html">Samples</a></p>
+<h1>{{ p.sample }}</h1>
+<p class="lede">{{ p.lede }}</p>
+<div class="cards">{% for c in p.cards %}<div class="card{% if c.warn %} warn{% endif %}"><b>{{ c.value }}</b><span>{{ c.label }}</span></div>{% endfor %}</div>
+{% if p.attention %}
+<details class="attention" open><summary>Attention</summary>
+<p class="note">The items of the report's Attention list that name this sample; an item can name other samples too.</p>
+<ul>{% for a in p.attention %}<li class="{{ a.kind }}"><b>{{ a.title }}</b>: <a href="{{ root }}{{ a.page }}">{{ a.text }}</a></li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% for b in p.blocks %}
+<h2 id="{{ b.id }}">{{ b.title }}</h2>
+{% if b.not_run %}
+<p class="note">{{ b.note }}</p>
+{% else %}
+{% if b.svg %}<div class="inline-fig">{{ b.svg | safe }}</div>{% endif %}
+{% if b.rows %}
+<div class="tablewrap"><table class="data"><thead><tr>{% for h in b.header %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for r in b.rows %}<tr>{% for c in r %}<td{% if c.startswith("NA_") %} class="na"{% endif %}>{{ c }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p class="note">No rows.</p>{% endif %}
+{% if b.note %}<p class="note">{{ b.note }}</p>{% endif %}
+<p class="note">From <span class="src">{{ b.source }}</span>{% for l in b.links %}{% if loop.first %}. See {% else %}; {% endif %}<a href="{{ root }}{{ l.page }}">{{ l.title }}</a>{% endfor %}.</p>
+{% endif %}
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,73 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    PANRES_METAL_BIOCIDE Module Test (roadmap Phase 36b, MR1)
+
+    The metal / biocide proteins of a PanRes directory, on the five genes of
+    tests/data/metal_biocide/panres_mini (real rows of PanRes 3.0.0:
+    qacEdelta1, qacE, a biocide + drug gene, a mercury gene and a drug-only
+    gene, which is left out).
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+nextflow_process {
+
+    name "Test PANRES_METAL_BIOCIDE Process"
+    script "../../modules/local/panres_metal_biocide/main.nf"
+    process "PANRES_METAL_BIOCIDE"
+
+    test("the metal and biocide proteins with their class and compounds; the drug-only gene left out") {
+        when {
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/panres_mini", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def (faa, labels) = process.out.subset[0]
+            assert file(faa).name == 'panres_metal_biocide.faa' && file(labels).name == 'panres_metal_biocide_labels.tsv'
+            assert path(faa).readLines().findAll { l -> l.startsWith('>') } == ['>PAN2624', '>PAN3617', '>PAN4223', '>PAN4956']
+            def rows = path(labels).readLines().collect { l -> l.split('\t', -1) as List }
+            assert rows[0] == ['id', 'gene', 'class', 'also_drug', 'compound', 'pangene', 'source', 'ecoli_homolog', 'length_aa']
+            assert rows.drop(1).collect { r -> [r[0], r[1], r[2], r[3]] } == [
+                ['PAN2624', 'qacB', 'biocide', '1'], ['PAN3617', 'qacEdelta1', 'biocide', '0'],
+                ['PAN4223', 'qacE', 'biocide', '0'], ['PAN4956', 'dsbA', 'metal', '0'] ]
+            assert rows[4][4] == 'Cadmium;Mercury;Zinc' && rows[4][7] == '1'
+            assert path(process.out.versions[0]).text.contains('python:')
+        }
+    }
+
+    test("a directory that is not PanRes fails and names the missing table") {
+        when {
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/integronfinder", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.errorReport.contains("ERROR: PanGenes.tsv not found")
+        }
+    }
+
+    test("stub writes the two files") {
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = file("${projectDir}/tests/data/metal_biocide/panres_mini", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.subset[0].collect { f -> file(f).name } == ['panres_metal_biocide.faa', 'panres_metal_biocide_labels.tsv']
+        }
+    }
+}

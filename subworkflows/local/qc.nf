@@ -6,12 +6,15 @@
 ----------------------------------------------------------------------------------------
 */
 
-include { FASTP                      } from '../../modules/nf-core/fastp/main'
-include { FASTP as FASTP_SINGLETON   } from '../../modules/nf-core/fastp/main'
+include { FASTP as NFCORE_FASTP           } from '../../modules/nf-core/fastp/main'
+include { FASTP as NFCORE_FASTP_SINGLETON } from '../../modules/nf-core/fastp/main'
 include { QFILTER                    } from '../../modules/local/qfilter/main'
 include { COUNT_READS                } from '../../modules/local/count_reads/main'
 include { BOWTIE2_DECONTAMINATE      } from '../../modules/local/bowtie2_decontaminate/main'
+include { BWAMEM3_DECONTAMINATE      } from '../../modules/local/bwamem3_decontaminate/main'
 include { READS_REPORT               } from '../../modules/local/reads_report/main'
+include { NONPAREIL                  } from '../../modules/local/nonpareil/main'
+include { enoughReads; flagOn        } from './utils_params'
 
 workflow QC {
     take:
@@ -19,9 +22,10 @@ workflow QC {
     decontamination_index   // channel: path(decontamination_index) - combined phiX + host index
 
     main:
-    ch_versions = Channel.empty()
+    ch_versions = channel.empty()
+    ch_fastp_json = channel.empty()
 
-    if ( params.quality_control ) {
+    if ( flagOn(params.quality_control) ) {
         //
         // Read quality filtering with nf-core Fastp
         // nf-core FASTP signature: tuple val(meta), path(reads), path(adapter_fasta)
@@ -36,28 +40,30 @@ workflow QC {
         }
 
         ch_singleton_input = reads
-            .filter { meta, reads_files -> reads_files.size() > 2 }
+            .filter { _meta, reads_files -> reads_files.size() > 2 }
             .map { meta, reads_files ->
                 [ meta + [single_end: true], [ reads_files[2] ], [] ]
             }
 
-        FASTP(
+        NFCORE_FASTP(
             ch_fastp_input,
             false,  // discard_trimmed_pass
             false,  // save_trimmed_fail
             false   // save_merged
         )
 
-        FASTP_SINGLETON(
+        NFCORE_FASTP_SINGLETON(
             ch_singleton_input,
             false,  // discard_trimmed_pass
             false,  // save_trimmed_fail
             false   // save_merged
         )
 
-        // Collect versions
-        ch_versions = ch_versions.mix(FASTP.out.versions.first())
-        ch_versions = ch_versions.mix(FASTP_SINGLETON.out.versions.first())
+        // Paired-read fastp reports for the results summary (read length)
+        ch_fastp_json = NFCORE_FASTP.out.json.map { _meta, json_file -> json_file }
+
+        // NFCORE_FASTP and NFCORE_FASTP_SINGLETON report their versions on the versions topic
+        // (collected in main.nf), not through ch_versions
 
         //
         // Rejoin trimmed singletons with their paired reads, then combine with
@@ -68,15 +74,15 @@ workflow QC {
         // join(remainder: true) pads samples without singletons with exactly
         // one null.
         //
-        ch_singleton_trimmed = FASTP_SINGLETON.out.reads
-            .join(FASTP_SINGLETON.out.json)
+        ch_singleton_trimmed = NFCORE_FASTP_SINGLETON.out.reads
+            .join(NFCORE_FASTP_SINGLETON.out.json)
             .map { meta, s_reads, s_json ->
                 def s_read = s_reads instanceof List ? s_reads[0] : s_reads
                 [ meta.id, [ s_read, s_json ] ]
             }
 
-        ch_fastp_combined = FASTP.out.reads
-            .join(FASTP.out.json)
+        ch_fastp_combined = NFCORE_FASTP.out.reads
+            .join(NFCORE_FASTP.out.json)
             .map { meta, reads_files, json_file ->
                 [ meta.id, meta, reads_files, json_file ]
             }
@@ -100,7 +106,7 @@ workflow QC {
         ch_fastp_reads_filtered = ch_fastp_reads_report.qfilter
             .map { meta, reads_out, read_count_file ->
                 def after_reads = read_count_file.text.trim()
-                if ( Integer.parseInt(after_reads) >= params.min_read_sample ) {
+                if ( enoughReads(after_reads) ) {
                     return [meta, reads_out]
                 } else {
                     log.warn "Sample ${meta.id} has ${after_reads} reads after filtering, below threshold ${params.min_read_sample}. Skipping."
@@ -112,10 +118,13 @@ workflow QC {
         //
         // Single-pass decontamination (removes phiX + host in one step)
         //
-        ch_decontaminated = BOWTIE2_DECONTAMINATE(
-            ch_fastp_reads_filtered.combine(decontamination_index),
-            "contaminants"
-        )
+        // (bowtie2 or bwa-mem3 per --read_aligner; same outputs)
+        def ch_decontaminated
+        if ( params.read_aligner == 'bwamem3' ) {
+            ch_decontaminated = BWAMEM3_DECONTAMINATE(ch_fastp_reads_filtered.combine(decontamination_index), "contaminants")
+        } else {
+            ch_decontaminated = BOWTIE2_DECONTAMINATE(ch_fastp_reads_filtered.combine(decontamination_index), "contaminants")
+        }
         ch_versions = ch_versions.mix(ch_decontaminated.versions.first())
 
         //
@@ -124,7 +133,7 @@ workflow QC {
         ch_reads_report = READS_REPORT(
             ch_decontaminated.report
                 .concat(ch_fastp_reads_report.reads_report)
-                .collect(),
+                .collect(sort: true),
             "contaminants"
         ).report
         ch_versions = ch_versions.mix(READS_REPORT.out.versions)
@@ -136,19 +145,35 @@ workflow QC {
         //
         // Skip QC - just count reads
         //
+        // --min_read_sample is compared with the reads left after fastp, which does not run here (roadmap Phase 41a, RX7)
+        if ( (params.min_read_sample as Long) > 0 ) {
+            log.warn "--min_read_sample ${params.min_read_sample} has no effect with --quality_control false: it applies to the reads left after fastp. No sample is dropped"
+        }
         ch_count = COUNT_READS(reads)
         ch_versions = ch_versions.mix(ch_count.versions.first())
 
         ch_clean_reads = ch_count.reads
         ch_report = READS_REPORT(
-            ch_count.reads_report.collect(),
+            ch_count.reads_report.collect(sort: true),
             "none"
         ).report
         ch_versions = ch_versions.mix(READS_REPORT.out.versions)
     }
 
+    //
+    // Sequencing coverage and diversity per sample (Nonpareil, R1 of the clean reads)
+    //
+    ch_nonpareil = channel.empty()
+    if ( flagOn(params.nonpareil) ) {
+        NONPAREIL(ch_clean_reads)
+        ch_versions = ch_versions.mix(NONPAREIL.out.versions.first())
+        ch_nonpareil = NONPAREIL.out.values.mix(NONPAREIL.out.curve).map { _meta, table -> table }
+    }
+
     emit:
     reads              = ch_clean_reads            // channel: [ val(meta), [ reads ] ]
     report             = ch_report                 // channel: path(report)
+    fastp_json         = ch_fastp_json             // channel: path(<sample>.fastp.json); empty without QC
+    nonpareil          = ch_nonpareil              // channel: path(<sample>_nonpareil{,_curve}.tsv); empty without --nonpareil
     versions           = ch_versions               // channel: path(versions.yml)
 }

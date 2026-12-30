@@ -1,17 +1,16 @@
 process COUNT_READS {
 
+    tag "${meta.id}"
     label 'process_single'
 
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/ubuntu:22.04' :
-        'ubuntu:22.04' }"
+    // ubuntu 24.04, for every engine. By digest alone: apptainer refuses a tag with a digest
+    container 'docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac'
 
     input:
         tuple val(meta), path(reads)
 
     output:
 	tuple val(meta), path(reads), emit: reads
-        path(reads), emit: reads_coassembly
         path("*_fastp_report.tsv"), emit: reads_report
         path "versions.yml", emit: versions
 
@@ -19,7 +18,6 @@ process COUNT_READS {
         task.ext.when == null || task.ext.when
 
     script:
-        def _args = task.ext.args ?: ''
         def prefix = "${meta.id}"
 
         """
@@ -52,7 +50,7 @@ process COUNT_READS {
 
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
-            gzip: 1.10
+            gzip: 1.12
         END_VERSIONS
         """
 }
