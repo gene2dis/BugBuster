@@ -14,8 +14,10 @@ STAGES = [
     {
         "key": "qc", "title": "Read QC and host/contaminant removal",
         "params": "--quality_control, --read_aligner (bwamem3 | bowtie2)",
-        "processes": ["NFCORE_FASTP", "FASTP", "QFILTER", "BWAMEM3_DECONTAMINATE", "BOWTIE2_DECONTAMINATE", "READS_REPORT"],
-        "summary": "samples_qc (read pairs per step, depth class, low-depth flag), figure qc_read_fate",
+        "processes": ["NFCORE_FASTP", "FASTP", "QFILTER", "BWAMEM3_DECONTAMINATE", "BOWTIE2_DECONTAMINATE"],
+        # not READS_REPORT: with --quality_control false it runs too, on the counts of the input reads
+        "summary": "samples_qc (read pairs per step, depth class, low-depth flag), figure qc_read_fate; without "
+                   "read QC these only count the input reads",
     },
     {
         "key": "nonpareil", "title": "Sequencing coverage and diversity (Nonpareil)",
@@ -62,7 +64,8 @@ STAGES = [
         "key": "read_functional", "title": "Read-level functional profile",
         "params": "--read_level_functional (woltka | superfocus | humann | none)",
         "processes": ["WOLTKA_CLASSIFY", "SUPERFOCUS", "HUMANN", "AGGREGATE_READ_FUNCTIONS"],
-        "summary": "function_read_long, function_read_<ontology>; samples_qc func_*; figure function_cog_heatmap",
+        "summary": "function_read_long, function_read_<ontology>; samples_qc func_*; figure function_cog_heatmap "
+                   "(Woltka only)",
     },
     {
         "key": "microbecensus", "title": "Average genome size (MicrobeCensus)",
@@ -144,7 +147,7 @@ STAGES = [
                   "--amrfinderplus_db",
         "processes": ["NFCORE_AMRFINDERPLUS_RUN", "ARGNORM_AMRFINDERPLUS"],
         "summary": "arg_contig_amrfinderplus (each AMRFinderPlus AMR gene with argNorm's CARD ARO, gene and tier), "
-                   "arg_contig_method_overlap (genes found by DeepARG, AMRFinderPlus or both; needs "
+                   "arg_contig_method_overlap (genes by the contig ARG tools that found them; needs "
                    "--contig_tax_and_arg)",
         # its tables come from the contig stage's table, as geNomad's do
         "needs": "contig_arg",

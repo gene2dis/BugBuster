@@ -683,7 +683,7 @@ def build(ctx, assets):
         cards.append((s["n_low_coverage"], f"samples with Nonpareil coverage < {s['min_nonpareil_coverage']:g}",
                       s["n_low_coverage"] > 0))
     for mark, n in s.get("depth_marks", []):
-        cards.append((n, f"samples with >= {short_count(mark)} clean pairs", False))
+        cards.append((n, f"sample{'' if n == 1 else 's'} with >= {short_count(mark)} clean pairs", False))
     if s.get("n_tier1") is not None:
         cards += [(s["n_tier1"], f"samples with a tier 1 ARG ({s.get('arg_primary', '')})", s["n_tier1"] > 0),
                   (s["n_tier1_genes"], f"distinct tier 1 genes ({s.get('arg_primary', '')})", False)]

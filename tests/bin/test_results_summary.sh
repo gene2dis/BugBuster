@@ -1666,6 +1666,24 @@ cp "${FIX}/Reads_report.csv" qconly/results/01_quality_control/summary/
 check "QC-only results directory" py "${SUMMARY}" --results qconly/results --outdir qc --no-excel
 check "QC-only: only samples_qc.tsv" test "$(ls qc/tables)" = "samples_qc.tsv"
 
+# --quality_control false: READS_REPORT still writes Reads_report.csv, with the input counts only. Read QC did not
+# run (before 2.0.0 the summary said "ran", and 0 % removed read as "no host reads found")
+mkdir -p noqc/results/01_quality_control/summary noqc/results/pipeline_info
+printf 'Id,Raw reads\nk1,2000\nk2,2400\n' > noqc/results/01_quality_control/summary/Reads_report.csv
+printf 'COUNT_READS:\n    ubuntu: 24.04\nREADS_REPORT:\n    python: 3.13\n' > noqc/results/pipeline_info/software_versions.yml
+check "read QC off" py "${SUMMARY}" --results noqc/results --outdir noqc_out --no-excel
+check "read QC off: 'not run' in the README and Methods; 'ran' with fastp and decontamination counts" py - <<'PYEOF'
+import pandas as pd
+def row(d):
+    return next(l for l in open(f"{d}/README.md") if l.startswith("|") and "host/contaminant removal" in l)
+off, on = open("noqc_out/README.md").read(), open("qc/README.md").read()
+assert "| not run |" in row("noqc_out") and "| ran |" in row("qc"), (row("noqc_out"), row("qc"))
+assert "Read QC and host removal did not run" in off and "fastp trims and filters" not in off
+assert "fastp trims and filters" in on and "Read QC and host removal did not run" not in on
+q = pd.read_csv("noqc_out/tables/samples_qc.tsv", sep="\t").set_index("sample")
+assert list(q["raw_pairs"]) == [1000, 1200] and list(q["clean_pairs"]) == [1000, 1200], q
+PYEOF
+
 # kraken2's Reads_report.csv holds Classified as a percentage
 mkdir -p kraken/results/01_quality_control/summary
 printf 'Id,Raw reads,Fastp,Clean reads (contaminants removed),Kraken DB,Unclassified,Classified\nk1,2000,1900,1800,standard-8,14.5,85.5\nk2,2000,1900,1800,standard-8,99.5,0.5\n' \
