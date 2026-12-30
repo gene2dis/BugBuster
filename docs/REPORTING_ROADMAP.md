@@ -2,7 +2,7 @@
 
 Planned improvements to how BugBuster presents its results. The first round (October 2026) was driven by a real
 32-sample run with QC, sylph and K-MARVEL. It produced the run-level summary (`00_summary/`,
-`bin/results_summary.py`) and fixed the QC, taxonomy and classification plots (CHANGELOG, Unreleased).
+`bin/results_summary.py`) and fixed the QC, taxonomy and classification plots (CHANGELOG, 2.0.0).
 
 Items that come from reading the code, not from real output, are marked **unverified** until example data confirm
 them. In November 2026 (roadmap Phases 11a and 11b) the taxonomy, contig, binning, bin ARG and functional sections

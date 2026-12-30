@@ -3042,4 +3042,4 @@ databases it uses keep their own licences.
 
 ---
 
-*BugBuster v2.0.0dev - Built with Nextflow*
+*BugBuster v2.0.0 - Built with Nextflow*
