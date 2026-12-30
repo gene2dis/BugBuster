@@ -31,6 +31,9 @@ nextflow run main.nf \
 - RGI builds the aligner (KMA) indices it is missing at run time, inside each
   RGI_BWT task (the shared database is only read, through symlinks)
 
+`--rgi_card_version` pins CARD only; WildCARD is always CARD's latest release. For a fully
+fixed database, prepare it once and pass it with `--custom_rgi_card_db` (Scenario 2).
+
 ## Scenario 2: Pre-Prepared Complete Database
 
 If you have a database that already includes both CARD and WildCARD:
@@ -58,20 +61,19 @@ nextflow run main.nf \
 **Database structure:**
 ```
 complete_card_database/
-├── localDB/            (required: the rgi load --local database)
+├── localDB/                                (required: the rgi load --local database)
+│   ├── card.json
+│   ├── card_reference.fasta
+│   ├── card_wildcard_reference.fasta
+│   ├── 61mer_database.json, amr_61mer.txt  (pathogen of origin)
+│   ├── loaded_databases.json
+│   └── bwt/card_wildcard_reference/kma.*   (optional: KMA index, see Step 5)
 ├── card.json
 ├── card_database_v*.fasta
-├── card_database_v*.fasta.comp.b
-├── card_database_v*.fasta.length.b
-├── card_database_v*.fasta.name
-├── card_database_v*.fasta.seq.b
-├── card_database_v*.fasta.index.b
-├── wildcard_database_v*.fasta
-├── wildcard_database_v*.fasta.comp.b
-└── ... (other WildCARD KMA indices)
+└── wildcard_database_v*.fasta
 ```
 
-## Scenario 3: Separate CARD and WildCARD Databases (NEW)
+## Scenario 3: Separate CARD and WildCARD Databases
 
 If you have CARD and WildCARD databases stored separately, the pipeline can combine them:
 
@@ -163,8 +165,9 @@ gunzip *.gz
 ### Storage Requirements
 
 - **CARD only**: ~500 MB
-- **WildCARD raw files**: ~5 GB
-- **CARD + WildCARD combined**: ~20-50 GB (with indices)
+- **WildCARD files, decompressed**: ~9 GB
+- **CARD + WildCARD, loaded with the KMA index**: ~10 GB, or ~20 GB with the raw files kept
+  (CARD 4.0.1; later releases may be larger)
 
 ## Complete Examples
 
@@ -263,8 +266,9 @@ on systems without internet access during pipeline execution), then point the
 pipeline at it with `--custom_rgi_card_db`.
 
 > **Important:** the pipeline expects the prepared directory to contain a
-> `localDB/` subdirectory (created by `rgi load --local` in that directory) —
-> runs fail fast if it is missing.
+> `localDB/` subdirectory (created by `rgi load --local` in that directory);
+> without it the first RGI task stops with `does not contain a localDB directory`. Give the
+> folder that contains `localDB/`, not `localDB/` itself.
 
 ### Step 1: Install RGI
 
@@ -383,8 +387,8 @@ database.)
 ### Sizing
 
 - **CARD only**: ~500 MB
-- **CARD + WildCARD**: ~20-50 GB (version-dependent); allow ~100 GB of
-  temporary space during preparation
+- **CARD + WildCARD**: ~10 GB loaded, ~20 GB with the raw files kept (CARD 4.0.1; later
+  releases may be larger); allow several times that while you prepare it
 - Use persistent storage, not temporary directories
 
 ### Updating CARD
@@ -405,7 +409,8 @@ tar -xvf data ./card.json
 
 | Parameter | Purpose | When to Use |
 |-----------|---------|-------------|
-| `--rgi_prediction` | Enable RGI | Always required for RGI analysis |
+| `--rgi_prediction` | RGI on the reads (`rgi bwt`, pathogen of origin) | For ARGs in the reads |
+| `--rgi_contig_prediction` | RGI on the genes of the contigs (`rgi main`) | For ARGs in the contigs; needs an assembly and only CARD |
 | `--rgi_include_wildcard` | Download WildCARD (automatic mode) and pass `--include_wildcard` to `rgi bwt` | Default `true`; set `false` for a CARD-only database |
 | `--custom_rgi_card_db` | Use existing CARD database | When you have pre-prepared CARD |
 | `--custom_rgi_wildcard` | Add separate WildCARD | When CARD and WildCARD are separate |

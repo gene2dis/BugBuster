@@ -13,20 +13,22 @@ What a run of 1.1 must change to run on this version, one line per breaking chan
 bold label names the full entry below (search for it).
 
 - **Nextflow 25.10.0 or later** (was 24.04.0), with nf-schema 2.7.3. *Breaking (Nextflow version)*, Changed.
-- **Default taxonomic profiler is sylph** (was sourmash): it downloads the 19 GB sylph database; add `--taxonomic_profiler sourmash` to continue a series of sourmash results. *Breaking (default taxonomic profiler)*, Changed.
+- **Default taxonomic profiler is sylph** (was sourmash): it downloads the 20 GB sylph database; add `--taxonomic_profiler sourmash` to continue a series of sourmash results. *Breaking (default taxonomic profiler)*, Changed.
 - **Default aligner is bwa-mem3** (was Bowtie2): its human index needs ~75 GB RAM to build and a CPU with AVX2; use `--read_aligner bowtie2` otherwise, and add it to keep using a Bowtie2 `--custom_decontamination_index`. *Breaking (default aligner)*, Changed.
 - **Sample names**: names that read as numbers or missing values (`001`, `NA`, `true`), names containing `__` or ending in `_`, and `coassembly` / `multisample` stop the run at launch; rename such samples (`S001`). *Breaking (samplesheet)*, Changed.
-- **Group labels** of `--coassembly_group_by` / `--multisample_group_by` follow the same rules: give such values a letter. *Breaking (group labels)*, Changed.
-- **`-c` configs naming nf-core processes**: `FASTP`, `PYRODIGAL` and `BAKTA_BAKTA` are now `NFCORE_FASTP`, `NFCORE_PYRODIGAL`, `NFCORE_BAKTA_BAKTA` in `withName` selectors. *Breaking (`-c` configs naming nf-core processes)*, Changed.
-- **GTDB-Tk takes only GTDB R232 data**: delete a cached R220 `databases/gtdbtk/` or pass an R232 directory with `--custom_gtdbtk_db`. *Breaking (GTDB-Tk databases)*, Changed.
+- **`-c` configs naming processes**: in `withName` selectors `FASTP` is now `NFCORE_FASTP`, `FASTP_SINGLETON` is `NFCORE_FASTP_SINGLETON`, and `PRODIGAL_CONTIGS` is replaced by `NFCORE_PYRODIGAL`. `METAWRAP` (now `BINETTE`), `NT_BLASTN` (now `METABULI_CLASSIFY`), `BEDTOOLS` (now `BIN_DEPTH`), `PRODIGAL_BINS` and `DEEPARG_BINS` no longer exist. *Breaking (`-c` configs naming nf-core processes)*, Changed.
+- **GTDB-Tk takes only GTDB R232 data**: delete a cached R220 `databases/gtdbtk/` or pass an R232 directory with `--custom_gtdbtk_db`, and drop `gtdbtk_db: release_220` from params files (only `release_232` is accepted). *Breaking (GTDB-Tk databases)*, Changed.
 - **Databases are stored under `<databases_dir>/<database>/<key>/`**: databases downloaded by 1.1 (no `<key>/` level) are not found; pass them with `--custom_*` or delete them and let the pipeline download again. *Databases are stored once and reused across runs*, Changed.
 - **Bin refinement is Binette** (was MetaWRAP): refined bins are `refined_bins/<sample>_binette_bins/binette_binN.fa`; `--metawrap_completeness` / `--metawrap_contamination` still work, with a warning, as `--bin_min_completeness` / `--bin_max_contamination`. *Breaking (bin refinement)*, Changed.
+- **SemiBin2 bins a co-assembly with a pre-trained model** (was trained on the co-assembly), so its bins change: add `--semibin_coassembly_mode train_self` to keep the 1.1 method. *SemiBin2 bins a co-assembly with a pre-trained model*, Changed.
 - **Contig taxonomy is Metabuli** (was megablast against NCBI nt): `--blast_db`, `--custom_blast_db`, `--taxdump_files` and `--custom_taxdump_files` are removed (a run that passes one stops); use `--custom_metabuli_db` for a local database. *Breaking (contig taxonomy)*, Changed, and *Breaking* (megablast), Removed.
 - **Bin-level ARGs** come from the assembly's DeepARG run split by bin: the per-bin files keep their paths, with other content. *Breaking (bin-level ARGs)*, Changed.
 - **Gene calling output moved** from `05_arg_prediction/contig_level/prodigal/` to `07_functional_annotation/gene_calling/`. *Breaking (output layout)*, Changed.
 - **Co-assembly CheckM2 and GTDB-Tk reports moved** to `04_binning/coassembly/quality/checkm2/` and `04_binning/coassembly/taxonomy/gtdbtk/`. *Breaking (output layout)*, Changed.
+- **Other outputs that moved**: the reads report with the classified fraction is `02_taxonomy/tables/Reads_report_taxonomy.csv` (`01_quality_control/summary/Reads_report.csv` holds the QC counts only); ARGs-OAP's folder is `args_oap/<sample>_args_oap/` (was `<sample>_args_oap_s1_out/`); the blob plots are one per assembly, `<assembly>_Phylum_blob_plot.*` and `<assembly>_ARG_blob_plot.*`. *Two `Reads_report.csv` written to one path*, Fixed; *ARGs-OAP 3.2.4 → 4.0.0* and *Blob plots per assembly*, Changed.
 - **MEGAHIT's unfiltered contigs, bins before Binette**: add `--publish_intermediates` if you use them. *Breaking* (published files), Changed.
 - **`-c` files that size the local pool**: `executor { cpus; memory }` becomes `executor { $local { cpus; memory } }`. *Breaking* (local pool in `-c` files), Changed.
+- **SLURM partition**: `--slurm_queue` has no default any more (was `normal`), so jobs go to the cluster's own default partition; add `--slurm_queue normal` to keep the old one. A task's partition now follows the time it asks for. *SLURM partitions*, Changed.
 - **`--azure_max_vms` is removed**: drop it; `--azure_vm_count` is the size of the Azure pool. *Breaking* (Azure), Changed.
 - **`-profile conda` is removed**: use `docker`, `singularity`, `apptainer` or `podman`. *Breaking* (conda), Removed.
 - **KARGA and KARGVA are removed**: drop `--karga_db`, `--kargva_db`, `--custom_karga_db` and `--custom_kargva_db` from params files; `--read_arg_prediction` now runs ARGs-OAP only (use `--args_oap_prediction`). *Breaking* (KARGA and KARGVA), Removed.
@@ -531,7 +533,7 @@ bold label names the full entry below (search for it).
     staged metadata file) turns each genome profile into a lineage profile
     (`.sylphmpa`), writing a header-only profile for a sample without genomes
   - New `--sylph_db` registry (`gtdb_r232` default: GTDB r232 c200 two-stage
-    `.syl2db`, 19 GB; `gtdb_r226`, `gtdb_r220`), each downloaded with its
+    `.syl2db`, 20 GB; `gtdb_r226`, `gtdb_r220`), each downloaded with its
     sylph-tax metadata by `FORMAT_SYLPH_DB` / `FORMAT_SYLPH_TAXONOMY`
     (`bin/sylph_db_reformat.sh`) into `<databases_dir>/sylph/`;
     `--custom_sylph_db` and `--custom_sylph_taxonomy` (required together,
@@ -712,7 +714,7 @@ bold label names the full entry below (search for it).
   - Shared Pyrodigal gene calling on contigs (one pass feeds both DeepARG and
     functional annotation), published to `07_functional_annotation/gene_calling/`
   - Two-stage eggNOG-mapper v3 annotation (DIAMOND search + orthology-transfer
-    annotation) against the eggNOG 7 database (~44 GB, auto-downloaded;
+    annotation) against the eggNOG 7 database (~46 GB, auto-downloaded;
     `--eggnog_db` / `--custom_eggnog_db`), published to
     `07_functional_annotation/eggnog/`
   - Per-gene abundance quantification with featureCounts over the Pyrodigal
@@ -1182,7 +1184,7 @@ bold label names the full entry below (search for it).
   `--databases_dir` skips them, with any work directory (`[skipping] Stored
   process` in the log); another version goes into its own folder; the files
   are moved out of the work directory, so each database is on disk once
-  (eggNOG 7 ~44 GB, WoLr2 ~94 GB, Metabuli ~110 GB used to exist twice).
+  (eggNOG 7 ~46 GB, WoLr2 ~94 GB, Metabuli ~110 GB used to exist twice).
   Keys: the registry key of each database; DeepARG (unversioned upstream)
   `deeparg/1.0.4`; SUPER-FOCUS `superfocus/<db>/<aligner>`; RGI
   `rgi/<card version>[_wildcard_k<kmer size>]` (`latest` is stored too: the
@@ -1376,10 +1378,10 @@ bold label names the full entry below (search for it).
     classifications were identical on 120 and 219 genomes
 - **Breaking (default taxonomic profiler)**: `--taxonomic_profiler` defaults
   to `sylph` instead of `sourmash`: sylph profile + sylph-tax against GTDB
-  r232. A run that keeps the default now downloads the sylph database (19 GB, plus 5.5 MB of
+  r232. A run that keeps the default now downloads the sylph database (20 GB, plus 5.5 MB of
   sylph-tax metadata) unless `--custom_sylph_db` and
   `--custom_sylph_taxonomy` point at local copies; sourmash runs needed a
-  17 GB GTDB r220 download. Results are not comparable with sourmash runs
+  3.0 GB GTDB r220 download. Results are not comparable with sourmash runs
   (different method, database and GTDB release): set
   `--taxonomic_profiler sourmash` to continue a series of sourmash results.
   On three real samples of 2 M read pairs, `SYLPH_PROFILE` took 15-22 s per
@@ -1722,6 +1724,16 @@ bold label names the full entry below (search for it).
 
 ### Fixed
 
+- **The results summary no longer says that read QC ran when it did not**: with `--quality_control false` the README,
+  LLM guide and report listed "Read QC and host/contaminant removal" as `ran`, because the reads report is written in
+  both modes. The stage now reads `not run`, the Methods say that the input reads were taken as the clean reads, and
+  0 % removed in `samples_qc` is documented as not checked. With QC on, the Methods describe fastp and the host
+  removal, which they did not name before. No table changes.
+- **Documentation checked against the code and a full set of runs before the release**: the MetaBAT2 options
+  `--metabat_minCV` / `--metabat_minCVSum` are mean coverages, not coefficients of variation;
+  `--rgi_min_kmer_coverage` is a number of k-mers; the EC numbers of the contig tables carry an `ec:` prefix the read
+  tables do not have; database sizes, functional annotation costs and quoted error messages are current; the
+  troubleshooting page starts with a table of symptoms.
 - **RGI database guide** (`docs/RGI_WILDCARD_USAGE.md`, roadmap Phase 41c): the commands that build the KMA index once in
   the database made an empty folder with the index's own name beside the four index files.
 - **Quality control runs under Singularity and Apptainer again** (roadmap Phase 41b): `QFILTER` named its ubuntu image

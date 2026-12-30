@@ -140,8 +140,9 @@ stays pending with the reason `PartitionTimeLimit` and the run waits for ever. I
 `--max_cpus` and `--max_memory` must fit the largest node; their defaults are 16 CPUs and
 128 GB.
 
-The download partition must allow 48 h. If its limit is shorter, lower the time of the downloads
-to it in a file passed with `-c`:
+The download partition must allow 48 h, and more for a retry: the second attempt asks for 96 h,
+and so on up to `--max_time`. If its limit is shorter, fix the time of the downloads to that
+limit in a file passed with `-c`:
 
 ```groovy
 process {
@@ -455,7 +456,7 @@ instead (for compute nodes without internet access), see the manual,
 > [`manual.md`](manual.md)); its eggNOG-mapper search peaked at ~80 GB RAM on
 > a real 5-sample co-assembly, so size the instance type / queue for it. The
 > MAG branch (`--mag_level_functional`, Bakta) runs on any engine, and so
-> is the read-level branch (`--read_level_functional woltka`) — but note its
+> does the read-level branch (`--read_level_functional woltka`) — but note its
 > Bowtie2 alignment against WoLr2 needs ≥ 68 GB RAM per task, so size the
 > cloud instance type / queue accordingly. The SUPER-FOCUS read backend
 > (`--read_level_functional superfocus`) also runs on any engine; with

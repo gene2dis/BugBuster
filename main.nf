@@ -64,13 +64,16 @@ def printHelp() {
       --megahit_k_list              MEGAHIT --k-list, e.g. 21,41,61,81,101,121,141 (default: MEGAHIT's own list)
       --megahit_min_count           MEGAHIT --min-count (default: ${params.megahit_min_count})
       --taxonomic_profiler          Profilers, comma-separated: kraken2, sourmash, sylph, motus; or 'none'. The first is the summary's primary (default: ${params.taxonomic_profiler})
+
+      Binning and every contig option below need an assembly (--assembly_mode assembly or coassembly):
       --include_binning             Enable binning and refinement (default: ${params.include_binning})
       --binners                     Comma-separated binners: comebin, semibin, metabat2 (default: ${params.binners})
-      --multisample_binning         MetaBAT2 depth columns from every sample of the group (per-sample assembly; needs metabat2, bwamem3) (default: ${params.multisample_binning})
+      --multisample_binning         MetaBAT2 depth columns from every sample of the group (needs --assembly_mode assembly, --include_binning, metabat2 in --binners and --read_aligner bwamem3) (default: ${params.multisample_binning})
       --multisample_group_by        Column of --sample_metadata: multi-sample binning within each group (default: the whole run)
       --dereplicate_mags            galah + CoverM on the run's refined MAGs; needs --include_binning and >= 2 --binners (default: ${params.dereplicate_mags})
       --dereplicate_ani             ANI (%) for --dereplicate_mags: 95 species, 99 strain (default: ${params.dereplicate_ani})
       --gunc_prediction             GUNC chimerism check of the refined MAGs; needs --include_binning (default: ${params.gunc_prediction})
+
       --args_oap_prediction         Enable ARGs-OAP read-level ARG prediction (SARG) (default: ${params.args_oap_prediction})
       --rgi_prediction              Enable RGI AMR prediction with pathogen-of-origin (default: ${params.rgi_prediction})
       --kmarvel_prediction          Enable K-MARVEL read-level ARG assembly against CARD (default: ${params.kmarvel_prediction})
@@ -84,7 +87,7 @@ def printHelp() {
       --metal_biocide_mags          Metal and biocide resistance genes per refined bin, from the contig hits; needs --include_binning and --metal_biocide_contigs (default: ${params.metal_biocide_mags})
       --metal_biocide_reads         Metal and biocide resistance genes in the reads: ARGs-OAP on PanRes's metal / biocide proteins, copies per cell (default: ${params.metal_biocide_reads})
       --integronfinder_prediction   Integrons on the contigs with IntegronFinder (default: ${params.integronfinder_prediction})
-      --isescan_prediction          IS elements with ISEScan on the contigs with an ARG gene or, with --metal_biocide_contigs, a metal / biocide gene; needs a gene tool on the contigs (default: ${params.isescan_prediction})
+      --isescan_prediction          IS elements with ISEScan on the contigs with an ARG gene or, with --metal_biocide_contigs, a metal / biocide gene; needs --contig_tax_and_arg, --arg_bin_clustering, --amrfinderplus_prediction or --metal_biocide_contigs (default: ${params.isescan_prediction})
       --contig_level_functional     Enable contig-level functional annotation (eggNOG-mapper v3 + run_dbcan) (default: ${params.contig_level_functional})
       --microbecensus               Estimate average genome size for CPGE normalization (contig/read functional branches; default: ${params.microbecensus})
       --functional_cazy             Run run_dbcan CAZy annotation on predicted proteins (functional branch; default: ${params.functional_cazy})
@@ -94,12 +97,18 @@ def printHelp() {
       --woltka_uniq                 Woltka: leave multi-hit reads unassigned instead of dividing them 1/k (default: ${params.woltka_uniq})
       --superfocus_aligner          SUPER-FOCUS search backend: 'diamond', 'mmseqs2' (default: ${params.superfocus_aligner})
       --databases_dir               Where databases are downloaded and reused across runs (default: <output>/../databases)
+      --custom_<database>           Use your own copy of a database instead of downloading it (docs/parameters.md)
+      --custom_host_fasta           Host genome FASTA(s), comma-separated, instead of the human genome
+      --custom_decontamination_index  Pre-built phiX + host index of the chosen --read_aligner
+      --min_read_sample             Drop samples with fewer reads after fastp, R1 + R2 (default: ${params.min_read_sample})
+      --store_clean_reads           Publish the decontaminated reads (default: ${params.store_clean_reads})
+      --semibin_env_model           SemiBin2 model for per-sample assemblies; use 'global' unless the samples are human gut (default: human_gut, with a warning)
 
     \u001B[1;33mResults summary (00_summary/):\u001B[0m
       --results_summary             Tables, Excel workbook, figures, HTML and PDF reports, README and LLM guide of every stage that ran (default: ${params.results_summary})
       --sample_metadata             TSV/CSV with a 'sample' column and any metadata columns (default: none)
-      --summary_group_by            Metadata column that groups samples, e.g. subject (default: none)
-      --summary_order_by            Metadata column that orders samples within a group, e.g. visit (default: none)
+      --summary_group_by            Metadata column that groups samples, e.g. subject; needs --sample_metadata (default: none)
+      --summary_order_by            Metadata column that orders samples within a group, e.g. visit; needs --sample_metadata (default: none)
       --summary_batch_label         Label in the summary's 'batch' column (default: the output directory's name)
       --summary_min_clean_pairs     Flag samples below this many clean read pairs as low depth (default: ${params.summary_min_clean_pairs})
       --summary_min_nonpareil_coverage  Note samples whose Nonpareil coverage is below this, 0-1 (with --nonpareil; default: ${params.summary_min_nonpareil_coverage})
@@ -116,9 +125,9 @@ def printHelp() {
       -profile podman               Run with Podman containers
       -profile apptainer            Run with Apptainer containers
       -profile slurm                Run on a SLURM HPC cluster (combine: slurm,singularity)
-      -profile aws                  Run on AWS Batch (combine: aws,docker)
-      -profile gcp                  Run on Google Cloud Batch (combine: gcp,docker)
-      -profile azure                Run on Azure Batch (combine: azure,docker)
+      -profile aws                  Run on AWS Batch (needs --aws_workdir s3://... or -work-dir)
+      -profile gcp                  Run on Google Cloud Batch (needs --gcp_workdir gs://... or -work-dir)
+      -profile azure                Run on Azure Batch (needs --azure_workdir az://... or -work-dir)
       -profile low_disk             Delete the work dir after a successful run (completed runs not resumable)
       -profile test                 Run with minimal test dataset
 
@@ -126,7 +135,8 @@ def printHelp() {
       --help                        Show this help message
       --version                     Show pipeline version
 
-    For more information, visit: ${workflow.manifest.homePage}
+    This list is a selection. Every option: docs/parameters.md. Guide: docs/manual.md.
+    ${workflow.manifest.homePage}
     """
 }
 
@@ -492,7 +502,7 @@ workflow {
     // databases, where -resume matters most (design doc Q10: warn, stay
     // results-neutral)
     if (workflow.profile.tokenize(',').contains('low_disk') && (flagOn(params.contig_level_functional) || flagOn(params.mag_level_functional) || params.read_level_functional != 'none')) {
-        log.warn "functional annotation under -profile low_disk: the work dir is deleted when the run succeeds, so a completed run cannot be resumed (re-running with changed options repeats the long eggNOG-mapper / read-level steps), and the functional databases (eggNOG 7 ~44 GB, dbCAN ~7.4 GB, Bakta full ~31.9 GB download / light ~1.3 GB, WoLr2 ~94 GB, SUPER-FOCUS DB_90 ~0.7-0.9 GB download, HUMAnN ~71 GB with the full ChocoPhlAn / ~33 GB EC-filtered) are stored at --databases_dir regardless of this profile"
+        log.warn "functional annotation under -profile low_disk: the work dir is deleted when the run succeeds, so a completed run cannot be resumed (re-running with changed options repeats the long eggNOG-mapper / read-level steps), and the functional databases (eggNOG 7 ~46 GB, dbCAN ~7.4 GB, Bakta full ~31.9 GB download / light ~1.3 GB, WoLr2 ~94 GB, SUPER-FOCUS DB_90 ~0.7-0.9 GB download, HUMAnN ~71 GB with the full ChocoPhlAn / ~33 GB EC-filtered) are stored at --databases_dir regardless of this profile"
     }
 
     // databases_dir defaults to <output>/../databases in nextflow.config, after

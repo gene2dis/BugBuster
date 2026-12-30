@@ -42,19 +42,19 @@ gtdbtk	GTDB-Tk	tool	chaumeil2022	PMID 36218463 (GTDB-Tk v2)	Binning, MAG quality
 gtdbtk_db	GTDB (database)	database	parks2026	PMID 41123020 (GTDB R10 paper, newest; pipeline uses R232)	Binning, MAG quality and dereplication
 sylph_db	GTDB (database)	database	parks2026	PMID 41123020 (GTDB R10 paper, newest; pipeline uses R232)	Read-level taxonomic profiling
 mmseqs	MMseqs2	tool	steinegger2017	PMID 29035372	Gene calling and contig-level ARG prediction
-blobtools	BlobTools	tool	laetsch2017	crossref; F1000Research, not in PubMed	Contig taxonomy and viruses
-metabuli	Metabuli	tool	kim2024	PMID 38769467	Contig taxonomy and viruses
+blobtools	BlobTools	tool	laetsch2017	crossref; F1000Research, not in PubMed	Contig taxonomy and mobile elements
+metabuli	Metabuli	tool	kim2024	PMID 38769467	Contig taxonomy and mobile elements
 deeparg	DeepARG	tool	arangoargoty2018	PMID 29391044	Gene calling and contig-level ARG prediction
 amrfinderplus	AMRFinderPlus	tool	feldgarden2021	PMID 34135355	Gene calling and contig-level ARG prediction
 amrfinderplus_database	AMRFinderPlus (database)	database	feldgarden2021	PMID 34135355 (the Reference Gene Catalog); cite the tool	Gene calling and contig-level ARG prediction
 diamond	DIAMOND	tool	buchfink2021	PMID 33828273 (README: v2 paper; 2015 paper only up to v0.9.25)	Gene calling and contig-level ARG prediction
 panres_db	PanRes (database)	database	martiny2024	PMID 38377397 (the paper that introduces PanRes); release 3.0.0 is Zenodo 10.5281/zenodo.24012302	Gene calling and contig-level ARG prediction
-genomad	geNomad	tool	camargo2024	PMID 37735266	Contig taxonomy and viruses
-integronfinder	IntegronFinder	tool	neron2022	PMID 35456751 (IntegronFinder 2.0)	Contig taxonomy and viruses
-isescan	ISEScan	tool	xie2017	PMID 29077810	Contig taxonomy and viruses
-checkv	CheckV	tool	nayfach2021	PMID 33349699 (Nat Biotechnol 2021)	Contig taxonomy and viruses
-checkv_db	CheckV (database)	database	nayfach2021	PMID 33349699; cite the tool	Contig taxonomy and viruses
-hmmer	HMMER	tool	eddy2011	PMID 22039361 (HMMER3; used by CheckV)	Contig taxonomy and viruses
+genomad	geNomad	tool	camargo2024	PMID 37735266	Contig taxonomy and mobile elements
+integronfinder	IntegronFinder	tool	neron2022	PMID 35456751 (IntegronFinder 2.0)	Contig taxonomy and mobile elements
+isescan	ISEScan	tool	xie2017	PMID 29077810	Contig taxonomy and mobile elements
+checkv	CheckV	tool	nayfach2021	PMID 33349699 (Nat Biotechnol 2021)	Contig taxonomy and mobile elements
+checkv_db	CheckV (database)	database	nayfach2021	PMID 33349699; cite the tool	Contig taxonomy and mobile elements
+hmmer	HMMER	tool	eddy2011	PMID 22039361 (HMMER3; used by CheckV)	Contig taxonomy and mobile elements
 pyrodigal	Pyrodigal	tool	larralde2022;hyatt2010	crossref (Pyrodigal JOSS); PMID 20211023 (Prodigal); README asks for both	Gene calling and contig-level ARG prediction
 eggnog-mapper	eggNOG-mapper	tool	cantalapiedra2021	PMID 34597405; no v3 paper found	Functional annotation
 eggnog_db	eggNOG (database)	database	hernandezplaza2023	PMID 36399505 (eggNOG 6.0)	Functional annotation
@@ -76,12 +76,12 @@ metaphlan	MetaPhlAn 4	tool	blancomiguez2023	PMID 36823356	Functional annotation
 superfocus	SUPER-FOCUS	tool	silva2016	PMID 26454280	Functional annotation
 superfocus_db	SUPER-FOCUS (database)	database	silva2016	PMID 26454280; cite the tool	Functional annotation
 superfocus_aligner	SUPER-FOCUS aligner	helper		setting (diamond or mmseqs2), not a tool version	
-metabuli_db	Metabuli RefSeq (database)	database	kim2024	PMID 38769467; no separate database paper	Contig taxonomy and viruses
+metabuli_db	Metabuli RefSeq (database)	database	kim2024	PMID 38769467; no separate database paper	Contig taxonomy and mobile elements
 checkm2_db	CheckM2 (database)	database	chklovski2023	PMID 37500759; cite the tool	Binning, MAG quality and dereplication
 deeparg_db	DeepARG (database)	database	arangoargoty2018	PMID 29391044; cite the tool	Gene calling and contig-level ARG prediction
 humann_db	HUMAnN (database)	database	beghini2021	PMID 33944776; cite the tool	Functional annotation
 kmarvel_db	K-MARVEL CARD (database)	database	alcock2023	PMID 36263822; built from CARD data	
-genomad_db	geNomad (database)	database	camargo2024	PMID 37735266; cite the tool	Contig taxonomy and viruses
+genomad_db	geNomad (database)	database	camargo2024	PMID 37735266; cite the tool	Contig taxonomy and mobile elements
 bioconductor-phyloseq	phyloseq	tool	mcmurdie2013	PMID 23630581	Read-level taxonomic profiling
 bash	Bash	helper		helper	
 gzip	gzip	helper		helper	

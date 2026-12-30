@@ -2,6 +2,23 @@
 
 This guide covers common issues and solutions when running BugBuster.
 
+**Search this page for the words of your error message, or start here:**
+
+| You see | Go to |
+|---------|-------|
+| Exit status 137, or a killed task | [Out of memory](#out-of-memory-a-task-fails-with-exit-status-137) |
+| Exit status 132, `Illegal instruction` | [CPU without AVX2](#a-bwamem3_-task-fails-with-illegal-instruction-exit-status-132) |
+| `BWAMEM3_BUILD_COMBINED` fails | [Index build](#process-bwamem3_build_combined-failed) |
+| `invalid input values have been detected` | [Unrecognised parameter](#unrecognised-parameter) |
+| `Process requirement exceeds available CPUs` | [Raised limits](#process-requirement-exceeds-available-cpus-or-memory-or-raised-limits-seem-ignored) |
+| `Unrecognized config option 'executor.$local.cpus'` | [Harmless warning](#warn-unrecognized-config-option-executorlocalcpus-or-memory-at-launch) |
+| `md5 mismatch`, `FAILED` | [Checksum](#database-checksum-mismatch) |
+| `[skipping] Stored process`, then missing files | [Stored database](#a-stored-database-is-incomplete-outdated-or-a-placeholder) |
+| `SKIPPED.txt`, empty bin tables | [No bins](#no-bins-empty-bin-tables-skippedtxt-instead-of-bins) |
+| A SLURM job fails or hits its time limit | [SLURM](#slurm-a-job-fails-or-is-killed-at-its-time-limit) |
+
+A launch message of the form `--<option> requires ...` names what to add to the command.
+
 ## Table of Contents
 
 - [Installation Issues](#installation-issues)
@@ -136,37 +153,25 @@ group.
 
 **Error:**
 ```
-* --<name>: expected type: ... (unrecognised parameter)
+The following invalid input values have been detected:
+
+* --<name>: <value>
 ```
-or a validation error naming a parameter you passed.
 
 **Solution:**
-- Parameters are validated against `nextflow_schema.json` at startup; any parameter the pipeline does not declare aborts the run
+- Parameters are validated against `nextflow_schema.json` at startup; any parameter the pipeline does not declare stops the run
 - Check the spelling against [`parameters.md`](parameters.md)
 - If you are following instructions written for an older release, the parameter may have been removed or renamed (e.g. `--kraken_db_used`, `--sourmash_db_name`, `--validationShowHiddenParams`, `--enable_work_cleanup`, and all `--mmseqs_*` parameters no longer exist; `--bbmap_lenght` is now `--bbmap_length`; `--custom_phiX_index` and `--custom_bowtie_host_index` were replaced by `--custom_decontamination_index` / `--custom_phiX_fasta` / `--custom_host_fasta`)
-
-### `--<option> false` is ignored, or a launch check fires for an option you turned off
-
-**Symptoms (older pipeline versions on Nextflow 26.04 or newer):** a branch runs although
-you passed `--<option> false`, or the launch fails with a dependency check such as
-`--include_binning requires an assembly` for an option you set to `false`; a numeric option
-such as `--min_read_sample 1000` fails with `Cannot compare java.lang.Integer ... with
-java.lang.String`.
-
-**Cause:** since Nextflow 26.04 every command-line parameter reaches the pipeline as text
-(`false` is the string `"false"`), and the parameter schema check does not convert it. Nextflow
-25.10 still converted these values itself.
-
-**Solution:** fixed in the current release, which reads every on/off option and numeric
-comparison in a way that works on both Nextflow versions. On an older release, omit the flag
-instead of passing `false` (all on/off options except `--quality_control`, `--nonpareil`, `--microbecensus`,
-`--functional_cazy`, `--rgi_include_wildcard`, `--results_summary` and `--azure_delete_pools`
-are off by default),
-or set the values in a `-params-file` YAML, where `false` and numbers keep their types.
 
 ---
 
 ## Resource Errors
+
+### `WARN: Unrecognized config option 'executor.$local.cpus'` (or `.memory`) at launch
+
+Harmless, nothing to do. Nextflow 26.04 prints it for the setting that limits the CPUs and
+memory a local run uses in total (`conf/base.config`). It does not mean that `--max_cpus` or
+`--max_memory` was ignored.
 
 ### Out of memory: a task fails with exit status 137
 
@@ -202,8 +207,9 @@ scheduler for using more memory than it requested.
 
 3. Use a larger instance type (cloud) or node (HPC)
 
-A process that runs out of memory is retried twice with more memory each time
-(exit statuses 130-145 and 104). MEGAHIT reports running out of memory as 137
+A process that runs out of memory is retried up to twice, with more memory each time up to
+`--max_memory` (exit statuses 130-145 and 104). GTDB-Tk, the eggNOG-mapper search and Woltka
+are not repeated once they are at `--max_memory`. MEGAHIT reports running out of memory as 137
 too (`bin/megahit_run.sh`), and its graph build is held to 90% of the task
 memory. MEGAHIT takes the minimum a step needs even above that budget, so a
 deep co-assembly can still need a larger request: its log
@@ -491,11 +497,10 @@ FATAL: Unable to pull docker://quay.io/biocontainers/...
 
 **Solution:**
 1. Check network connectivity
-2. Set cache directory:
-   ```bash
-   export SINGULARITY_CACHEDIR=/path/to/cache
-   export NXF_SINGULARITY_CACHEDIR=/path/to/cache
-   ```
+2. Keep the images on a disk with room, shared by all nodes: `--singularity_cache /path/to/cache`
+   (Singularity and Apptainer). With `-profile slurm` the default is `~/.singularity/cache`,
+   often too small a quota. The engine's own build cache moves with `SINGULARITY_CACHEDIR` or
+   `APPTAINER_CACHEDIR`.
 
 3. Increase pull timeout in config:
    ```groovy
@@ -564,12 +569,6 @@ clears a stale one). Offline hosts can load the image from a saved archive
 (`docker save` / `docker load`). Alternatively run with `-profile apptainer` or
 `-profile singularity`, which use the official eggNOG-mapper Apptainer image.
 
-> Related: the official eggNOG-mapper Apptainer image ships without `procps`,
-> which would normally abort Nextflow tasks with `Command 'ps' required by
-> nextflow to collect task metrics cannot be found`. The pipeline works around
-> this with a delegating `ps` shim in `bin/` — do not remove `bin/ps` while the
-> singularity/apptainer path uses that image (the docker image includes `ps`).
-
 ### EGGNOG_MAPPER_ANNOTATE fails with "the installed eggNOG-mapper _parse_ogs_string is not the v3.0.0-beta6 method"
 
 **Cause:** the annotate step runs eggNOG-mapper through `bin/emapper_ogs_fix.py`,
@@ -582,11 +581,9 @@ function, and only after checking that the installed code is exactly the
 beta6 version it was written for. This error means the eggNOG-mapper image
 was changed to a different version.
 
-**Solution:** this only happens if the eggNOG-mapper container was changed
-(e.g. a custom `process.container` override, or a pipeline update to a newer
-eggNOG-mapper). Use the pinned image, or — when updating eggNOG-mapper —
-check whether issue #620 is fixed in the new version and update or remove
-`bin/emapper_ogs_fix.py` accordingly.
+**Solution:** go back to the pinned image (remove the `process.container` override
+from your `-c` file). Maintainers who update eggNOG-mapper: see
+[CONTRIBUTING.md](../CONTRIBUTING.md#updating-a-tool-the-pipeline-patches-or-parses).
 
 ---
 
@@ -604,13 +601,12 @@ ERROR: WildCARD annotation file not created; rgi wildcard_annotation's log:
 **Solutions:**
 1. Ensure the WildCARD files are decompressed (`gunzip *.gz`): this path passes the
    directory to `rgi wildcard_annotation` as is
-2. Check that the CARD and WildCARD downloads are the same CARD release:
+2. Use a CARD and a WildCARD downloaded at the same time. CARD's version is in `card.json`:
    ```bash
-   # CARD version
    python3 -c "import json; print(json.load(open('/path/to/card_database/card.json'))['_version'])"
-   # WildCARD version
-   grep "version" /path/to/wildcard/index-for-model-sequences.txt
    ```
+   The WildCARD index file carries no version: if you do not know when yours was
+   downloaded, download both again.
 3. Verify that `index-for-model-sequences.txt` exists in the WildCARD directory
 4. The task copies both directories into its work directory (tens of GB with a large
    WildCARD download): keep space there, or load the database once by hand and pass it
@@ -626,9 +622,7 @@ placed on a reference (well under 1% of a metagenome), and with `--clean`, which
 when the task ends. With bowtie2 and bwa the tables are those of an unfiltered run. With KMA the kept reads
 are also grouped by name, so that `samtools fixmate` (RGI 6.0.8) pairs every mate pair: the Mate Pair Linkage
 columns are filled in, and an unmapped mate is not counted as a read "with flanking sequence" (as in RGI
-6.0.3), where an unfiltered run would count some, in an order that changes between runs. Runs made before this fix (BugBuster 2.0.0dev, October 2026) needed about 400 bytes per clean
-read on disk per running task and kept the files afterwards: delete the `*.temp.*` files of finished
-`RGI_BWT` task directories, or the whole `work/` once the run is done.
+6.0.3), where an unfiltered run would count some, in an order that changes between runs.
 
 ### RGI_BWT fails: "KMA failed", "bowtie2 failed" or "not the 6.0.8 method"
 
@@ -638,8 +632,8 @@ whole read table in memory), and checks that the aligner succeeded. Its messages
 
 - **"KMA failed (exit status N)":** the alignment failed (status 2: a missing or incomplete KMA index in
   `localDB/`; 137: killed, usually out of memory, retried with more memory). RGI itself ignored this and
-  reported the sample as having no hits. KMA 1.4.9 (RGI 6.0.3's image) could exit 95 after a successful
-  run, so 95 is still accepted when KMA has written its result table.
+  reported the sample as having no hits. Exit status 95 is
+  accepted when KMA has written its result table.
 - **"bowtie2 failed" / "bwa failed (exit status N)"** (`--rgi_aligner bowtie2|bwa`): the alignment
   failed, usually a missing or incomplete index in the task's `localDB/`.
 - **"filtering the KMA SAM failed"** (or the bowtie2/bwa SAM): the filter, or for KMA the sort that groups
@@ -653,8 +647,7 @@ whole read table in memory), and checks that the aligner succeeded. Its messages
 
 `RGI_KMER` runs `rgi kmer_query` through `bin/rgi_kmer_kma_fix.py`. That wrapper
 fixes an RGI bug that made the task hang forever: the run waited for a worker
-that had died. (It also fixed RGI 6.0.3's reading of KMA BAMs, which RGI 6.0.8
-does correctly.) It also stops a run that takes too long. Its messages:
+that had died. It also stops a run that takes too long. Its messages:
 
 - **"an rgi kmer_query worker was killed by signal 9 (out of memory?)" (exit 137):**
   a worker ran out of memory. Each worker is a copy of the process holding the
@@ -783,19 +776,15 @@ file's column header against that layout. Silently misparsing a shifted column
 into the wrong ontology would corrupt every downstream table, which is exactly
 what this refuses to do.
 
-**Solution:** this error appears when the pinned eggNOG-mapper version and the
-aggregation script get out of sync (for example after re-pinning the eggNOG
-modules to a newer release without updating the parser). Re-verify the new
-version's column layout on real output, then update `KNOWN_EMAPPER_VERSIONS`
-and, if the columns changed, `EXPECTED_ANNOTATION_COLUMNS` in
-`bin/aggregate_functions.py` — and extend
-`tests/bin/test_aggregate_functions.sh` for the new layout. Do not bypass the
-check by editing the annotations file.
+**Solution:** with the pipeline's own images this should not happen. If you replaced
+an image (`process.container` in a `-c` file), go back to the pinned one. Otherwise
+report it with the full message ([Reporting bugs](#reporting-bugs)); do not edit the
+annotations file. The same goes for `PFAMs value '<X>' is not ...`, `COG_category value
+'<X>' is neither category letters nor a COG id` and, for run_dbcan, `overview column
+header does not match the verified run_dbcan v5 layout ...` or `run_dbcan version '<X>'
+is not among the layouts ...`. Maintainers:
+[CONTRIBUTING.md](../CONTRIBUTING.md#updating-a-tool-the-pipeline-patches-or-parses).
 
-Two related guards protect the term parsing (design: never misparse silently):
-`PFAMs value '<X>' is not '<pfam_name>_<start>_<end>'` and
-`COG_category value '<X>' is neither category letters nor a COG id` mean the
-eggNOG-mapper output format changed — re-verify before extending the parser.
 `COG id '<X>' is not in the --cog-def table` means the COG definitions table
 (`--cog_db` / `--custom_cog_db`) is older than the eggNOG database's COG ids:
 use a COG release that covers them (the default `cog-24` covers all of eggNOG 7).
@@ -805,20 +794,9 @@ The Woltka read backend has the matching guard in `WOLTKA_CLASSIFY`:
 table ... and is not a known WoLr2 defect` means the WoL database and the COG
 table do not match — the default `cog-24` covers every WoLr2 COG id except nine
 known defects of that release, which are skipped with a `WARNING: ... known WoLr2
-defects` line in the task log (expected, not an error). A different WoL release or
-COG table must be re-checked together before extending the skip-list
-(`WOLR2_UNMAPPABLE_COGS` in `bin/woltka_function_profile.py`). `Pfam accession
+defects` line in the task log (expected, not an error). `Pfam accession
 <X> ... has no entry in function/pfam/pfam_name.txt` and `Pfam name <X> is shared
 by ...` mean the WoL Pfam maps are incomplete or from a mismatched release.
-
-The same guard exists for the run_dbcan overview (`overview column header does
-not match the verified run_dbcan v5 layout ...` / `run_dbcan version '<X>' is
-not among the layouts ...`): after re-pinning the `RUN_DBCAN` module, re-verify
-the overview columns on real output and update `KNOWN_DBCAN_VERSIONS` and, if
-needed, `DBCAN_OVERVIEW_COLUMNS` in `bin/aggregate_functions.py`, plus the
-harness tests.
-
----
 
 ### `--mag_level_functional` rejected at launch
 
@@ -928,14 +906,6 @@ MicrobeCensus output: there the affected sample has an empty
 `abundance_cpge` in `read_function_abundance.tsv` and
 `cpge_status = unavailable` in `read_sample_summary.tsv`, while its native read
 counts are complete.
-
-**Note:** MicrobeCensus is invoked through `bin/run_microbe_census_py3fix.py`.
-Both published biocontainers of the unmaintained upstream tool are broken
-(the Python-3 image lacks an unreleased upstream str/bytes fix — upstream
-issue #32 — and the Python-2 image cannot load its bundled RAPsearch2
-binary); the shim patches the one broken function in the pinned Python-3
-image and delegates everything else to the stock tool. Do not remove the shim
-while the pin is `microbecensus:1.1.1--pyhca03a8a_2`.
 
 ### WOLTKA_ALIGN runs out of memory / is killed
 
@@ -1130,8 +1100,9 @@ Placeholder files from `-stub` runs are kept apart under
 ### Database checksum mismatch
 
 **Symptom:** a database task fails with
-`ERROR: md5 mismatch for <file> (...) - corrupt or truncated download`, or `md5sum -c`
-reports the file as `FAILED` (geNomad, GUNC, PanRes, K-MARVEL's CARD tarball).
+`ERROR: md5 mismatch for <file> (...)`, `md5sum -c` reports the file as `FAILED`
+(geNomad, GUNC, mOTUs, K-MARVEL's CARD tarball), or a download has another size than
+expected, `... is <N> bytes, expected <M>` (CheckV, mOTUs).
 
 **Solution:**
 1. Re-run with `-resume`: the task downloads the file again (a failed task stores nothing
@@ -1201,6 +1172,13 @@ directly contains `markers/`, `skani/`, `taxonomy/`, ...).
 ---
 
 ## Taxonomy and Contig Classification Issues
+
+### A NONPAREIL task fails and the run goes on, or the `nonpareil_*` columns are empty
+
+By design, a Nonpareil failure does not stop the run: the sample only lacks its coverage
+estimate. The reason is in the task's `.command.log`, in the work directory that the
+Nextflow log names. `--nonpareil false` turns the step off. See the
+[manual, section 7.3](manual.md#73-quality-control-sequencing-coverage-and-taxonomy).
 
 ### Sylph: Classified is 1.0, or TAXONOMY_PHYLOSEQ fails with "No sylph genomes in any sample"
 
@@ -1326,12 +1304,17 @@ host only. With `--custom_host_fasta`, allow ~24 GB per Gbp of combined genome. 
 
 For other failures, check the FASTA files as for BOWTIE2_BUILD_COMBINED below.
 
-### BWAMEM3_DECONTAMINATE fails with "no bwa-mem3/bwa-mem2 index", or a Bowtie2 index is rejected at launch
+### The launch stops: "--read_aligner ... needs --custom_decontamination_index to be a directory with ..."
 
-`--custom_decontamination_index` points to a Bowtie2 index (`*.bt2`), for
-example one built by an earlier release, where bowtie2 was the default. Add
-`--read_aligner bowtie2` to keep using it, or point the option at a bwa-mem3
-index (`*.bwt.2bit.64`).
+The index was built for the other aligner, or the path is not the index folder.
+
+- **It holds a Bowtie2 index** (`*.bt2`, for example one built by an earlier release, where
+  bowtie2 was the default): add `--read_aligner bowtie2`, or point the option at a bwa-mem3
+  index (`*.bwt.2bit.64`).
+- **It holds a bwa-mem3 or bwa-mem2 index**: drop `--read_aligner bowtie2`, or point the option
+  at a Bowtie2 index.
+- **The message names neither**: the folder holds no index. Give the folder, not a file or a
+  prefix.
 
 ### Process BOWTIE2_BUILD_COMBINED failed
 
@@ -1371,8 +1354,7 @@ index (`*.bwt.2bit.64`).
 
 `custom_host_fasta` takes a **comma-separated string**, not a YAML list; spaces
 around the commas are ignored, and the paths themselves may not contain commas
-or spaces. Earlier versions read the whole string as one path, so a list failed
-with a missing-file error.
+or spaces.
 
 ```yaml
 # Correct - comma-separated string
@@ -1491,13 +1473,15 @@ authorization error from Azure Batch or Azure Storage.
 
 ### No bins: empty bin tables, `SKIPPED.txt` instead of bins
 
-**Symptom:** the run succeeds, but `04_binning/` has no bins. A bin folder holds
-only `SKIPPED.txt`, and `pipeline_info/binners_without_bins.tsv` lists the binners
-that gave none, with the reason. The bin tables (`Mag_quality_summary.csv`,
+**Symptom:** the run succeeds, but `04_binning/` has no bins. A bin folder holds only
+`SKIPPED.txt` (or `FAILED.txt`, when COMEBin failed on every attempt) with the reason. When
+a binner gave no bins, the log warns `<binner> gave no bins for <assembly>: ...` and
+`pipeline_info/binners_without_bins.tsv` lists it. When the binners gave bins but Binette
+kept none, that file is not written: read the `SKIPPED.txt` under `refined_bins/`. The bin tables (`Mag_quality_summary.csv`,
 `MAGs_tax_summary.csv`, `Bin_summary.csv`) have a header and no rows, the plots
 say "No bins were assessed" / "No MAGs were classified", and the log shows
 warnings such as `all CheckM2 quality reports are empty` or
-`No refined bins for coassembly: skipping bin depth`.
+`No refined bins for <assembly>: skipping bin depth` (or `skipping GUNC`).
 
 **Cause:** binning found nothing usable on this data. This is common for
 host-dominated or shallow samples, where little microbial DNA is left after
@@ -1512,6 +1496,9 @@ host removal:
 - `No contig reaches MetaBAT2's minimum contig length (--metabat_minContig) - MetaBAT2 skipped`:
   the assembly has contigs, but none of `--metabat_minContig` bp (2500 by
   default), and MetaBAT2 cannot run without one.
+- `COMEBIN skipped: insufficient contigs (<N> < 10)`: COMEBin needs at least 10 contigs.
+- `COMEBIN failed on every attempt (last exit status <N>)`: COMEBin itself failed; the run
+  goes on with the other binners.
 
 An assembly with no contig at all after the length filter (every contig below
 `--bbmap_length`) goes no further: the log warns `Assembly <id> (...) has no
@@ -1542,39 +1529,11 @@ contaminated MAGs.
 2. Verify process exit status in trace file
 3. Re-run with `-resume`
 
-### `-resume` re-runs a summary or batch step that already finished
-
-**Symptom (older pipeline versions):** a resumed run that changed nothing still re-runs a step
-that combines many samples. The steps affected were the co-assembly (`MEGAHIT` / its read
-alignment), `METAWRAP` (since replaced by Binette), `CHECKM2_BATCH`, `GTDB_TK_BATCH`, or one of the report steps (reads,
-taxonomy, ARG, RGI and bin reports).
-
-**Cause:** these steps received their inputs in the order the upstream tasks happened to
-finish, which can differ between runs and changes the step's cache key.
-
-**Solution:** fixed in the current release; inputs are now passed in a fixed order (by sample).
-After upgrading, an existing run may re-run each of these steps once on its next `-resume`,
-then stays fully cached. Note that MEGAHIT itself is not byte-reproducible with several
-threads (a re-run can differ in a handful of contigs), so a co-assembly that re-runs is not
-expected to be identical to the previous one.
-
 ---
 
 ## Debug Mode
 
-### Enable verbose logging
-
-```bash
-nextflow run main.nf \
-    -profile docker \
-    --input samplesheet.csv \
-    --output ./results \
-    -with-trace \
-    -with-report \
-    -with-timeline \
-    -with-dag \
-    -dump-channels
-```
+### Find out why `-resume` re-runs a task
 
 For a `-resume` that re-runs tasks it should reuse, add the `debug` profile
 (`-profile docker,debug`): it keeps the work directory, dumps each task's hash inputs to
@@ -1621,7 +1580,7 @@ nextflow run main.nf -profile docker --input samplesheet.csv --output ./results 
 
 - [ ] Using the latest pipeline version
 - [ ] Samplesheet exists and is formatted correctly (`sample,r1,r2,s` header)
-- [ ] FASTA/FASTQ files exist and paths are absolute
+- [ ] FASTA/FASTQ files exist (a relative path is read from the launch directory)
 - [ ] Sufficient disk space and memory allocated
 - [ ] YAML syntax is correct (lists such as `custom_host_fasta` and `binners` are comma-separated strings)
 - [ ] Work directory exists (for `-resume`)

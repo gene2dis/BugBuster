@@ -667,3 +667,13 @@ martiny2024:
   number: "3"
   pages: "btae086"
   doi: "10.1093/bioinformatics/btae086"
+nurk2022:
+  type: "article"
+  author: "Nurk, Sergey and Koren, Sergey and Rhie, Arang and Rautiainen, Mikko and others"
+  title: "The complete sequence of a human genome"
+  journal: "Science"
+  year: 2022
+  volume: "376"
+  number: "6588"
+  pages: "44--53"
+  doi: "10.1126/science.abj6987"
