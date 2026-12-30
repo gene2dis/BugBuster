@@ -107,7 +107,7 @@ What this means in practice:
 > `low_disk` neither deletes nor shrinks them, and a later run (including another
 > `low_disk` run, with a new work dir) reuses them without downloading again.
 > The functional annotation branches in
-> particular add large permanent databases (eggNOG 7 ~44 GB, dbCAN ~7.4 GB,
+> particular add large permanent databases (eggNOG 7 ~46 GB, dbCAN ~7.4 GB,
 > Bakta full ~31.9 GB / light ~1.3 GB download, WoLr2 ~94 GB for the
 > read-level Woltka branch, SUPER-FOCUS DB_90 ~0.7-0.9 GB download for the
 > read-level SUPER-FOCUS branch, HUMAnN ~71 GB with the full ChocoPhlAn or

@@ -48,15 +48,18 @@ TABLE_DOCS = {
         "description": "One row per sample: read pairs per step, depth flags, taxonomy and ARG counts, and the "
                        "functional and cell-count estimates of the stages that ran.",
         "columns": SAMPLE_KEY + [
-            ("raw_pairs, qc_pass_pairs, clean_pairs", "read pairs before QC, after fastp, after host/contaminant "
-                                                      "removal (Reads_report.csv counts single reads; these are "
-                                                      "reads / 2). clean_pairs is blank for a sample "
-                                                      "--min_read_sample dropped after fastp"),
+            ("raw_pairs", "read pairs before QC (Reads_report.csv counts single reads; this is reads / 2, as in the "
+                          "next two columns)"),
+            ("qc_pass_pairs", "read pairs after fastp; equal to raw_pairs with --quality_control false"),
+            ("clean_pairs", "read pairs after host/contaminant removal; equal to raw_pairs with --quality_control "
+                            "false. Blank for a sample --min_read_sample dropped after fastp"),
             ("classified_fraction", "fraction of reads the taxonomic profiler classified (sylph: skewed upward when "
                                     "--sylph_read_seq_id is not set and many reads come from genomes absent from "
                                     "the database)"),
-            ("pct_removed_qc, pct_removed_decontam, pct_clean", "% of raw read pairs removed by fastp, removed by "
-                                                                "host/contaminant filtering, and kept"),
+            ("pct_removed_qc", "% of raw read pairs removed by fastp (0 with --quality_control false: not checked)"),
+            ("pct_removed_decontam", "% of raw read pairs removed by host/contaminant filtering (0 with "
+                                     "--quality_control false: not checked)"),
+            ("pct_clean", "% of raw read pairs kept"),
             ("low_depth", "clean_pairs below --summary_min_clean_pairs: absence calls in this sample are not "
                           "informative. Blank when the sample has no read count (it is in other tables of its "
                           "results directory but not in Reads_report.csv), so its depth is unknown"),
@@ -1462,8 +1465,9 @@ STAGE_PITFALLS = {
                            "samples per cell (copies_per_cell); do not add these copies to the SARG or CARD "
                            "figures, and do not compare them with the contig-level gene counts.",
     "isescan": "ISEScan (arg_contig_is_elements, arg_contig_mobile arg_genes_near_is, the contig table's is_* columns) "
-               "runs on the contigs that carry an ARG gene only, so arg_contig_is_elements is no census of the "
-               "assembly's IS elements. Its E-value cutoffs depend on how much sequence it searches: elements near "
+               "runs on the contigs that carry an ARG gene (with --metal_biocide_contigs, also a metal or biocide "
+               "resistance gene), and arg_contig_is_elements lists those of the ARG-bearing contigs only, so it is no "
+               "census of the assembly's IS elements. Its E-value cutoffs depend on how much sequence it searches: elements near "
                "the cutoff, and its complete / partial call (is_nearest_type), can change with the set of contigs, "
                "which depends on the ARG tools that ran. Some DeepARG 'vanS' calls (best hit AY082011.1.gene2.p1) "
                "lie inside IS200/IS605 elements and look like their transposases: they make up many of the genes "
@@ -1573,7 +1577,7 @@ def readme_blocks(ctx):
     blocks += [("h", 2, "Samples"),
                ("ul", [f"{s['n_samples']} samples; {s['n_low_depth']} below {ctx['min_pairs']:,} clean read pairs "
                        "(low depth: absence there is unknown, NA_low_depth)"]
-                + [f"{n} samples with >= {m:,} clean read pairs" for m, n in s.get("depth_marks", [])])]
+                + [f"{plural(n, 'sample')} with >= {m:,} clean read pairs" for m, n in s.get("depth_marks", [])])]
     if s.get("arg_methods"):
         m = [f"CARD-based ARG methods: {', '.join(s['arg_methods'])}; the ARG matrices and figures use "
              f"**{s.get('arg_primary', '')}**."]
@@ -1764,7 +1768,8 @@ def llm_guide(ctx):
             "`sarg_copies_per_cell` (ARGs-OAP, SARG); never add the two.",
             "- A functional term across samples: `tables/function_read_<ontology>.tsv` (CPGE when available), or "
             "`tables/function_read_long.tsv` filtered by `ontology` and `accession`; the contig-level profile is "
-            "`tables/function_contig_<ontology>.tsv` / `function_contig_long.tsv` (never mix the two).",
+            "`tables/function_contig_<ontology>.tsv` / `function_contig_long.tsv` (never mix the two; EC numbers are "
+            "`ec:1.1.1.1` in the contig tables and `1.1.1.1` in the read tables).",
             "- Good-quality genomes: `tables/mags.tsv` with `quality_tier == 'high'` (or 'medium'), lineage in "
             "`phylum` ... `species`; their depth per sample in `tables/mag_abundance.tsv` (`pct_sample_bases`).",
             "- One genome per species across the run's samples (--dereplicate_mags): `tables/mag_clusters.tsv` rows "

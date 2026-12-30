@@ -235,6 +235,8 @@ def load_reads_report(root):
     # mOTUs as the primary profiler: the marker-gene inserts its profile rests on
     if MOTUS_INSERTS_COLUMN in df.columns:
         out["motus_marker_inserts"] = pd.to_numeric(df[MOTUS_INSERTS_COLUMN], errors="coerce").astype("Int64")
+    # with --quality_control false the report only counts the input reads: one step, and no read QC ran
+    out.attrs["qc_ran"] = len(steps) > 1
     return out
 
 
@@ -539,6 +541,12 @@ def method_notes(ctx):
         # merged results directories: a stage that ran in only some of those it applies to
         return " (in the results directories where it ran)" if partial.get(key) else ""
 
+    if "qc" in ran:
+        notes.append(f"Read QC{where('qc')}: fastp trims and filters the reads, and the pairs that align to the host "
+                     "or phiX genome are removed; the reads left are the clean reads every later step uses.")
+    elif any(b["reads"] is not None for b in ctx["batches"]):
+        notes.append("Read QC and host removal did not run (--quality_control false): the input reads are taken as "
+                     "the clean reads, so 0 % removed in samples_qc and qc_read_fate means not checked, not clean.")
     if s.get("nonpareil"):
         notes.append("Sequencing coverage: Nonpareil in k-mer mode on R1 of each sample's clean reads, with the "
                      "Nonpareil R package's curve fit (samples_qc nonpareil_coverage, nonpareil_diversity and "
@@ -671,8 +679,10 @@ def method_notes(ctx):
                      "--local-max search is not used: it adds weak CALIN calls that change with the assembly.")
     if "arg_contig_is_elements" in t or ("arg_contig_mobile" in t and "arg_genes_near_is" in t["arg_contig_mobile"][0]):
         notes.append(f"IS elements: ISEScan{where('isescan')} on the contigs that carry an ARG gene (DeepARG or "
-                     "AMRFinderPlus), not on whole assemblies (arg_contig_is_elements); each ARG gene's nearest IS "
-                     "element on its contig and the distance are in the contig table, and arg_contig_mobile counts "
+                     "AMRFinderPlus)"
+                     + (" or a metal or biocide resistance gene" if "metal_biocide_contigs" in ran else "")
+                     + ", not on whole assemblies (arg_contig_is_elements, the ARG-bearing contigs); each ARG "
+                     "gene's nearest IS element on its contig and the distance are in the contig table, and arg_contig_mobile counts "
                      f"the ARG genes within {IS_NEAR_KB} of one (arg_genes_near_is). ISEScan's E-value "
                      "cutoffs depend on how much sequence it searches, so elements near the cutoff, and its "
                      "complete / partial call, can change with the set of contigs.")
@@ -870,7 +880,8 @@ def main(argv=None):
             seen[s] = str(root)
         versions = load_versions(root)
         processes = parse_versions(versions)
-        found = {k for k, v in (("qc", reads is not None), ("taxonomy", taxonomy is not None), ("kmarvel", kran),
+        found = {k for k, v in (("qc", reads is not None and reads.attrs["qc_ran"]),
+                                   ("taxonomy", taxonomy is not None), ("kmarvel", kran),
                                 ("rgi", rgi_ran), ("args_oap", sarg_ran), ("read_functional", func is not None),
                                 ("microbecensus", not mc.empty), ("contig_arg", contig_args is not None),
                                 ("genomad", has_genomad(contig_args)), ("assembly", assembly is not None),
@@ -1639,6 +1650,7 @@ def main(argv=None):
         # merged results directories: a stage that ran in only some of those that have the stage it belongs to
         "metal_biocide_missing": mb_missing,
         "partial": {
+            "qc": any(b["reads"] is not None and "qc" not in b["found"] for b in batches),
             "bbnorm": any(b["assembly"] is not None and "bbnorm" not in b["found"] for b in batches),
             "groups": any(b["assembly"] is not None and not b["assembly"]["groups"] for b in batches),
             "multisample": any(b["mags"] is not None and "multisample" not in b["found"] for b in batches),

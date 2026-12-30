@@ -76,13 +76,13 @@
                     "pattern": "^(none|(kraken2|sourmash|sylph|motus)(,(kraken2|sourmash|sylph|motus))*)$",
                     "errorMessage": "must be kraken2, sourmash, sylph or motus, a comma-separated list of them without spaces (sylph,kraken2), or 'none' on its own",
                     "description": "Taxonomic profiler(s) at read level: kraken2, sourmash, sylph or motus, several as a comma-separated list without spaces (sylph,kraken2), or 'none'.",
-                    "help_text": "Every listed profiler runs and keeps its own outputs under 02_taxonomy, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: the summary's samples_qc taxonomy columns, read fate and overview use it, and its tables keep the taxonomy_* names (the others get taxonomy_<profiler>_*). A profiler listed twice stops the launch. Default 'sylph' (since 2.0.0; before, 'sourmash'): sylph profile + sylph-tax against GTDB r232 (--sylph_db; the default database is a 19 GB download, or pass --custom_sylph_db with --custom_sylph_taxonomy). Results from different profilers or databases are not comparable; set --taxonomic_profiler sourmash to continue a series of sourmash runs. 'motus' is mOTUs 4 (marker genes, GTDB R226 taxonomy; --motus_db, a 5.55 GB download, or --custom_motus_db): its classified fraction is a share of marker-gene inserts, not of reads, and a profile resting on few marker inserts is low-confidence.",
+                    "help_text": "Every listed profiler runs and keeps its own outputs under 02_taxonomy, its own summary tables and its own report section; nothing is combined across profilers. The first listed is the primary one: the summary's samples_qc taxonomy columns, read fate and overview use it, and its tables keep the taxonomy_* names (the others get taxonomy_<profiler>_*). A profiler listed twice stops the launch. Default 'sylph' (since 2.0.0; before, 'sourmash'): sylph profile + sylph-tax against GTDB r232 (--sylph_db; the default database is a 20 GB download, or pass --custom_sylph_db with --custom_sylph_taxonomy). Results from different profilers or databases are not comparable; set --taxonomic_profiler sourmash to continue a series of sourmash runs. 'motus' is mOTUs 4 (marker genes, GTDB R226 taxonomy; --motus_db, a 5.55 GB download, or --custom_motus_db): its classified fraction is a share of marker-gene inserts, not of reads, and a profile resting on few marker inserts is low-confidence.",
                     "fa_icon": "fas fa-sitemap"
                 },
                 "include_binning": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Enable metagenomic binning and refinement steps.",
+                    "description": "Enable metagenomic binning and refinement. Requires an assembly.",
                     "fa_icon": "fas fa-th"
                 },
                 "args_oap_prediction": {
@@ -102,7 +102,7 @@
                 "contig_tax_and_arg": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Enable contig-level taxonomy and ARG prediction: Metabuli classifies the contigs, BlobTools makes the contig tables and plots, DeepARG predicts the ARGs.",
+                    "description": "Enable contig-level taxonomy and ARG prediction: Metabuli classifies the contigs, BlobTools makes the contig tables and plots, DeepARG predicts the ARGs. Requires an assembly.",
                     "fa_icon": "fas fa-microscope"
                 },
                 "contig_level_functional": {
@@ -121,20 +121,20 @@
                     "type": "string",
                     "default": "none",
                     "enum": ["woltka", "superfocus", "humann", "none"],
-                    "description": "Read-level functional profiling backend (optional branch; needs no assembly). 'woltka': Bowtie2 against the Web of Life (WoLr2) genomes, then Woltka ORF classification, aggregated to KO/EC/COG/Pfam/MetaCyc pathway read counts and CPGE (reads per kb per genome equivalent) in separate read_* tables (never merged with the contig branch). The WoLr2 alignment needs >= 68 GB RAM. 'superfocus': SUPER-FOCUS translated search (DIAMOND or MMseqs2, --superfocus_aligner) against its DB_90 SEED cluster database, reported as SEED subsystem levels 1-3 read counts (seed_level1/2/3; no KO/EC mapping, no CPGE) in the same separate read_* tables. 'humann': HUMAnN 4.0.0a2 (alpha) with MetaPhlAn 4.1.2 prescreen, nucleotide search against ChocoPhlAn then translated search against UniRef90 (EC-filtered), reported as MetaCyc pathway, KO and EC abundances in RPK plus CPGE (reads per kb per genome equivalent); sample ids must not contain 's__' or 't__' (a HUMAnN 4.0.0a2 defect).",
+                    "description": "Read-level functional profiling backend (optional branch; needs no assembly). 'woltka': Bowtie2 against the Web of Life (WoLr2) genomes, then Woltka ORF classification, aggregated to KO/EC/COG/Pfam/MetaCyc pathway read counts and CPGE (reads per kb per genome equivalent) in separate read_* tables (never merged with the contig branch). The WoLr2 alignment needs >= 68 GB RAM. 'superfocus': SUPER-FOCUS translated search (DIAMOND or MMseqs2, --superfocus_aligner) against its DB_90 SEED cluster database, reported as SEED subsystem levels 1-3 read counts (seed_level1/2/3; no KO/EC mapping, no CPGE) in the same separate read_* tables. 'humann': HUMAnN 4.0.0a2 (alpha) with MetaPhlAn 4.1.2 prescreen, nucleotide search against ChocoPhlAn then translated search against UniRef90 (EC-filtered), reported as MetaCyc pathway, KO and EC abundances in RPK plus CPGE (reads per kb per genome equivalent).",
                     "fa_icon": "fas fa-sitemap"
                 },
                 "arg_bin_clustering": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Enable ARG gene prediction and clustering for horizontal gene transfer inference.",
+                    "description": "Split each assembly's DeepARG hits by refined bin and cluster the ARG proteins (horizontal gene transfer inference). Requires --include_binning.",
                     "fa_icon": "fas fa-project-diagram"
                 },
                 "genomad_prediction": {
                     "type": "boolean",
                     "default": false,
                     "description": "Classify the contigs as chromosome, plasmid or virus and find proviruses with geNomad (needs an assembly).",
-                    "help_text": "geNomad 1.13.0 end-to-end on each assembly (1.1-5.5 CPU-h and ~18 GB per assembly in the Phase 9c benchmark); summaries in 06_contig_taxonomy/genomad/. With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains mobile_class, plasmid_score, virus_score, provirus, virus_taxonomy and plasmid_conjugation_genes, and 00_summary gains arg_contig_mobile. geNomad's plasmid class also takes integrative conjugative elements and transposon cargo.",
+                    "help_text": "geNomad 1.13.0 end-to-end on each assembly (1.1-5.5 CPU-h and ~18 GB per assembly in the contig classifiers benchmark, docs/benchmarks/contig_classifiers_2026.md); summaries in 06_contig_taxonomy/genomad/. With --contig_tax_and_arg, Contig_tax_and_arg_prediction.tsv gains mobile_class, plasmid_score, virus_score, provirus, virus_taxonomy and plasmid_conjugation_genes, and 00_summary gains arg_contig_mobile. geNomad's plasmid class also takes integrative conjugative elements and transposon cargo.",
                     "fa_icon": "fas fa-dna"
                 },
                 "checkv_prediction": {
@@ -171,7 +171,7 @@
                     "minimum": 0,
                     "maximum": 100,
                     "description": "Minimum identity (%) of a gene's best PanRes hit for --metal_biocide_contigs.",
-                    "help_text": "At 90 % the PanRes search finds genes close to its reference organisms; lower values return many more hits that were not verified (Phase 36a: four to fourteen times as many at 50 %). The genes per identity band (50-70, 70-90, >= 90 %) are reported whatever the cutoff. AMRFinderPlus's rows keep its own cutoffs.",
+                    "help_text": "At 90 % the PanRes search finds genes close to its reference organisms; lower values return many more hits that were not verified (four to fourteen times as many at 50 % when measured). The genes per identity band (50-70, 70-90, >= 90 %) are reported whatever the cutoff. AMRFinderPlus's rows keep its own cutoffs.",
                     "fa_icon": "fas fa-percent"
                 },
                 "metal_biocide_min_coverage": {
@@ -194,7 +194,7 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Metal and biocide resistance genes in the reads: ARGs-OAP with PanRes's metal / biocide proteins as custom database, in copies per cell and per 16S (needs no assembly).",
-                    "help_text": "ARGs-OAP 4.0.0 on each sample's clean reads against the 748 metal / biocide proteins of PanRes (--panres_db or --custom_panres_db), with its defaults: a read counts at identity >= 80 %, >= 25 amino acids, e-value <= 1e-7 and 75 % of the read aligned. Needs no assembly and no other flag; with --args_oap_prediction the cell and 16S estimate of the SARG run is reused, which takes a third of the time. Per-sample folders in 05_arg_prediction/read_level/metal_biocide/, run-level tables in 05_arg_prediction/read_level/metal_biocide_summary/, and 00_summary gains metal_biocide_read_long and the samples_qc columns metal_copies_per_cell, biocide_copies_per_cell, metal_copies_per_16S and biocide_copies_per_16S. These genes are in no ARG table or count.",
+                    "help_text": "ARGs-OAP 4.0.0 on each sample's clean reads against the 748 metal / biocide proteins of PanRes (--panres_db or --custom_panres_db), with its defaults: a read counts at identity >= 80 %, >= 25 amino acids, e-value <= 1e-7 and 75 % of the read aligned. Needs no assembly and no other flag; with --args_oap_prediction the cell and 16S estimate of the SARG run is reused, which takes a third of the time. Per-sample folders in 05_arg_prediction/read_level/metal_biocide/, run-level tables in 05_arg_prediction/read_level/metal_biocide_summary/, and 00_summary gains metal_biocide_read_long and the samples_qc columns metal_copies_per_cell, biocide_copies_per_cell, metal_copies_per_16S, biocide_copies_per_16S and metal_biocide_read_status. These genes are in no ARG table or count.",
                     "fa_icon": "fas fa-atom"
                 },
                 "integronfinder_prediction": {
@@ -285,7 +285,7 @@
                         "gtdb_r220"
                     ],
                     "description": "Sylph database selection (GTDB representative genomes, c200 builds, downloaded with the matching sylph-tax taxonomy metadata).",
-                    "help_text": "'gtdb_r232' is the two-stage .syl2db build (19 GB, needs sylph >= 1.0.0, the pinned version); 'gtdb_r226' (18 GB) and 'gtdb_r220' (13.1 GB) are single-stage .syldb builds.",
+                    "help_text": "'gtdb_r232' is the two-stage .syl2db build (20 GB, needs sylph >= 1.0.0, the pinned version); 'gtdb_r226' (18.4 GB) and 'gtdb_r220' (14.1 GB) are single-stage .syldb builds.",
                     "fa_icon": "fas fa-database"
                 },
                 "motus_db": {
@@ -465,7 +465,7 @@
                 "custom_checkm2_db": {
                     "type": ["string", "number"],
                     "format": "file-path",
-                    "description": "Path to custom CheckM2 database file.",
+                    "description": "Path to the CheckM2 DIAMOND file (uniref100.KO.1.dmnd), not its folder; skips the download.",
                     "fa_icon": "fas fa-file"
                 },
                 "custom_gunc_db": {
@@ -484,7 +484,7 @@
                 "custom_deeparg_db": {
                     "type": ["string", "number"],
                     "format": "directory-path",
-                    "description": "Path to custom DeepARG database directory.",
+                    "description": "Path to a DeepARG data directory, as 'deeparg download_data -o <dir>' (DeepARG 1.0.4) writes it; skips the download.",
                     "fa_icon": "fas fa-folder"
                 },
                 "genomad_db": {
@@ -540,7 +540,7 @@
                     "type": ["string", "number"],
                     "format": "directory-path",
                     "description": "Path to a local directory of the PanRes files as Zenodo provides them; skips the download.",
-                    "help_text": "The directory must hold panres_proteins.faa, PanGenes.tsv and PanProteins.tsv (checked at launch); version.txt names the release. The metal / biocide proteins and their labels are written from it in each run (PANRES_METAL_BIOCIDE), as from the registry download. The directory is only read.",
+                    "help_text": "The directory must hold panres_proteins.faa, PanGenes.tsv, PanProteins.tsv and version.txt, which names the release (all four checked at launch). The metal / biocide proteins and their labels are written from it in each run (PANRES_METAL_BIOCIDE), as from the registry download. The directory is only read.",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "metabuli_db": {
@@ -591,7 +591,7 @@
                 "kmarvel_db": {
                     "type": "string",
                     "default": "card_v4.0.1",
-                    "description": "Built-in K-MARVEL database key: card_v4.0.1 (see config/databases.config; CARD 4.0.1 protein models, ~4.6 MB download).",
+                    "description": "Built-in K-MARVEL database key: card_v4.0.1 (see config/databases.config; CARD 4.0.1 protein models, ~4.6 MB download). Also prepared without --kmarvel_prediction when the results summary is on and --args_oap_prediction, --contig_tax_and_arg or --arg_bin_clustering runs.",
                     "enum": [
                         "card_v4.0.1"
                     ],
@@ -708,7 +708,7 @@
                     "exclusiveMinimum": 0,
                     "maximum": 100,
                     "description": "Sylph read sequence identity in percent (sylph profile --read-seq-id), e.g. 99.5 for Illumina; unset = sylph's automatic estimate.",
-                    "help_text": "Drives sylph's unknown-fraction estimate (-u), i.e. the Classified column of Reads_report.csv and the estimated read pairs per genome; relative abundance is not affected. Reads from genomes absent from the database can skew the automatic estimate towards 100% classified, so set it when Classified looks too high.",
+                    "help_text": "Drives sylph's unknown-fraction estimate (-u), i.e. the Classified column of 02_taxonomy/tables/Reads_report_taxonomy.csv and the estimated read pairs per genome; relative abundance is not affected. Reads from genomes absent from the database can skew the automatic estimate towards 100% classified, so set it when Classified looks too high.",
                     "fa_icon": "fas fa-percent"
                 },
                 "motus_min_marker_genes": {
@@ -794,7 +794,7 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Multi-sample binning in per-sample assembly mode: MetaBAT2 bins each assembly with one depth column per sample of its group (--multisample_group_by, or the whole run). Needs --assembly_mode assembly, --include_binning, metabat2 in --binners and --read_aligner bwamem3.",
-                    "help_text": "Each sample is aligned once more (bwa-mem3) to the concatenation of its group's assemblies; the concatenation's jgi depth table is split per assembly for MetaBAT2. SemiBin2 keeps its pre-trained model on the sample's own BAM, and the MAG depth, featureCounts and every other step keep the per-sample alignment: the concatenation's depths are competitive (a read of a genome assembled in several samples counts on one copy only) and are not abundance. Cost: one extra alignment per sample against a reference that grows with the group (a launch warning above 20 samples per group). A group of one sample is binned as without the option. Phase 18a benchmark (docs/benchmarks/multisample_binning_2026.md): CheckM2 high-quality refined bins 27 -> 29 on 4 samples, ~40 % more alignment-plus-binning CPU.",
+                    "help_text": "Each sample is aligned once more (bwa-mem3) to the concatenation of its group's assemblies; the concatenation's jgi depth table is split per assembly for MetaBAT2. SemiBin2 keeps its pre-trained model on the sample's own BAM, and the MAG depth, featureCounts and every other step keep the per-sample alignment: the concatenation's depths are competitive (a read of a genome assembled in several samples counts on one copy only) and are not abundance. Cost: one extra alignment per sample against a reference that grows with the group (a launch warning above 20 samples per group). A group of one sample is binned as without the option. Benchmark (docs/benchmarks/multisample_binning_2026.md): CheckM2 high-quality refined bins 27 -> 29 on 4 samples, ~40 % more alignment-plus-binning CPU.",
                     "fa_icon": "fas fa-layer-group"
                 },
                 "multisample_group_by": {
@@ -816,7 +816,7 @@
                     "minimum": 80,
                     "maximum": 100,
                     "description": "Average nucleotide identity (%) at which --dereplicate_mags clusters MAGs: 95 for species, 99 for strains.",
-                    "help_text": "galah's --ani; below 90 its pre-clustering ANI is lowered to the same value. 99 split one species of four samples' MAGs in the Phase 18a benchmark.",
+                    "help_text": "galah's --ani; below 90 its pre-clustering ANI is lowered to the same value. 99 split one species of four samples' MAGs in the multi-sample binning benchmark (docs/benchmarks/multisample_binning_2026.md).",
                     "fa_icon": "fas fa-percent"
                 },
                 "metabat_minContig": {
@@ -831,49 +831,49 @@
                     "default": 95,
                     "minimum": 0,
                     "maximum": 100,
-                    "description": "Maximum percentage of good contigs for MetaBAT2.",
+                    "description": "Percentage of 'good' contigs MetaBAT2 considers for binning; higher is more sensitive.",
                     "fa_icon": "fas fa-percentage",
                     "hidden": true
                 },
                 "metabat_minS": {
                     "type": "integer",
                     "default": 60,
-                    "description": "Minimum score for MetaBAT2.",
+                    "description": "Minimum score of an edge between two contigs for MetaBAT2 (1-99); higher is more specific.",
                     "fa_icon": "fas fa-sort-numeric-up",
                     "hidden": true
                 },
                 "metabat_maxEdges": {
                     "type": "integer",
                     "default": 200,
-                    "description": "Maximum edges for MetaBAT2.",
+                    "description": "Maximum number of edges per contig (node) in the MetaBAT2 graph; higher is more sensitive.",
                     "fa_icon": "fas fa-project-diagram",
                     "hidden": true
                 },
                 "metabat_pTNF": {
                     "type": "integer",
                     "default": 0,
-                    "description": "TNF probability for MetaBAT2.",
+                    "description": "Tetranucleotide-frequency (TNF) probability cutoff in % for MetaBAT2 (1-100); 0 lets MetaBAT2 choose it.",
                     "fa_icon": "fas fa-calculator",
                     "hidden": true
                 },
                 "metabat_minCV": {
                     "type": "integer",
                     "default": 1,
-                    "description": "Minimum coefficient of variation for MetaBAT2.",
+                    "description": "Minimum mean coverage (depth) of a contig in each sample for MetaBAT2 to bin it (MetaBAT2 --minCV).",
                     "fa_icon": "fas fa-chart-line",
                     "hidden": true
                 },
                 "metabat_minCVSum": {
                     "type": "integer",
                     "default": 1,
-                    "description": "Minimum sum of coefficient of variation for MetaBAT2.",
+                    "description": "Minimum total mean coverage of a contig, summed over the samples where it reaches --metabat_minCV (MetaBAT2 --minCVSum).",
                     "fa_icon": "fas fa-chart-area",
                     "hidden": true
                 },
                 "metabat_minClsSize": {
                     "type": "integer",
                     "default": 200000,
-                    "description": "Minimum cluster size for MetaBAT2.",
+                    "description": "Minimum size (bp) of a bin for MetaBAT2 to write it.",
                     "fa_icon": "fas fa-weight",
                     "hidden": true
                 },
@@ -1030,7 +1030,7 @@
                     "minimum": 0,
                     "maximum": 1,
                     "description": "Metabuli --min-score: minimum sequence similarity score for a contig to be classified.",
-                    "help_text": "Chosen with --metabuli_min_sp_score in the Phase 9c benchmark (docs/benchmarks/contig_classifiers_2026.md): without cutoffs Metabuli classifies ~97 % of contigs, but its low-score calls mostly disagree with BLAST.",
+                    "help_text": "Chosen with --metabuli_min_sp_score in the benchmark docs/benchmarks/contig_classifiers_2026.md: without cutoffs Metabuli classifies ~97 % of contigs, but its low-score calls mostly disagree with BLAST.",
                     "fa_icon": "fas fa-percentage"
                 },
                 "metabuli_min_sp_score": {
@@ -1154,7 +1154,7 @@
                 "taxonomy_plot_levels": {
                     "type": ["string", "number"],
                     "default": "Phylum,Family,Genus,Species",
-                    "description": "Comma-separated list of taxonomic levels to plot.",
+                    "description": "Comma-separated list of taxonomic levels to plot, from Kingdom, Phylum, Class, Order, Family, Genus and Species (capitalised as here; any other name is skipped with a warning).",
                     "fa_icon": "fas fa-layer-group"
                 },
                 "taxonomy_top_n_taxa": {
@@ -1301,7 +1301,7 @@
             "title": "RGI options",
             "type": "object",
             "fa_icon": "fas fa-shield-virus",
-            "description": "Parameters for RGI AMR prediction with pathogen-of-origin (used when --rgi_prediction).",
+            "description": "Parameters for RGI: the read-level stage (--rgi_prediction); rgi_card_version also applies to --rgi_contig_prediction.",
             "properties": {
                 "rgi_card_version": {
                     "type": ["string", "number"],
@@ -1329,13 +1329,13 @@
                 "rgi_kmer_size": {
                     "type": "integer",
                     "default": 61,
-                    "description": "K-mer size for pathogen-of-origin prediction.",
+                    "description": "K-mer size for pathogen-of-origin prediction: a size WildCARD provides (61 or 15); with any other the step is skipped with a warning.",
                     "fa_icon": "fas fa-ruler"
                 },
                 "rgi_min_kmer_coverage": {
                     "type": "integer",
                     "default": 10,
-                    "description": "Minimum k-mer coverage for pathogen-of-origin prediction.",
+                    "description": "Minimum number of k-mers in the called category for a pathogen-of-origin call (rgi kmer_query -m); a count, not a coverage.",
                     "fa_icon": "fas fa-layer-group"
                 },
                 "rgi_summary_min_coverage": {
@@ -1494,7 +1494,7 @@
             "title": "Functional annotation options",
             "type": "object",
             "fa_icon": "fas fa-sitemap",
-            "description": "Parameters for the contig-level functional annotation branch (used when --contig_level_functional).",
+            "description": "Parameters for functional annotation: the contig branch (--contig_level_functional) and the read-level branch (--read_level_functional).",
             "properties": {
                 "featurecounts_multimap": {
                     "type": "string",
@@ -1541,11 +1541,11 @@
             "title": "Cloud & HPC profile options",
             "type": "object",
             "fa_icon": "fas fa-cloud",
-            "description": "Parameters consumed by the aws/gcp/azure/slurm profiles (conf/*.config). The *_workdir parameters are required when their profile is active.",
+            "description": "Parameters consumed by the aws/gcp/azure/slurm profiles (conf/*.config). With the aws, gcp or azure profile, give its *_workdir parameter or an object-storage -work-dir.",
             "properties": {
                 "aws_workdir": {
                     "type": ["string", "number"],
-                    "description": "S3 work directory (required with -profile aws), e.g. s3://my-bucket/work",
+                    "description": "S3 work directory (or use -work-dir), e.g. s3://my-bucket/work",
                     "hidden": true
                 },
                 "aws_queue": {
@@ -1583,7 +1583,7 @@
                 },
                 "gcp_workdir": {
                     "type": ["string", "number"],
-                    "description": "GCS work directory (required with -profile gcp), e.g. gs://my-bucket/work",
+                    "description": "GCS work directory (or use -work-dir), e.g. gs://my-bucket/work",
                     "hidden": true
                 },
                 "gcp_project": {
@@ -1632,7 +1632,7 @@
                 },
                 "azure_workdir": {
                     "type": ["string", "number"],
-                    "description": "Azure Blob work directory (required with -profile azure), e.g. az://my-container/work",
+                    "description": "Azure Blob work directory (or use -work-dir), e.g. az://my-container/work",
                     "hidden": true
                 },
                 "azure_pool": {

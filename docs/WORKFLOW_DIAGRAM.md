@@ -49,9 +49,9 @@ flowchart TD
     BINNING -->|gunc_prediction| GUNC_RUN["GUNC_RUN<br/>chimerism of the refined MAGs"]
     BINNING -->|"dereplicate_mags<br/>(≥ 2 binners)"| Derep["GALAH_CLUSTER → COVERM_GENOME<br/>run-level MAG clusters and<br/>their abundance per sample"]
     Clean -->|dereplicate_mags| Derep
-    ASSEMBLY -->|"contig_tax_and_arg or<br/>arg_bin_clustering or<br/>contig_level_functional or<br/>amrfinderplus_prediction or<br/>rgi_contig_prediction"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>shared gene calling"]
+    ASSEMBLY -->|"contig_tax_and_arg or<br/>arg_bin_clustering or<br/>contig_level_functional or<br/>amrfinderplus_prediction or<br/>rgi_contig_prediction or<br/>metal_biocide_contigs"| NFCORE_PYRODIGAL["NFCORE_PYRODIGAL<br/>shared gene calling"]
     NFCORE_PYRODIGAL -->|"contig_tax_and_arg or<br/>arg_bin_clustering"| DEEPARG_CONTIGS
-    NFCORE_PYRODIGAL -->|amrfinderplus_prediction| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>combined mode, --plus"]
+    NFCORE_PYRODIGAL -->|"amrfinderplus_prediction or<br/>metal_biocide_contigs"| NFCORE_AMRFINDERPLUS_RUN["NFCORE_AMRFINDERPLUS_RUN<br/>combined mode, --plus"]
     NFCORE_AMRFINDERPLUS_RUN -->|with contig_tax_and_arg| ContigTax
     NFCORE_PYRODIGAL -->|metal_biocide_contigs| MetalBiocide["DIAMOND_PANRES → METAL_BIOCIDE_GENES → METAL_BIOCIDE_CONTIG_REPORT<br/>metal and biocide resistance genes"]
     NFCORE_AMRFINDERPLUS_RUN -->|stress genes| MetalBiocide
@@ -60,7 +60,8 @@ flowchart TD
     RGI_MAIN -->|with contig_tax_and_arg| ContigTax
     ASSEMBLY -->|integronfinder_prediction| NFCORE_INTEGRONFINDER["NFCORE_INTEGRONFINDER<br/>integrons"]
     NFCORE_INTEGRONFINDER -->|with contig_tax_and_arg| ContigTax
-    DEEPARG_CONTIGS & NFCORE_AMRFINDERPLUS_RUN -->|isescan_prediction| ISEScanSteps["ARG_CONTIG_SUBSET → NFCORE_ISESCAN<br/>IS elements on the ARG-bearing contigs"]
+    DEEPARG_CONTIGS & NFCORE_AMRFINDERPLUS_RUN -->|isescan_prediction| ISEScanSteps["ARG_CONTIG_SUBSET (ISESCAN_CONTIG_SUBSET<br/>with metal_biocide_contigs) → NFCORE_ISESCAN<br/>IS elements on the contigs with an ARG<br/>or metal / biocide gene"]
+    MetalBiocide -->|isescan_prediction| ISEScanSteps
     ISEScanSteps -->|with contig_tax_and_arg| ContigTax
     ASSEMBLY -->|genomad_prediction| NFCORE_GENOMAD_ENDTOEND["NFCORE_GENOMAD_ENDTOEND<br/>plasmid / virus / provirus"]
     ASSEMBLY -->|contig_tax_and_arg| ContigTax["Contig taxonomy + ARG<br/>METABULI_CLASSIFY, BLOBTOOLS,<br/>ARG_CONTIG_LEVEL_REPORT"]
@@ -93,6 +94,10 @@ flowchart TD
     GUNC_RUN -.-> RESULTS_SUMMARY
     Derep -.-> RESULTS_SUMMARY
     ContigTax -.-> RESULTS_SUMMARY
+    NFCORE_INTEGRONFINDER -.-> RESULTS_SUMMARY
+    ISEScanSteps -.-> RESULTS_SUMMARY
+    MetalBiocide -.-> RESULTS_SUMMARY
+    MetalBiocideMags -.-> RESULTS_SUMMARY
     BinARG -.-> RESULTS_SUMMARY
     FUNCTIONAL_ANNOTATION -.-> RESULTS_SUMMARY
     DEEPARG_CONTIGS -.->|with contig_level_functional| RESULTS_SUMMARY
@@ -123,7 +128,7 @@ subworkflow) tests it. Launch checks stop a run whose switches contradict each o
 | `INPUT_CHECK`, `PREPARE_DATABASES`, `QC`, `SOFTWARE_VERSIONS` | always | — |
 | `QC`: fastp + decontamination | `quality_control` (default `true`); otherwise `COUNT_READS` only | — |
 | `NONPAREIL` (in `QC`, on the clean reads) | `nonpareil` (default `true`) | — |
-| `TAXONOMY` | `taxonomic_profiler != 'none'` (default `sylph`; one profiler or a comma-separated list, each listed one runs) | `custom_sylph_db` and `custom_sylph_taxonomy` given together; `custom_motus_db` holds `db_mOTU/` with its `db_mOTU.downloaded` file; no name listed twice |
+| `TAXONOMY` | `taxonomic_profiler != 'none'` (default `sylph`; one profiler or a comma-separated list, each listed one runs) | `custom_sylph_db` and `custom_sylph_taxonomy` given together; `custom_motus_db` holds `db_mOTU/` with its `db_mOTU.downloaded` file; no name listed twice; `sourmash_tax_rank` matches the sourmash database's k-mer size; with `create_phyloseq_rds`, no two profilers share a database label |
 | `ARGS_OAP`, `ARGS_OAP_REPORT` | `args_oap_prediction` or `read_arg_prediction` (deprecated alias, with a warning) | — |
 | `READ_METAL_BIOCIDE` (`METAL_BIOCIDE_READ_DB`, `METAL_BIOCIDE_READS`, `METAL_BIOCIDE_READ_REPORT`) | `metal_biocide_reads`; needs no assembly. With `args_oap_prediction` each sample takes the SARG run's `metadata.txt` and stage one runs with `--skip` | — |
 | `ARGNORM_SARG` | ARGs-OAP runs (samples whose stage two wrote `blastout.filtered.txt`) | — |
@@ -195,7 +200,7 @@ flowchart LR
         SOURMASH_TAX_PREPARE["SOURMASH_TAX_PREPARE<br/>taxonomic_profiler sourmash"]
         FORMAT_MOTUS_DB["FORMAT_MOTUS_DB<br/>taxonomic_profiler motus"]
         RGI_LOAD["RGI_LOAD<br/>rgi_prediction or rgi_contig_prediction<br/>(RGI_LOAD_WILDCARD with rgi_prediction,<br/>custom_rgi_card_db + custom_rgi_wildcard)"]
-        FORMAT_KMARVEL_DB["FORMAT_KMARVEL_DB<br/>kmarvel_prediction"]
+        FORMAT_KMARVEL_DB["FORMAT_KMARVEL_DB<br/>kmarvel_prediction, or results_summary<br/>with ARGs-OAP or contig DeepARG"]
     end
     subgraph Asm["Assembly-side stages"]
         direction TB
@@ -246,7 +251,7 @@ flowchart TD
     BWAMEM3_DECONTAMINATE & BOWTIE2_DECONTAMINATE -->|"one pass vs the combined<br/>phiX + host index"| READS_REPORT
     QFILTER -->|"per-sample read counts<br/>(raw, after fastp)"| READS_REPORT
     Q -->|false| COUNT_READS["COUNT_READS<br/>counts only"]
-    COUNT_READS --> READS_REPORT["READS_REPORT<br/>Reads_report.csv + Box_plot_reads"]
+    COUNT_READS --> READS_REPORT["READS_REPORT<br/>Reads_report.csv<br/>(+ Box_plot_reads with quality_control)"]
     BWAMEM3_DECONTAMINATE & BOWTIE2_DECONTAMINATE & COUNT_READS --> Clean(["clean reads"])
     Clean -->|"nonpareil (default true)<br/>(R1 only)"| NONPAREIL["NONPAREIL<br/>k-mer redundancy curve<br/>+ Nonpareil.curve fit"]
 
@@ -427,8 +432,8 @@ one-sample group's assembly is binned as without the option. Nothing is publishe
 
 ### 8. Contig taxonomy, contig ARGs and geNomad
 
-One Pyrodigal pass per assembly (`NFCORE_PYRODIGAL`, nf-core) feeds DeepARG, the bin-level split and
-the functional branch. DeepARG runs once per assembly; its hits give the contig table and,
+One Pyrodigal pass per assembly (`NFCORE_PYRODIGAL`, nf-core) feeds DeepARG, AMRFinderPlus, RGI,
+the metal / biocide search, the bin-level split and the functional branch. DeepARG runs once per assembly; its hits give the contig table and,
 split by bin, the bin-level ARGs.
 
 ```mermaid
@@ -497,9 +502,13 @@ Pyrodigal proteins against CARD; with `contig_tax_and_arg` its hits join the con
 gene too, but they do not select contigs for ISEScan. IntegronFinder (`integronfinder_prediction`) runs
 on its own on the contigs; its integron counts go to the summary, and with
 `contig_tax_and_arg` its integrons add columns to the ARG genes inside them. ISEScan
-(`isescan_prediction`) runs on the contigs with a DeepARG or AMRFinderPlus ARG gene only;
+(`isescan_prediction`) runs on the contigs with a DeepARG or AMRFinderPlus ARG gene and, with
+`metal_biocide_contigs`, also on those with a metal or biocide resistance gene;
 its elements go to the summary, and with `contig_tax_and_arg` each ARG gene gets its
-nearest element and the distance.
+nearest element and the distance. The metal and biocide search (`metal_biocide_contigs`)
+compares the Pyrodigal proteins with PanRes, adds AMRFinderPlus's metal and biocide genes, and
+writes its own table; it needs no `contig_tax_and_arg`. `metal_biocide_mags` then lists those
+genes per refined bin.
 
 ### 9. Bin-level ARG clustering
 
@@ -594,7 +603,8 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `ASSEMBLY` | MEGAHIT per sample or co-assembly, BBMap filter, reads → contigs alignment |
 | `BINNING` | SemiBin2 / MetaBAT2 / COMEBin, Binette, CheckM2, GTDB-Tk, mode-specific reports |
 | `MULTISAMPLE_COVERAGE` | Multi-sample depth columns for MetaBAT2: each sample aligned to its group's concatenated assemblies (`multisample_binning`) |
-| `CONTIG_AMR_MOBILE` | AMRFinderPlus (+ argNorm), RGI, IntegronFinder and ISEScan on the contigs or their genes, each with its flag (`amrfinderplus_prediction`, `rgi_contig_prediction`, `integronfinder_prediction`, `isescan_prediction`) |
+| `CONTIG_AMR_MOBILE` | AMRFinderPlus (+ argNorm), RGI, IntegronFinder, ISEScan and the metal / biocide gene search (PanRes) on the contigs or their genes, each with its flag (`amrfinderplus_prediction`, `rgi_contig_prediction`, `integronfinder_prediction`, `isescan_prediction`, `metal_biocide_contigs`, `metal_biocide_mags`) |
+| `READ_METAL_BIOCIDE` | Metal and biocide resistance genes in the reads: ARGs-OAP on PanRes's metal / biocide proteins (`metal_biocide_reads`) |
 | `FUNCTIONAL_ANNOTATION` | Contig branch (eggNOG-mapper v3, run_dbcan, featureCounts, TPM/CPGE tables) and MAG branch (Bakta per refined bin) |
 | `READ_FUNCTIONAL` | Read-level functional profiling, one backend per run (Woltka, SUPER-FOCUS or HUMAnN) |
 | `SOFTWARE_VERSIONS` | `pipeline_info/software_versions.yml` from `versions.yml` files and topic tuples |
@@ -687,7 +697,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 ### Contig taxonomy, contig and bin ARGs
 | Module | Description |
 |--------|-------------|
-| `NFCORE_PYRODIGAL` | Shared gene calling on the contigs (nf-core; feeds DeepARG and the functional branch) |
+| `NFCORE_PYRODIGAL` | Shared gene calling on the contigs (nf-core; feeds DeepARG, AMRFinderPlus, RGI, the metal / biocide search, the bin-level split and the functional branch) |
 | `DEEPARG_CONTIGS` | DeepARG on an assembly's proteins, one run per assembly |
 | `ARGNORM_DEEPARG` | argNorm: each DeepARG hit's best hit mapped to a CARD ARO (with the RGI cut-off and drug classes) |
 | `NFCORE_AMRFINDERPLUS_RUN` | AMRFinderPlus 4.2.7 on an assembly's contigs, proteins and GFF (nf-core, patched for combined mode; `--plus`) |
@@ -700,7 +710,7 @@ results directories outside the pipeline (manual, section 9, Merging Batches).
 | `METAL_BIOCIDE_MAG_REPORT` | With `metal_biocide_mags`: the rows of that table whose contig is in a refined bin (`Mag_metal_biocide_genes.tsv`) and the genes per bin and class (`Mag_metal_biocide_counts.tsv`); no search |
 | `ARG_CONTIG_SUBSET` | The contigs of an assembly with a DeepARG hit or an AMRFinderPlus AMR row (ISEScan's input without `metal_biocide_contigs`) |
 | `ISESCAN_CONTIG_SUBSET` | With `metal_biocide_contigs`, in `ARG_CONTIG_SUBSET`'s place: those contigs plus the ones with a metal / biocide gene, and the list of why each was chosen (`<assembly>.isescan_contigs.tsv`) |
-| `NFCORE_ISESCAN` | ISEScan 1.7.3 on an assembly's ARG-bearing contigs (nf-core) |
+| `NFCORE_ISESCAN` | ISEScan 1.7.3 on an assembly's ARG-bearing contigs (and, with `metal_biocide_contigs`, those with a metal / biocide gene) (nf-core) |
 | `METABULI_CLASSIFY` | Per-contig taxonomy with Metabuli |
 | `NFCORE_SAMTOOLS_INDEX` | BAM index for BlobTools |
 | `BLOBTOOLS_NODESDB` / `BLOBTOOLS` / `BLOBPLOT` | BlobTools nodesDB (once), tables from Metabuli's hits, phylum blob plot |

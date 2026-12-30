@@ -18,6 +18,7 @@ Thank you for your interest in contributing to BugBuster! This document provides
   - [Module meta.yml](#module-metayml)
   - [Results summary](#results-summary)
   - [Workflow diagrams](#workflow-diagrams)
+  - [Updating a tool the pipeline patches or parses](#updating-a-tool-the-pipeline-patches-or-parses)
 - [Testing](#testing)
   - [Local Testing](#local-testing)
   - [Adding a test](#adding-a-test)
@@ -541,6 +542,30 @@ includes. Render the Mermaid blocks to check they parse, e.g.
 `docker run --rm -u $(id -u):$(id -g) -v $PWD/docs:/data minlag/mermaid-cli:11.17.1 -i /data/WORKFLOW_DIAGRAM.md -o /tmp/out.md`.
 If the change alters the overview figure (`docs/images/bugbuster_overview.svg`, hand-written),
 edit it and run `docs/images/render_overview.sh`.
+
+### Updating a tool the pipeline patches or parses
+
+Some tools run through a wrapper in `bin/`, or have their output read by a parser that accepts
+only the versions it was checked against. When you change the version of one of them:
+
+- **eggNOG-mapper**: `bin/emapper_ogs_fix.py` patches one parsing function of 3.0.0-beta6 (upstream
+  issue #620) and stops on any other version. Check whether the new version fixes the issue, then
+  update or remove the wrapper. Check the columns of a real annotations file, then update
+  `KNOWN_EMAPPER_VERSIONS` and, if they changed, `EXPECTED_ANNOTATION_COLUMNS` in
+  `bin/aggregate_functions.py`, with a case in `tests/bin/test_aggregate_functions.sh`. A changed
+  format of the `PFAMs` or `COG_category` values stops the parser too: check it before extending it.
+- **`bin/ps`**: the official eggNOG-mapper Apptainer image has no `procps`, and Nextflow then stops
+  with `Command 'ps' required by nextflow to collect task metrics cannot be found`. Keep this shim
+  while the singularity/apptainer path uses that image.
+- **run_dbcan**: check the overview columns on real output, then update `KNOWN_DBCAN_VERSIONS` and, if
+  needed, `DBCAN_OVERVIEW_COLUMNS` in `bin/aggregate_functions.py`, and the same test script.
+- **RGI**: `bin/rgi_bwt_kma_fix.py` and `bin/rgi_kmer_kma_fix.py` target the methods of 6.0.8 and stop on
+  others. Check whether the new version still needs them, then update or remove them.
+- **MicrobeCensus**: `bin/run_microbe_census_py3fix.py` patches one function in the Python 3 image
+  (upstream issue #32; the Python 2 image cannot load its RAPsearch2 binary). Keep it while the
+  pin is `microbecensus:1.1.1--pyhca03a8a_2`.
+- **WoLr2 and the COG table**: `WOLR2_UNMAPPABLE_COGS` in `bin/woltka_function_profile.py` lists the known
+  defects of that release. Check another WoL release and the COG table together before changing it.
 
 ## Testing
 

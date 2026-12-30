@@ -19,9 +19,10 @@ max_memory: "128.GB"        # the machine's RAM; the default aligner's human ind
 nextflow run main.nf -params-file params.yaml -profile docker
 ```
 
-A container profile (`-profile docker`, `singularity`, `apptainer` or `podman`, alone or
-with a site profile such as `slurm`) is needed in every run; without one, every task runs
-on the host and fails at the first tool that is not installed.
+Every run needs a container engine: a container profile (`-profile docker`, `singularity`,
+`apptainer` or `podman`), or a site profile that turns one on (`slurm`: singularity; `aws`,
+`gcp`, `azure`: docker). Without one, every task runs on the host and fails at the first tool
+that is not installed.
 
 ## Types and Values
 

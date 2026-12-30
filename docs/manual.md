@@ -37,9 +37,12 @@ BugBuster is a comprehensive Nextflow pipeline for microbial metagenomic analysi
 - **Bin Quality Assessment**: Completeness and contamination with CheckM2, and optionally chimerism with GUNC
 - **MAG Dereplication**: Optional run-level clusters of the refined MAGs with galah, and each representative's abundance in every sample with CoverM
 - **Taxonomic Classification**: Bin taxonomy with GTDB-TK
-- **ARG Prediction**: At read, contig, and bin levels
-- **Mobile Elements**: Optional plasmid, virus and provirus calls on the contigs with geNomad, and the viruses' quality with CheckV
-- **Functional Annotation**: contig genes with eggNOG-mapper v3 and run_dbcan (CAZy), with TPM and copies-per-genome-equivalent tables per ontology (KO, COG, EC, Pfam, CAZy); refined bins (MAGs) with Bakta; and, without an assembly, the reads with one of Woltka, SUPER-FOCUS or HUMAnN 4, reported separately from the contig tables (section 5.5 and 5.9)
+- **ARG Prediction**: From the reads (RGI, K-MARVEL, ARGs-OAP), on the contigs (DeepARG, AMRFinderPlus, RGI) and per bin, with clusters of similar ARGs across bins
+- **Metal and Biocide Resistance Genes**: In the reads, on the contigs and per bin (PanRes, AMRFinderPlus)
+- **Contig Taxonomy**: Metabuli, with BlobTools tables and plots
+- **Mobile Elements**: Optional plasmid, virus and provirus calls on the contigs with geNomad, the viruses' quality with CheckV, integrons with IntegronFinder, and IS elements near the resistance genes with ISEScan
+- **Functional Annotation**: contig genes with eggNOG-mapper v3 and run_dbcan (CAZy), with TPM and CPGE (reads per kb per genome equivalent, section 7.7) tables per ontology (KO, COG, EC, Pfam, CAZy); refined bins (MAGs) with Bakta; and, without an assembly, the reads with one of Woltka, SUPER-FOCUS or HUMAnN 4, reported separately from the contig tables (sections 5.5 and 5.9)
+- **Results Summary**: One folder, `00_summary/`, with tables, an Excel workbook, figures and an HTML and a PDF report of every stage that ran
 
 ### Pipeline Workflow
 
@@ -67,12 +70,12 @@ reads; see [`DISK_OPTIMIZATION.md`](DISK_OPTIMIZATION.md).
 
 | Options | Largest memory request | CPUs per task | Databases (disk) |
 |---------|------------------------|---------------|------------------|
-| QC + taxonomy (`--assembly_mode none`, sylph) | 72 GB (decontamination, peaked at ~16 GB); the human bwa-mem3 index build once needs ~75 GB, or `--read_aligner bowtie2` ~6 GB | up to 16 | human genome 0.9 GB, sylph 19 GB |
+| QC + taxonomy (`--assembly_mode none`, sylph) | 72 GB (decontamination, peaked at ~16 GB); the human bwa-mem3 index build once needs ~75 GB, or `--read_aligner bowtie2` ~6 GB | up to 16 | human host index ~11 GB (from a 0.9 GB download; Bowtie2's ~4 GB), sylph 20 GB |
 | Default run: + per-sample assembly | 72 GB (MEGAHIT) | 16 | as above |
 | Co-assembly | 6 GB per GB of gzipped pooled reads, at least 72 GB (MEGAHIT) | 16 | as above |
-| + binning (`--include_binning`) | 256 GB requested by GTDB-Tk (60-142 GB measured) | 16 | + CheckM2 2.9 GB, GTDB-Tk r232 ~61 GB download |
+| + binning (`--include_binning`) | 256 GB requested by GTDB-Tk (60-142 GB measured) | 16 | + CheckM2 2.9 GB, GTDB-Tk r232 ~94 GB (~61 GB download; both need room while it unpacks) |
 | + contig taxonomy and ARGs (`--contig_tax_and_arg`) | 36 GB (Metabuli, 5-12 GB used) | 8 | + Metabuli 110 GB, DeepARG 4.8 GB |
-| + contig functional (`--contig_level_functional`) | 96 GB (eggNOG-mapper search, ~80 GB peak) | 16 | + eggNOG 44 GB, dbCAN 7.4 GB |
+| + contig functional (`--contig_level_functional`) | 96 GB (eggNOG-mapper search, ~80 GB peak) | 16 | + eggNOG 46 GB, dbCAN 7.4 GB |
 | + read functional, Woltka / HUMAnN | 80 GB requested by the Woltka alignment (65 GB peak; plan for ≥ 68 GB) / 72 GB (HUMAnN, ~23.5 GB peak) | 16 | + WoLr2 ~94 GB / HUMAnN ~71 GB |
 
 The database sizes of every option are in [Automatic Download Databases](#automatic-download-databases),
@@ -143,6 +146,7 @@ Choose one of the following:
 sudo apt-get update
 sudo apt-get install docker.io
 sudo usermod -aG docker $USER
+# Log out and back in (or run: newgrp docker), so that the new group applies
 
 # Verify
 docker run hello-world
@@ -163,6 +167,10 @@ apptainer --version    # or: singularity --version
 git clone https://github.com/gene2dis/BugBuster.git
 cd BugBuster
 ```
+
+The commands in this manual are run from this folder. From any other folder, give the
+full path (`nextflow run /path/to/BugBuster/main.nf ...`): `work/` and relative paths then
+belong to the folder you launch from.
 
 ### Check the Installation (Test Profile)
 
@@ -213,9 +221,9 @@ steps that accept them. A few caveats: the `--min_read_sample` threshold counts
 the reads of the paired files only, R1 and R2 each (twice the read pairs), not the
 singletons; Kraken2 profiles the paired reads only (it runs in
 `--paired` mode); and read-level RGI ARG prediction (`--rgi_prediction`) also
-uses the paired reads only (`rgi bwt` accepts a single read pair); Sylph
-profiles the paired reads only too (sylph would treat a singleton file as a
-separate sample). Sourmash, K-MARVEL (`--kmarvel_prediction`, which pools R1,
+uses the paired reads only (`rgi bwt` accepts a single read pair); sylph and
+mOTUs profile the paired reads only too (sylph would treat a singleton file as
+a separate sample). Sourmash, K-MARVEL (`--kmarvel_prediction`, which pools R1,
 R2 and singletons into one read set, as upstream asks for paired-end data) and
 assembly use singletons as well.
 
@@ -253,9 +261,17 @@ assembly use singletons as well.
   reads are renamed `<sample>_{R1,R2,Singleton}_clean.fastq.gz`, so any input
   names work
 
+### Sample Metadata (optional)
+
+`--sample_metadata` takes a TSV (or a `.csv`) with a `sample` column, holding the same
+names as the samplesheet, and any other columns (site, subject, visit). The results
+summary carries them into its tables, and they define the groups of
+`--coassembly_group_by` (5.6, with an example) and `--multisample_group_by` (5.7).
+
 ### Cloud Storage Paths
 
-For cloud execution, use appropriate URI schemes:
+For cloud execution, use the URI scheme of your provider (one line per provider is shown
+here; a real samplesheet uses one):
 
 ```csv
 sample,r1,r2,s
@@ -268,12 +284,15 @@ sample3,az://container/data/sample3_R1.fastq.gz,az://container/data/sample3_R2.f
 
 ## 5. Choosing What Runs
 
+For a first run with the defaults, go to [6.1](#61-basic-execution); come back here to
+add stages.
+
 **What a default run does and costs.** With no option beyond `--input`, `--output` and
 a profile, BugBuster runs fastp quality control, removes phiX and human reads with
 bwa-mem3, estimates each sample's sequencing coverage with Nonpareil, profiles the
 reads with sylph (GTDB r232), assembles each sample with MEGAHIT (contigs of at least
 1000 bp kept) and writes the results summary in `00_summary/`. On first use it
-downloads the human genome (940 MB) and the sylph database (19 GB plus 5.5 MB of
+downloads the human genome (940 MB) and the sylph database (20 GB plus 5.5 MB of
 taxonomy metadata) and builds the human bwa-mem3 index, which needs ~75 GB of RAM
 (once per `--databases_dir`); decontamination and MEGAHIT request 72 GB each. The two
 usual changes:
@@ -283,32 +302,33 @@ usual changes:
   (its human index needs ~6 GB to build), or a pre-built index with
   `--custom_decontamination_index`.
 
-Everything else is switched on by a parameter: the table below lists them, and
+Everything else is switched on by a parameter: the table below lists the switches, and
 5.2-5.10 describe each stage (what it does, what it needs, what it costs, where its
 outputs are explained). [WORKFLOW_DIAGRAM.md](WORKFLOW_DIAGRAM.md) shows every stage
 with the parameter that gates it.
 
-Parameters are validated against `nextflow_schema.json` at startup (nf-schema). Passing a parameter that the pipeline does not declare — including misspelled or removed ones — aborts the run with an "unrecognised parameter" error. See [`parameters.md`](parameters.md) for the complete reference.
+Parameters are validated against `nextflow_schema.json` at startup (nf-schema). Passing a parameter that the pipeline does not declare — including misspelled or removed ones — stops the run at launch and names the parameter. See [`parameters.md`](parameters.md) for the complete reference.
 
 ### 5.1 Stage Switches
 
 | Parameter | Default | Options | Description |
 |-----------|---------|---------|-------------|
 | `--quality_control` | `true` | `true`, `false` | Enable QC and host filtering |
+| `--read_aligner` | `bwamem3` | `bwamem3`, `bowtie2` | Aligner for host removal and reads-to-contigs mapping; see 5.2 |
 | `--nonpareil` | `true` | `true`, `false` | Nonpareil sequencing coverage, diversity (Nd) and read pairs for 95 % coverage per sample, from R1 of the clean reads; see 7.3 |
 | `--assembly_mode` | `assembly` | `assembly`, `coassembly`, `none` | Genome assembly strategy |
 | `--coassembly_group_by` | — | a `--sample_metadata` column | With `coassembly`: one co-assembly per value of the column (see 5.6) |
 | `--taxonomic_profiler` | `sylph` | `kraken2`, `sourmash`, `sylph`, `motus`, a comma-separated list of them, `none` | Taxonomic profiling tool or tools; the first listed is the primary one (default `sourmash` before 2.0.0) |
-| `--include_binning` | `false` | `true`, `false` | Enable binning and refinement |
+| `--include_binning` | `false` | `true`, `false` | Enable binning and refinement (needs an assembly); see 5.7 |
 | `--binners` | `semibin` | `comebin`, `semibin`, `metabat2` | Comma-separated binners to run; ≥2 enables Binette refinement |
-| `--multisample_binning` | `false` | `true`, `false` | Per-sample assemblies: MetaBAT2 gets a depth column per sample of the group (needs `metabat2` in `--binners`); see 5.7 |
+| `--multisample_binning` | `false` | `true`, `false` | Per-sample assemblies: MetaBAT2 gets a depth column per sample of the group (needs `--include_binning`, `metabat2` in `--binners` and `--read_aligner bwamem3`); see 5.7 |
 | `--multisample_group_by` | — | a `--sample_metadata` column | With `--multisample_binning`: groups to cross-map within (see 5.7) |
-| `--dereplicate_mags` | `false` | `true`, `false` | Run-level MAG clusters (galah) and their abundance in every sample (CoverM); needs ≥2 `--binners`; see 5.7 |
+| `--dereplicate_mags` | `false` | `true`, `false` | Run-level MAG clusters (galah) and their abundance in every sample (CoverM); needs `--include_binning` and ≥2 `--binners`; see 5.7 |
 | `--gunc_prediction` | `false` | `true`, `false` | GUNC chimerism check of the refined MAGs (needs `--include_binning`); see 5.7 |
 | `--args_oap_prediction` | `false` | `true`, `false` | Read-level ARG prediction with ARGs-OAP against SARG (see 5.4; `--read_arg_prediction` is a deprecated alias) |
 | `--rgi_prediction` | `false` | `true`, `false` | AMR prediction with pathogen-of-origin (RGI/CARD) |
 | `--kmarvel_prediction` | `false` | `true`, `false` | Read-level ARG assembly against CARD protein models with K-MARVEL (needs no assembly; see 5.4) |
-| `--contig_tax_and_arg` | `false` | `true`, `false` | Contig taxonomy (Metabuli; BlobTools tables and plots) and ARG prediction (DeepARG); see 5.8 |
+| `--contig_tax_and_arg` | `false` | `true`, `false` | Contig taxonomy (Metabuli; BlobTools tables and plots) and ARG prediction (DeepARG) (needs an assembly); see 5.8 |
 | `--genomad_prediction` | `false` | `true`, `false` | Plasmid / virus / provirus classification of the contigs with geNomad (needs an assembly); see 5.8 |
 | `--checkv_prediction` | `false` | `true`, `false` | CheckV quality of geNomad's virus contigs and proviruses (needs `--genomad_prediction`); see 5.8 |
 | `--amrfinderplus_prediction` | `false` | `true`, `false` | AMRFinderPlus (combined mode, `--plus`) on the contigs and their genes, next to DeepARG (needs an assembly); see 5.8 |
@@ -318,19 +338,20 @@ Parameters are validated against `nextflow_schema.json` at startup (nf-schema). 
 | `--metal_biocide_reads` | `false` | `true`, `false` | Metal and biocide resistance genes in the reads: ARGs-OAP with PanRes's metal / biocide proteins as its database (needs no assembly); see 5.4 |
 | `--integronfinder_prediction` | `false` | `true`, `false` | Integrons on the contigs with IntegronFinder (needs an assembly); see 5.8 |
 | `--isescan_prediction` | `false` | `true`, `false` | IS elements with ISEScan on the contigs that carry an ARG gene or, with `--metal_biocide_contigs`, a metal / biocide resistance gene (needs a gene tool on the contigs: `--contig_tax_and_arg`, `--arg_bin_clustering`, `--amrfinderplus_prediction` or `--metal_biocide_contigs`); see 5.8 |
-| `--contig_level_functional` | `false` | `true`, `false` | Contig functional annotation (Pyrodigal + eggNOG-mapper v3 + run_dbcan CAZy + featureCounts gene abundance + TPM/CPGE summary tables); see engine note below |
+| `--contig_level_functional` | `false` | `true`, `false` | Contig functional annotation (Pyrodigal + eggNOG-mapper v3 + run_dbcan CAZy + featureCounts gene abundance + TPM/CPGE summary tables) (needs an assembly); see the container note in 5.9 |
 | `--microbecensus` | `true` | `true`, `false` | MicrobeCensus average genome size for CPGE normalization (with the contig or read functional branch; failure is non-fatal — affected samples get no CPGE: TPM-only in the contig tables, native read counts only in the read tables) |
 | `--functional_cazy` | `true` | `true`, `false` | run_dbcan v5 CAZy annotation of the predicted proteins (only with the functional branch; reported separately from the eggNOG CAZy calls, never merged) |
 | `--dbcan_consensus` | `recommended` | `recommended`, `any` | Which dbCAN calls feed the summary tables (`recommended` = supported by ≥2 tools; `any` = per-tool union) |
-| `--mag_level_functional` | `false` | `true`, `false` | MAG-level functional annotation: Bakta on every refined bin (requires `--include_binning` and ≥2 `--binners`; see the note below) |
-| `--read_level_functional` | `none` | `woltka`, `superfocus`, `humann`, `none` | Read-level functional profiling backend (needs no assembly; see the notes below) |
+| `--mag_level_functional` | `false` | `true`, `false` | MAG-level functional annotation: Bakta on every refined bin (requires `--include_binning` and ≥2 `--binners`; see 5.9) |
+| `--read_level_functional` | `none` | `woltka`, `superfocus`, `humann`, `none` | Read-level functional profiling backend (needs no assembly; see 5.5) |
 | `--woltka_uniq` | `false` | `true`, `false` | Woltka: leave reads whose reported alignments hit several ORFs unassigned instead of dividing them 1/k |
 | `--superfocus_aligner` | `diamond` | `diamond`, `mmseqs2` | SUPER-FOCUS search backend (DIAMOND blastx or MMseqs2); selects which DB_90 archive is downloaded |
-| `--arg_bin_clustering` | `false` | `true`, `false` | ARG clustering for HGT inference: the assembly's DeepARG hits split by refined bin (no per-bin DeepARG run), then MMseqs2 |
+| `--arg_bin_clustering` | `false` | `true`, `false` | ARGs per bin and their clusters across bins, to look for horizontal gene transfer (HGT): the assembly's DeepARG hits split by refined bin, then MMseqs2 (needs `--include_binning`; runs DeepARG by itself); see 5.8 |
 | `--min_read_sample` | `0` | Integer ≥ 0 | Minimum reads after fastp, counted as single reads (R1 + R2, twice the read pairs; singletons not counted); only with `--quality_control true` (a launch warning says so otherwise) |
 | `--publish_intermediates` | `false` | `true`, `false` | Also publish MEGAHIT's contigs before the length filter and, with ≥2 binners, each binner's bins before Binette refines them |
 | `--store_clean_reads` | `false` | `true`, `false` | Publish the decontaminated reads to `<output>/clean_reads/` (publishing only; `-resume` is the task cache) |
 | `--featurecounts_multimap` | `primary` | `primary`, `all`, `none` | featureCounts multi-mapping policy for gene counts: primary alignments only, every reported alignment (`-M`), or no multi-mapping reads |
+| `--results_summary` | `true` | `true`, `false` | The run summary in `00_summary/`: tables, workbook, figures, HTML and PDF report; see 5.10 |
 
 ### 5.2 Quality Control, Decontamination and Sequencing Coverage
 
@@ -400,7 +421,7 @@ Bowtie2's alignment settings (`--bowtie_*`, used with `--read_aligner bowtie2` o
   profilers'. When results directories are merged into one summary, the primary
   profiler and its database must be the same in all of them; a further profiler run
   against different databases is left out of the merged summary, with a note.
-- **Needs:** the profiler's database: sylph `gtdb_r232` 19 GB, Kraken2 `standard-8`
+- **Needs:** the profiler's database: sylph `gtdb_r232` 20 GB, Kraken2 `standard-8`
   7.5 GB (6.0 GB to download; `gtdb_220` 497 GB, **415 GB to download**), sourmash 3.0 GB, mOTUs `v4.1` 5.6 GB to download and
   9.1 GB on disk (table in section 8).
 - **Costs:** Kraken2 needs about 1.1 × its database's `hash.k2d` + 2 GB of RAM, which
@@ -449,7 +470,9 @@ tools report in different units and are compared in the summary only where they 
 RGI runs `rgi bwt` (aligner `--rgi_aligner`, KMA by default) on R1 and R2 of each
 sample, then `rgi kmer_query` on the mapped reads for the pathogen of origin. A CARD
 database without the k-mer files for `--rgi_kmer_size` still runs `rgi bwt`; the
-pathogen-of-origin step is then skipped with a warning. Manual CARD and WildCARD
+pathogen-of-origin step is then skipped with a warning. `--rgi_include_wildcard false`
+loads CARD alone: a much smaller download, without WildCARD's variants and without the
+pathogen of origin. Manual CARD and WildCARD
 preparation: [`RGI_WILDCARD_USAGE.md`](RGI_WILDCARD_USAGE.md) ("Manual CARD Database
 Preparation").
 
@@ -589,7 +612,7 @@ copy per gene. It needs no assembly and no other option.
 > (`--woltka_uniq` leaves such reads unassigned instead). ORF counts are then
 > summarized to KO, EC (via KO), COG functional categories (via KO), Pfam families
 > and MetaCyc pathways from the WoLr2 maps, using the contig branch's COG and Pfam
-> vocabularies (details below). **A read contributes its full weight once to each distinct
+> vocabularies (details in section 7.7). **A read contributes its full weight once to each distinct
 > term its ORF carries** (an ORF with two KOs counts toward both; the same intentional
 > double counting as the contig branch). The branch runs on any container engine,
 > needs no assembly (it also works with `--assembly_mode none`), and its tables are
@@ -749,7 +772,7 @@ keeps same-named groups of different batches apart by the `batch` column.
   (multi-sample binning) and dereplicates the run's MAGs (galah + CoverM).
 - **Switches:** `--include_binning` (needs an assembly), `--binners`, and
   `--gunc_prediction`, `--multisample_binning`, `--dereplicate_mags`.
-- **Needs:** CheckM2 (2.9 GB) and GTDB-Tk r232 (~61 GB download) databases; GUNC's
+- **Needs:** CheckM2 (2.9 GB) and GTDB-Tk r232 (~61 GB download, ~94 GB unpacked) databases; GUNC's
   reference (7.2 GB download) with `--gunc_prediction`.
 - **Costs:** GTDB-Tk requests 256 GB (60-142 GB measured), capped by `--max_memory`;
   Binette 36 GB (11-13 GB measured); COMEBin is the costly binner (below); GUNC,
@@ -759,8 +782,8 @@ keeps same-named groups of different batches apart by the `batch` column.
 - **Options:** [Binning Parameters](parameters.md#binning-parameters).
 
 This section covers the binners and their refinement, the coverage they bin on
-(co-assembly and its groups, 5.6; multi-sample binning of per-sample assemblies),
-the MAG depth, the GUNC chimerism check and run-level dereplication.
+(co-assembly and its groups, 5.6; multi-sample binning of per-sample assemblies) and
+run-level dereplication. The MAG depth and how to read GUNC's result are in 7.5.
 
 #### Binner Selection
 
@@ -893,15 +916,12 @@ that are not from a human gut.
 - `ocean`, `soil`, `wastewater`, `built_environment`
 - `global` (for mixed/unknown environments)
 
-#### Cost of GUNC and CheckV
+#### Cost of GUNC
 
 `--gunc_prediction` (GUNC 1.1.1, 8 CPUs, 16 GB requested) took 15-35 min per
 assembly and 8.9-9.1 GB peak memory on the pipeline's validation runs (6-36 refined
 MAGs each, ~7 of the 8 CPUs busy): Prodigal on each bin, then one DIAMOND
 search of all the bins' genes against the 13.5 GB reference.
-`--checkv_prediction` (CheckV 1.1.1, 8 CPUs, 8 GB requested) runs on geNomad's
-virus calls only: 0.6-6.6 min and 1.6-2.5 GB per assembly (46-997 virus
-contigs and proviruses).
 
 #### Cost of multi-sample binning and dereplication
 
@@ -911,7 +931,7 @@ its group's assemblies. On the samples of the
 assemblies, 252 Mbp concatenated) the concatenation's bwa-mem3 index took
 40 s and 2.3-2.5 GB, and an alignment took from 22 s to 12 min and up to 17.7 GB,
 like the sample's own alignment; the index's memory grows with the group
-(see 5.7). `--dereplicate_mags`: galah took seconds for 45 MAGs; CoverM
+(see *Groups* above). `--dereplicate_mags`: galah took seconds for 45 MAGs; CoverM
 22 s to 8 min and 1.3-9.8 GB per sample (8 CPUs, 16 GB requested).
 
 ### 5.8 Contig Taxonomy, ARGs, Mobile Elements, Metal and Biocide Genes
@@ -940,7 +960,8 @@ like the sample's own alignment; the index's memory grows with the group
   half an hour on the ARG-bearing contigs (*Cost of ...* below); the metal / biocide
   search under half a minute per assembly, next to AMRFinderPlus's few minutes.
 - **Outputs:** `05_arg_prediction/contig_level/` and `06_contig_taxonomy/`, and
-  `05_arg_prediction/bin_level/metal_biocide/` for `--metal_biocide_mags`; the
+  `05_arg_prediction/bin_level/` for `--arg_bin_clustering` and (`metal_biocide/`)
+  `--metal_biocide_mags`; the
   combined contig table is explained in section 7.6, and the summary's contig ARG
   tables (`arg_contig_long`, `arg_contig_hosts`, `arg_contig_mobile`,
   `arg_contig_amrfinderplus`, `arg_contig_rgi`, `arg_contig_method_overlap`, `contig_integrons`,
@@ -957,9 +978,16 @@ like the sample's own alignment; the index's memory grows with the group
 else it stops at genus or higher. DeepARG runs once per assembly on the proteins of the
 shared Pyrodigal gene calling (`07_functional_annotation/gene_calling/`), the gene set
 `--contig_level_functional` uses too. geNomad 1.13.0 runs end to end (nf-core
-`genomad/endtoend`, with `--cleanup`) on each assembly. Contig taxonomy used to be
-BLAST against NCBI nt; Metabuli replaced it
-([contig classifiers benchmark](benchmarks/contig_classifiers_2026.md)).
+`genomad/endtoend`, with `--cleanup`) on each assembly. How Metabuli was chosen:
+[contig classifiers benchmark](benchmarks/contig_classifiers_2026.md).
+
+**ARGs per bin and their clusters.** `--arg_bin_clustering` (needs `--include_binning`,
+not `--contig_tax_and_arg`) splits the assembly's DeepARG hits by refined bin and
+clusters the ARG proteins of all bins with MMseqs2 at 90, 95, 99 and 100 % identity.
+DeepARG is not run again per bin. The same sequence in different genomes is consistent
+with horizontal transfer, not proof of it. Outputs in `05_arg_prediction/bin_level/`
+(`deeparg/`, `proteins/`, `arg_fasta/`, `clustering/`) and the summary's `arg_mag_long`
+and `arg_cluster_sharing` (7.2).
 
 **Virus quality (CheckV).** `--checkv_prediction` (needs
 `--genomad_prediction`) runs CheckV 1.1.1 `end_to_end` on each assembly's
@@ -1082,14 +1110,13 @@ columns) and `<sample>.metal_biocide_identity_bands.tsv`. The run-level
 `05_arg_prediction/contig_level/summary/Contig_metal_biocide_genes.tsv` adds, from the
 tools that ran, the bin, geNomad's plasmid / virus call, the integron
 (`--integronfinder_prediction`), the nearest IS element (`--isescan_prediction`, which
-then also reads the contigs of these genes; `<sample>.isescan_contigs.tsv` says why each
+then also reads the contigs of these genes;
+`06_contig_taxonomy/isescan/<sample>/<sample>.isescan_contigs.tsv` says why each
 contig was chosen) and the ARG genes on the same contig. ISEScan's E-values depend on
 the size of its input, so with both flags an IS element close to its cutoff can appear
 or disappear on an ARG-bearing contig too (measured on six assemblies: 127 of 129
 elements unchanged, one 171 bp partial element lost, one assigned to another cluster of
-the same family); without `--metal_biocide_contigs` ISEScan's input and tables are as
-before. It needs no
-`--contig_tax_and_arg`. The summary gains `metal_biocide_contig`,
+the same family). `--metal_biocide_contigs` needs no `--contig_tax_and_arg`. The summary gains `metal_biocide_contig`,
 `metal_biocide_cooccurrence` and `metal_biocide_contig_identity` (7.2).
 
 `--metal_biocide_mags` (needs `--include_binning` and `--metal_biocide_contigs`) reports
@@ -1124,15 +1151,18 @@ co-occurring with an ARG).
 #### Cost of Metabuli and geNomad
 
 `--contig_tax_and_arg` classifies the contigs with Metabuli against
-`refseq_standard` (`METABULI_CLASSIFY`, `process_medium`): in the
+`refseq_standard` (`METABULI_CLASSIFY`, 8 CPUs, 36 GB requested): in the
 [contig classifiers benchmark](benchmarks/contig_classifiers_2026.md) it used 5-12 GB with `--max-ram 32` (the module passes 90 % of the
 task's memory) and 443-942 CPU-s per assembly at 16 threads. The database is
 110 GB on disk (an 80 GB download, streamed into place: no extra disk for the tarball).
-`--genomad_prediction` (geNomad 1.13.0, `process_medium`) needed 17.4-18.4 GB
-and 1.1-5.5 CPU-h per assembly. Contig taxonomy no longer uses BLAST against nt
-(201,739 CPU-s for one 36.6 Mbp assembly); see
-`docs/benchmarks/contig_taxonomy_2026.md` and
-`docs/benchmarks/contig_classifiers_2026.md`.
+`--genomad_prediction` (geNomad 1.13.0, 8 CPUs, 36 GB requested) needed 17.4-18.4 GB
+and 1.1-5.5 CPU-h per assembly.
+
+#### Cost of CheckV
+
+`--checkv_prediction` (CheckV 1.1.1, 8 CPUs, 8 GB requested) runs on geNomad's
+virus calls only: 0.6-6.6 min and 1.6-2.5 GB per assembly (46-997 virus
+contigs and proviruses).
 
 #### Cost of AMRFinderPlus
 
@@ -1167,13 +1197,14 @@ about 2-3 h per Gbp of assembly, against about 26 h per Gbp on whole assemblies.
 - **Does:** the contig branch (`--contig_level_functional`) annotates the genes of every
   assembly with eggNOG-mapper v3 and run_dbcan v5 (CAZy), counts each sample's reads on
   them with featureCounts, estimates average genome sizes with MicrobeCensus and
-  writes TPM and copies-per-genome-equivalent tables per ontology. The MAG branch
+  writes TPM and CPGE (reads per kb per genome equivalent) tables per ontology. The MAG branch
   (`--mag_level_functional`) annotates every refined bin with Bakta.
-- **Needs:** an assembly; eggNOG 7 (~44 GB) and dbCAN (~7.4 GB) for the contig branch;
+- **Needs:** an assembly; eggNOG 7 (~46 GB) and dbCAN (~7.4 GB) for the contig branch;
   binning with at least two `--binners` and the Bakta database (31.9 GB full, 1.3 GB
   light download) for the MAG branch.
-- **Costs:** the eggNOG-mapper search requests 96 GB (~80 GB peak on a real
-  co-assembly) and takes hours; Bakta 4 CPUs and 16 GB per bin, 16-24 min each
+- **Costs:** the eggNOG-mapper search requests 16 CPUs and 96 GB (17-80 GB peak, 10-44
+  min per assembly); run_dbcan is the longest step (8 CPUs, 9 min to 3 h 15 min per
+  assembly, growing with its proteins); Bakta 4 CPUs and 16 GB per bin, 16-40 min each
   (*Functional annotation branches* below).
 - **Outputs:** `07_functional_annotation/`, explained in section 7.7, and the summary's
   `function_contig_*` tables (section 7.2).
@@ -1206,9 +1237,7 @@ about 2-3 h per Gbp of assembly, against about 26 h per Gbp on whole assemblies.
 > all be enabled in one launch (one read backend per run). MicrobeCensus then
 > runs once per sample and its genome equivalents feed both the contig and the
 > read tables; the read branch still writes only its own `read_*` files and
-> per-backend directories, never the contig-branch tables. With
-> `--contig_level_functional` on, all three read backends were verified alongside
-> the contig branch.
+> per-backend directories, never the contig-branch tables.
 
 #### Functional annotation branches
 
@@ -1217,29 +1246,27 @@ time observed on the pipeline's own validation runs:
 
 | Step | Branch | Peak memory | Run time | Data |
 |------|--------|-------------|----------|------|
-| `EGGNOG_MAPPER_SEARCH` | contig | **79.9 GB** | 2 h 50 min | real 5-sample co-assembly, 67,812 proteins |
-| `EGGNOG_MAPPER_SEARCH` | contig | 23–28 GB | 48–60 min | 2-sample test data (loading the eggNOG DIAMOND database dominates, so even tiny inputs take this long) |
-| `EGGNOG_MAPPER_ANNOTATE` | contig | 35.1 GB | 18 min | real co-assembly |
-| `RUN_DBCAN` | contig | 5.6 GB | 40 min | real co-assembly |
+| `EGGNOG_MAPPER_SEARCH` | contig | 73.5–76.2 GB | 30–44 min | five assemblies of 39,000–171,000 proteins |
+| `EGGNOG_MAPPER_SEARCH` | contig | 17.4 GB | 10 min | an assembly of 4,442 proteins |
+| `EGGNOG_MAPPER_ANNOTATE` | contig | 25.9–35.5 GB | 3 min–1 h 11 min | the same six assemblies |
+| `RUN_DBCAN` | contig | 3.0–7.1 GB | 9 min–3 h 15 min | the same six assemblies |
 | `WOLTKA_ALIGN` | read (woltka) | 64.8–65.0 GB | 2–59 min per sample | test data and real samples; the peak is the WoLr2 index with 16 threads, plan for ≥ 68 GB RAM; requests 80 GB |
 | `HUMANN` | read (humann) | 23.5 GB | ~9 min per sample | test data, full ChocoPhlAn |
 | `SUPERFOCUS` | read (superfocus) | ~16 GB | 66–93 min per sample | real samples, DIAMOND |
-| `NFCORE_BAKTA_BAKTA` | MAG | 7.9–12.7 GB | 16–24 min per bin | real bins |
+| `NFCORE_BAKTA_BAKTA` | MAG | 7.9–12.7 GB | 16–40 min per bin | real bins |
 
 These are observations, not limits: needs grow with input size and community
 complexity. The eggNOG search requests 16 CPUs and 96 GB on the first attempt;
 an out-of-memory failure is retried with 2 × 96 GB, capped at `--max_memory`
-(default 128 GB). The 79.9 GB peak above was measured under apptainer, which
-does not enforce task memory on a local machine, so make at least ~96 GB
+(default 128 GB). The search has peaked at up to 79.9 GB, so make at least ~96 GB
 available to it where memory is enforced (docker, SLURM, cloud batch). When
 `--max_memory` holds the search below 96 GB, it passes DIAMOND a smaller block
 size and more index chunks for the memory it has (eggNOG-mapper would size
-them from the machine's total RAM). The search times above were measured with
-eggNOG-mapper's default `sensitive` DIAMOND mode; the pipeline now runs it with
-`--dmnd_sensmode fast`, which on one test-data assembly (4,442 proteins) took
-11 min instead of 56 and 3,241 instead of 37,762 CPU seconds, for 1.6 % fewer
-proteins with a seed ortholog. The annotate step (8 CPUs, 48 GB on the first
-attempt) peaked at 35.1 GB. `RUN_DBCAN` runs on 8 CPUs (16 GB), as fast as on
+them from the machine's total RAM). The search runs DIAMOND in `fast` mode
+(`--dmnd_sensmode fast`; eggNOG-mapper's default is `sensitive`): on an assembly
+of 4,442 proteins it took 11 min instead of 56, for 1.6 % fewer proteins with a
+seed ortholog. The annotate step (8 CPUs, 48 GB on the first
+attempt) peaked at 35.5 GB. `RUN_DBCAN` runs on 8 CPUs (16 GB), as fast as on
 16, and `NFCORE_BAKTA_BAKTA` on 4 CPUs (16 GB) per bin.
 
 ### 5.10 Results Summary Options
@@ -1252,10 +1279,11 @@ attempt) peaked at 35.1 GB. `RUN_DBCAN` runs on 8 CPUs (16 GB), as fast as on
   (`--sample_metadata`, a `sample` column and any metadata columns, carried into every
   table) and WildCARD's `card_prevalence.txt` (`--card_prevalence`, candidate ARG hosts).
 - **Options:** grouping and ordering of the samples (`--summary_group_by`,
-  `--summary_order_by`), the batch label, the low-depth threshold
+  `--summary_order_by`; both need `--sample_metadata`), the batch label, the low-depth threshold
   (`--summary_min_clean_pairs`, 1,000,000 clean read pairs: a gene or taxon not found in
   a sample below it is reported as `NA_low_depth`, not as absent), the Nonpareil note,
-  heatmap sizes, the ARG tier rules and the watchlist:
+  the ARG sequencing-depth note (`--summary_min_arg_saturation`), the fewest ARGs-OAP hits
+  that count in the method comparison (`--summary_args_oap_min_hits`), heatmap sizes, the ARG tier rules and the watchlist:
   [Results Summary Parameters](parameters.md#results-summary-parameters).
 
 ---
@@ -1289,21 +1317,21 @@ nextflow run main.nf \
 | `slurm` | Submit jobs to SLURM scheduler |
 | `slurm_singularity` | Legacy name for `-profile slurm,singularity` (same settings) |
 | `local_docker` | Legacy name for `-profile docker` (same settings) |
-| `aws` | Run on AWS Batch |
-| `gcp` | Run on Google Cloud |
-| `azure` | Run on Azure Batch |
+| `aws` | Run on AWS Batch (needs `--aws_workdir s3://...` or `-work-dir`) |
+| `gcp` | Run on Google Cloud Batch (needs `--gcp_workdir gs://...` or `-work-dir`) |
+| `azure` | Run on Azure Batch (needs `--azure_workdir az://...` or `-work-dir`) |
 | `low_disk` | Deletes the work dir after a successful run (`cleanup = true`; does not lower peak usage during the run; a completed run cannot be resumed, an interrupted one can) plus `--store_clean_reads` — see [`DISK_OPTIMIZATION.md`](DISK_OPTIMIZATION.md) |
 | `test` | Run with minimal test data |
 | `debug` | Keeps the work dir, dumps task hashes and prints each task's host name (for `-resume` problems) |
 
 > **`low_disk` with the functional branches:** the profile only cleans the work
 > directory. The functional annotation databases are stored at
-> `--databases_dir`, outside the work directory (eggNOG 7 ~44 GB, dbCAN ~7.4 GB,
+> `--databases_dir`, outside the work directory (eggNOG 7 ~46 GB, dbCAN ~7.4 GB,
 > Bakta up to ~31.9 GB download, WoLr2 ~94 GB, HUMAnN up to ~71 GB — see
 > section 8): they survive the cleanup and later runs reuse them. And
 > because the work directory is deleted when a `low_disk` run succeeds, the run
 > cannot be resumed afterwards: re-running with a changed or added option
-> repeats the multi-hour eggNOG-mapper and read-level steps from scratch. The
+> repeats the long eggNOG-mapper, run_dbcan and read-level steps from scratch. The
 > pipeline warns about this combination at launch; see
 > [`DISK_OPTIMIZATION.md`](DISK_OPTIMIZATION.md).
 
@@ -1312,6 +1340,11 @@ nextflow run main.nf \
 -profile slurm,singularity
 -profile aws,docker
 ```
+
+Name `slurm` first (`-profile slurm,apptainer`); alone it runs singularity. The cloud
+profiles run docker and cannot be combined with another engine. See
+[deployment.md](deployment.md) and
+[troubleshooting](troubleshooting.md#cannot-enable-more-than-one-container-engine).
 
 ### 6.3 Resume Failed Runs
 
@@ -1398,6 +1431,11 @@ files there that need it, and the tree below points to them.
 
 ### 7.1 Output Directory Tree
 
+Under co-assembly, read `{sample}/` in the contig, bin and gene folders as `coassembly/`, and
+`{sample}` in their file names as `coassembly`; with `--coassembly_group_by` they are
+`coassembly/<group>/` and `<group>`. The per-sample stages (reads, `gene_abundance/`,
+`microbecensus/`, bin depth) keep the sample's name.
+
 ```
 results/
 ├── pipeline_info/                              # Execution reports
@@ -1424,8 +1462,8 @@ results/
 │   ├── LLM_GUIDE.md                            # The summary folder (tables, figures, methods), for a language model or a script
 │   ├── tables/                                 # samples_qc, taxonomy_long, taxonomy_<rank>_wide, taxonomy_species_prevalence,
 │   │                                           # watchlist, arg_long, arg_gene_rpkm, arg_family_rpkm,
-│   │                                           # arg_presence, arg_drug_class_rpkm, arg_priority_panel, group_arg_detection,
-│   │                                           # arg_method_comparison, arg_method_overlap (K-MARVEL and RGI both ran),
+│   │                                           # arg_presence, arg_drug_class_rpkm, arg_priority_panel, group_arg_detection (with summary_group_by),
+│   │                                           # arg_method_comparison, arg_method_overlap (K-MARVEL and RGI, or ARGs-OAP and one of them),
 │   │                                           # arg_sarg_long, arg_sarg_type_cpc, arg_sarg_subtype_cpc (ARGs-OAP),
 │   │                                           # function_read_long, function_read_<ontology> (read functional),
 │   │                                           # arg_gene_rpkg, arg_family_rpkg, arg_drug_class_rpkg (MicrobeCensus),
@@ -1449,7 +1487,7 @@ results/
 │                                               # arg_sarg_type_heatmap, function_cog_heatmap, function_contig_cog_heatmap,
 │                                               # mag_quality, mag_abundance_heatmap, arg_contig_hosts, nonpareil_curves,
 │                                               # arg_rarefaction_curves, metal_biocide_read_heatmap,
-│                                               # metal_biocide_contig_heatmap
+│                                               # metal_biocide_contig_heatmap, taxonomy_<profiler>_* (each further profiler of a list)
 │                                               # (.pdf/.svg/.png, plotted values in .csv)
 ├── clean_reads/                                # Decontaminated reads (only if --store_clean_reads)
 │   └── {sample}/                               # Per-sample clean R1/R2/Singleton FASTQs
@@ -1461,7 +1499,7 @@ results/
 │   │       └── {sample}.fastp.log              # Log file
 │   ├── summary/                                # Aggregated read counts (also with quality_control=false)
 │   │   ├── Reads_report.csv                    # Reads per sample after each step, single reads (7.3)
-│   │   └── Box_plot_reads.*                    # Reads per step (.pdf/.svg/.png, values in .csv)
+│   │   └── Box_plot_reads.*                    # Reads per step (.pdf/.svg/.png, values in .csv; only with quality_control=true)
 │   └── nonpareil/                              # Sequencing coverage (if nonpareil=true)
 │       └── {sample}/
 │           ├── {sample}.npo                    # Nonpareil curve (R1 of the clean reads)
@@ -1502,7 +1540,7 @@ results/
 │   │       ├── {sample}_contig.stats           # Assembly statistics
 │   │       ├── {sample}_contigs.fa             # MEGAHIT contigs before the length filter (if publish_intermediates=true)
 │   │       └── {sample}_read_reduction.tsv     # Pairs in/kept, + {sample}_bbnorm.log (if assembly_read_reduction='normalize')
-│   └── coassembly/                             # Co-assembly (if assembly_mode='coassembly')
+│   └── coassembly/                             # Co-assembly (if assembly_mode='coassembly'; {group}/{group}_* with coassembly_group_by)
 │       ├── coassembly_filtered_contigs.fa      # Filtered contigs
 │       ├── coassembly_contig.stats             # Assembly statistics
 │       ├── coassembly_contigs.fa               # MEGAHIT contigs before the length filter (if publish_intermediates=true)
@@ -1514,7 +1552,7 @@ results/
 │   │       │   ├── metabat2/                   # MetaBAT2 bins
 │   │       │   ├── semibin/                    # SemiBin bins
 │   │       │   └── comebin/                    # COMEBin bins
-│   │       ├── refined_bins/                   # Binette refined bins (if >= 2 binners)
+│   │       ├── refined_bins/                   # Binette refined bins (if >= 2 binners); only SKIPPED.txt, with the reason, when no bin passed the cutoffs
 │   │       ├── quality/                        # CheckM2 quality reports
 │   │       │   ├── checkm2/
 │   │       │   └── gunc/                       # GUNC maxCSS-level table (if gunc_prediction=true)
@@ -1565,7 +1603,7 @@ results/
 │   │   │       ├── {sample}_rgi_bwt.reference_mapping_stats.txt
 │   │   │       ├── {sample}_rgi_bwt.artifacts_mapping_stats.txt  # when RGI writes it
 │   │   │       └── {sample}_rgi_bwt.sorted.length_100.bam        # absent for a sample without hits
-│   │   ├── rgi_kmer/                           # RGI pathogen-of-origin (if rgi_prediction=true)
+│   │   ├── rgi_kmer/                           # RGI pathogen-of-origin (if rgi_prediction=true and the CARD database has the k-mers: rgi_include_wildcard=true, the default)
 │   │   │   └── {sample}/
 │   │   │       ├── *_61mer_analysis.json
 │   │   │       ├── *_61mer_analysis.allele.txt
@@ -1589,19 +1627,19 @@ results/
 │   ├── contig_level/                           # Contig-level ARGs and metal / biocide genes (each folder names its option)
 │   │   ├── deeparg/                            # DeepARG predictions per sample (if contig_tax_and_arg=true or arg_bin_clustering=true)
 │   │   │   └── {sample}/                       # (coassembly/ under co-assembly)
-│   │   │       ├── *_contigs_deep_arg.out.mapping.ARG
+│   │   │       ├── *_contigs_deep_arg.out.mapping.ARG  # + .out.mapping.potential.ARG: DeepARG's low-probability hits, not used by the pipeline
 │   │   │       └── {sample}.deeparg.argnorm.tsv  # argNorm: each DeepARG hit mapped to a CARD ARO
 │   │   ├── amrfinderplus/                      # AMRFinderPlus (if amrfinderplus_prediction=true or metal_biocide_contigs=true)
-│   │   │   └── {sample}/                       # (coassembly/ under co-assembly groups)
+│   │   │   └── {sample}/                       # (coassembly/ under co-assembly)
 │   │   │       ├── {sample}.amrfinderplus.tsv  # combined mode, --plus: AMR, stress and virulence rows
 │   │   │       └── {sample}.amrfinderplus.argnorm.tsv  # argNorm: each row mapped to a CARD ARO
 │   │   ├── metal_biocide/                      # Metal / biocide resistance genes (if metal_biocide_contigs=true)
-│   │   │   └── {sample}/                       # (coassembly/ under co-assembly groups)
+│   │   │   └── {sample}/                       # (coassembly/ under co-assembly)
 │   │   │       ├── {sample}.panres.blastp.tsv  # every DIAMOND hit on PanRes's metal / biocide proteins
 │   │   │       ├── {sample}.metal_biocide_genes.tsv  # one row per gene: PanRes hits at the cutoffs + AMRFinderPlus stress genes
 │   │   │       └── {sample}.metal_biocide_identity_bands.tsv  # genes per class and identity band
 │   │   ├── rgi/                                # RGI on the contig genes (if rgi_contig_prediction=true)
-│   │   │   └── {sample}/                       # (coassembly/ under co-assembly groups)
+│   │   │   └── {sample}/                       # (coassembly/ under co-assembly)
 │   │   │       └── {sample}.rgi_main.txt       # rgi main, protein mode: Perfect and Strict hits
 │   │   ├── summary/                            # Run-level contig tables
 │   │   │   ├── Contig_tax_and_arg_prediction.tsv  # One row per contig or contig ARG (7.6; if contig_tax_and_arg=true)
@@ -1749,7 +1787,7 @@ How the summary reports the results:
   - **`arg_rarefaction`**: the curves of figure `arg_rarefaction_curves`.
   - **Attention**: An ARGs-OAP ratio below `--summary_min_arg_saturation` (0.8) is listed under Attention; the K-MARVEL and RGI ratios raise no item, so a run without ARGs-OAP has no ARG depth item.
   - **Accuracy**: The ARGs-OAP curve thins its read hits and was within about 8 % of real subsamples; the K-MARVEL and RGI curves come from a coverage model that was off by up to 23 % on the one sample tested and reads low for RGI. The ratio describes what a method reports under its cutoff, not the genes present in the sample.
-- **Read functional profile and MicrobeCensus.** With `--read_level_functional`, `function_read_long` holds AGGREGATE_READ_FUNCTIONS' table of every batch and `function_read_<ontology>` one wide table per ontology, in CPGE (reads per kb per genome equivalent) when the backend computes it (Woltka, HUMAnN), else in its native unit; a sample without a MicrobeCensus estimate is `NA_no_ags` there. `samples_qc` adds the reads assigned, the annotated fraction, the MicrobeCensus average genome size and genome equivalents. A COG-category heatmap gives an overview. An ORF can carry several terms, so the tables are not compositional.
+- **Read functional profile and MicrobeCensus.** With `--read_level_functional`, `function_read_long` holds AGGREGATE_READ_FUNCTIONS' table of every batch and `function_read_<ontology>` one wide table per ontology, in CPGE (reads per kb per genome equivalent) when the backend computes it (Woltka, HUMAnN), else in its native unit; a sample without a MicrobeCensus estimate is `NA_no_ags` there. `samples_qc` adds the reads assigned, the annotated fraction, the MicrobeCensus average genome size and genome equivalents. With Woltka, a COG-category heatmap gives an overview. An ORF can carry several terms, so the tables are not compositional.
 - **Assembly.** With an assembly, `assembly_stats` gives each assembly's contigs, length, N50 / L50, GC and the contigs the length filter kept, and `assembly_read_use` the share of each sample's reads on the contigs and on their predicted genes (with `--contig_level_functional`; `NA_not_run` otherwise). Reads not on contigs are outside every contig-based table.
 - **MAGs.** With binning, `mags` has one row per refined MAG: CheckM2 completeness and contamination, a MIMAG tier (`quality_tier`: high needs completeness > 90 %, contamination < 5 %, 23S + 16S + 5S rRNA and at least 18 tRNA amino acids; medium completeness >= 50 %, contamination < 10 %), the GTDB-Tk lineage and, with `--mag_level_functional`, Bakta's rRNA, tRNA, CDS and CRISPR counts. Without Bakta the rRNA/tRNA part is unchecked and a MAG is at most medium (`tier_basis checkm2_only`). The High/Mid/Low classes of `04_binning/` come from CheckM2 alone: High is not the MIMAG high tier. `mag_abundance` gives each MAG's depth per sample and `pct_sample_bases` (depth x MAG size / bases sequenced): the length-weighted mean of its contigs' MetaBAT2 depths (alignments at >= 97 % identity), for every sample under co-assembly and for the MAG's own sample under per-sample assembly. With `--dereplicate_mags`, `mag_clusters` gives each MAG's run-level cluster and representative (galah) and `mag_cluster_abundance` each representative's share of every sample's reads (CoverM); both cover this run's samples only.
 - **Contig ARGs (linkage).** With `--contig_tax_and_arg`, `arg_contig_long` lists every DeepARG hit with its contig's Metabuli taxon (lowest rank reached), bin, MIMAG tier and geNomad class, and `arg_contig_hosts` the ARG genes per host genus. The ARG and the taxon are on one assembled contig, unlike the read-level candidate hosts; the counts are genes on contigs, not read abundance.
@@ -1799,7 +1837,8 @@ a sample has one. When `--min_read_sample` dropped a sample, a `Status` column r
 `dropped (--min_read_sample)` on its row and `kept` on the others, and its clean reads are
 blank: they were not counted, which is not 0. It counts **single reads**: both mates of a pair count, so a column is
 twice the read pairs; the summary's `samples_qc` divides by two. `Box_plot_reads.*`
-draws it. With a profiler, `02_taxonomy/tables/Reads_report_taxonomy.csv` is the same
+draws it. With `--quality_control false` the table has only `Id` and `Raw reads` (and the
+singleton count), and there is no `Box_plot_reads.*`. With a profiler, `02_taxonomy/tables/Reads_report_taxonomy.csv` is the same
 table with the profiler's columns added (next point).
 
 #### Taxonomy tables (`02_taxonomy/tables/`)
@@ -1895,7 +1934,12 @@ shorten it. `--nonpareil false` turns it off.
 
 ### 7.4 Read-level ARG Outputs
 
-Outputs: `05_arg_prediction/read_level/args_oap/<sample>_args_oap/` holds
+**RGI and K-MARVEL.** Their files are listed in the tree (7.1) and their summary tables in
+7.2. In `rgi_summary/RGI_summary_report.csv`, `Total_AMR_Genes` counts every gene with a
+mapped read; the columns ending in `_cov80` count only the genes covered over at least 80 %
+of the reference: use those.
+
+**ARGs-OAP.** `05_arg_prediction/read_level/args_oap/<sample>_args_oap/` holds
 ARGs-OAP's own files (`metadata.txt` with nRead, n16S and nCell,
 `normalized_cell.*`, `normalized_16S.*`, `ppm.*` and the other tables by type,
 subtype and gene). `args_oap_summary/` holds `ARGS_OAP_REPORT`'s run-level
@@ -1962,14 +2006,16 @@ change the MIMAG `quality_tier`: check the MAG (its contigs' taxonomy, its
 GTDB-Tk placement) before using it as one genome. On a four-sample per-sample
 assembly validation run of the pipeline, GUNC failed 11 of the 45 refined MAGs (4 of
 the 26 that CheckM2 rates more than 90 % complete and less than 5 % contaminated); run
-on the MAGs of a five-sample co-assembly, it failed 7 of 36. No MIMAG high-quality MAG
-failed in either set.
+on the MAGs of a five-sample co-assembly, it failed 7 of 36. A MIMAG high-quality MAG can
+fail too.
 
 ### 7.6 Contig Taxonomy and ARG Table
 
 `Contig_tax_and_arg_prediction.tsv` (`05_arg_prediction/contig_level/summary/`)
 has one row per contig, or per ARG gene on a contig with several:
 
+- `Sample`, `contig_name`: the assembly (the sample, or the co-assembly's id or group
+  label) and the contig.
 - `gene_id`: the ARG gene, as the Pyrodigal gene id `<contig>_<n>` (the gene
   names of `07_functional_annotation/gene_calling/` and DeepARG's `read_id`);
   empty on the row of a contig without an ARG gene.
@@ -2034,8 +2080,9 @@ has one row per contig, or per ARG gene on a contig with several:
 > assembly and gene set: gene ids are sample-specific, and only function-level
 > results (not per-gene rows) may be compared across samples. The directory
 > keys follow the same split: under co-assembly, `gene_calling/`, `eggnog/`,
-> `dbcan/` and `mags/` hold one set keyed `coassembly` (files named
-> `coassembly.*` / `coassembly_<bin>.*`), while `gene_abundance/` and
+> `dbcan/` and `mags/` hold one set per co-assembly, keyed `coassembly` (files named
+> `coassembly.*` / `coassembly_<bin>.*`) or, with `--coassembly_group_by`, by the
+> group's label (`coassembly/<group>/`, files `<group>.*`), while `gene_abundance/` and
 > `microbecensus/` stay per sample in both modes. Counts are
 > read-level (each mate counted separately), not fragment-level; the
 > multi-mapping policy is set by `--featurecounts_multimap`.
@@ -2085,7 +2132,8 @@ has one row per contig, or per ARG gene on a contig with several:
 > single per-call value), and their `description` column is empty. dbCAN
 > accessions are kept exactly as the tool emits them: plain families
 > (`GH13`), CAZy subfamilies (`GH5_4`), and dbCAN-sub subfamily cluster ids
-> (`GH78_e118`) all occur.
+> (`GH78_e118`) all occur. eggNOG's CAZy accessions carry the family's name after a
+> `|` (`AA10|Auxiliary Activities 10.`); the run summary splits the two.
 
 > **CPGE (`cpge` / `abundance_cpge` columns and the
 > `function_wide_*_cpge.tsv` matrices):** reads per kb of gene per genome
@@ -2136,9 +2184,10 @@ has one row per contig, or per ARG gene on a contig with several:
 > and contig-branch values are **not directly comparable**: they count different
 > things (reads hitting reference genomes vs reads mapped back to the sample's own
 > assembled genes), and read-level profiling recovers the unassembled fraction
-> but over-predicts, while the assembly-based branch is more precise. The accession
-> vocabularies do match the contig branch's, so the same term can be looked up in
-> both: Woltka COG accessions are COG functional-category letters (the WoLr2 KO →
+> but over-predicts, while the assembly-based branch is more precise. The KO, COG
+> and Pfam accessions match the contig branch's, so the same term can be looked up in
+> both. EC numbers differ in form: the contig tables write `ec:1.1.1.1`, the read
+> tables `1.1.1.1`, so remove the `ec:` prefix before joining. Woltka COG accessions are COG functional-category letters (the WoLr2 KO →
 > COG ortholog ids are mapped with the same NCBI `cog-24.def.tab` table, which is
 > downloaded for `--read_level_functional woltka` too; a COG with several categories
 > contributes to each, and a read counts once per category even when its ORF
@@ -2186,6 +2235,8 @@ The following outputs are only generated when specific parameters are enabled:
 | `03_assembly/` | `assembly_mode != 'none'` | Assembly results |
 | `03_assembly/per_sample/` | `assembly_mode='assembly'` | Per-sample assemblies |
 | `03_assembly/coassembly/` | `assembly_mode='coassembly'` | Co-assembly results |
+| `03_assembly/**/*_contigs.fa`, `04_binning/**/raw_bins/` | `publish_intermediates=true` (`raw_bins/` also with a single binner) | Contigs before the length filter; each binner's own bins |
+| `clean_reads/` | `store_clean_reads=true` (with `quality_control=true`) | Decontaminated reads per sample |
 | `04_binning/` | `include_binning=true` | Binning and bin refinement results |
 | `04_binning/*/quality/gunc/` | `gunc_prediction=true` | GUNC chimerism table of each assembly's refined MAGs |
 | `04_binning/dereplicated/` | `dereplicate_mags=true` | Run-level MAG clusters, their representatives and CoverM abundance per sample |
@@ -2221,7 +2272,7 @@ The following outputs are only generated when specific parameters are enabled:
 
 ## 8. Databases
 
-BugBuster automatically downloads required databases on first use and stores them in `<output_dir>/../databases/` by default (configurable via `--databases_dir`), separate from the results directory. Each one goes into a folder named after the database and its registry key (`<databases_dir>/<database>/<key>/`, e.g. `kraken/standard-8/k2_ref_db`; the full layout is under [Database Storage Directory](#database-storage-directory)). A later run with the same `--databases_dir` finds them there and skips the download or build (except the sourmash k-mer database, below) (Nextflow `storeDir`; the log shows `[skipping] Stored process`), whatever its work directory. Selecting another version (e.g. `--kraken2_db gtdb_220`) downloads it into its own folder. The files are moved out of the work directory, so each database is stored once, in `--databases_dir` only: nothing is copied into the results directory.
+BugBuster automatically downloads required databases on first use and stores them in `<output_dir>/../databases/` by default (configurable via `--databases_dir`), separate from the results directory. Each one goes into a folder named after the database and its registry key (`<databases_dir>/<database>/<key>/`, e.g. `kraken/standard-8/k2_ref_db`; the full layout is under [Database Storage Directory](#database-storage-directory)). A later run with the same `--databases_dir` finds them there and skips the download or build (Nextflow `storeDir`; the log shows `[skipping] Stored process`), whatever its work directory; the sourmash k-mer database is the exception, below. Selecting another version (e.g. `--kraken2_db gtdb_220`) downloads it into its own folder. The files are moved out of the work directory, so each database is stored once, in `--databases_dir` only: nothing is copied into the results directory.
 
 - **Refreshing a database**: delete its `<databases_dir>/<database>/<key>/` folder; the next run downloads it again. Do the same if a download was interrupted while being stored (a folder with missing files is taken as complete). RGI's default `--rgi_card_version latest` is stored as `rgi/latest_wildcard_k61`: the first run fixes which CARD release `latest` means for that `--databases_dir` (the stored `versions.yml` records the real version); delete the folder or pin `--rgi_card_version` to update it. `--rgi_contig_prediction` without `--rgi_prediction` stores CARD without WildCARD under `rgi/latest`, a separate folder that fixes its own `latest`: with both folders in one `--databases_dir`, RGI on the contigs can use a different CARD release with and without `--rgi_prediction`. Pin `--rgi_card_version` to keep them the same.
 - **Builds from your own files** (the decontamination index from `--custom_host_fasta` / `--custom_phiX_fasta`, RGI with `--custom_rgi_wildcard`, the sourmash taxonomy from a `--custom_sourmash_db` lineages file) have no version to key a folder on: they run in every new run and are copied to `<databases_dir>` for reuse through the matching `--custom_*` option (under `<databases_dir>/stub/` in a `-stub` run).
@@ -2240,20 +2291,20 @@ BugBuster automatically downloads required databases on first use and stores the
 | **Kraken2 Standard-8** | 6.0 GB download, 7.5 GB unpacked | Taxonomic profiling | `taxonomic_profiler='kraken2'` | `--custom_kraken_db` |
 | **Kraken2 GTDB r220** | 415 GB download, 497 GB unpacked (the download task may run 48 h; both need room at once); `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory`: several hundred GB for this one | Taxonomic profiling | `kraken2_db='gtdb_220'` | `--custom_kraken_db` |
 | **Sourmash GTDB r220** | 3.0 GB | Taxonomic profiling | `taxonomic_profiler='sourmash'` | `--custom_sourmash_db` |
-| **Sylph GTDB r232 (c200 .syl2db) + sylph-tax metadata** | 19 GB + 5.5 MB (`gtdb_r226` 18 GB, `gtdb_r220` 13.1 GB) | Taxonomic profiling | `taxonomic_profiler='sylph'` | `--custom_sylph_db` with `--custom_sylph_taxonomy` |
+| **Sylph GTDB r232 (c200 .syl2db) + sylph-tax metadata** | 20 GB + 5.5 MB (`gtdb_r226` 18.4 GB, `gtdb_r220` 14.1 GB) | Taxonomic profiling | `taxonomic_profiler='sylph'` | `--custom_sylph_db` with `--custom_sylph_taxonomy` |
 | **mOTUs 4.1 marker gene database** | 5.6 GB download, 9.1 GB unpacked | Taxonomic profiling | `taxonomic_profiler` lists `motus` | `--custom_motus_db` (the directory that holds `db_mOTU/`) |
-| **Metabuli refseq_standard** | 80 GB download, 110 GB unpacked | Contig taxonomy; its own NCBI taxdump (2026-04-03) feeds BlobTools | `contig_tax_and_arg=true` | `--custom_metabuli_db` |
+| **Metabuli refseq_standard** | 80 GB download, 110 GB unpacked (`metabuli_db='gtdb232'`: 634 GB download, 744 GB unpacked) | Contig taxonomy; its own NCBI taxdump (2026-04-03) feeds BlobTools | `contig_tax_and_arg=true` | `--custom_metabuli_db` |
 | **geNomad 1.9** | 0.84 GB download, 2.2 GB unpacked | Plasmid / virus / provirus classification of contigs | `genomad_prediction=true` | `--custom_genomad_db` |
 | **CheckV 1.5** | 1.68 GB download, 6.4 GB unpacked with its DIAMOND index | Quality of geNomad's virus contigs and proviruses | `checkv_prediction=true` | `--custom_checkv_db` |
 | **DeepARG** | 4.8 GB | Contig and bin ARG prediction | `contig_tax_and_arg=true` or `arg_bin_clustering=true` | `--custom_deeparg_db` |
-| **CARD (RGI)** | 500 MB - 50 GB | AMR gene prediction with pathogen-of-origin | `rgi_prediction=true`, or `rgi_contig_prediction=true` (CARD alone when `rgi_prediction` is off) | `--custom_rgi_card_db` (+ `--custom_rgi_wildcard`) |
+| **CARD (RGI)** | ~500 MB (CARD alone) to ~20 GB (with WildCARD, its raw files kept) | AMR gene prediction with pathogen-of-origin | `rgi_prediction=true`, or `rgi_contig_prediction=true` (CARD alone when `rgi_prediction` is off) | `--custom_rgi_card_db` (+ `--custom_rgi_wildcard`) |
 | **CARD 4.0.1 (K-MARVEL)** | 4.6 MB download, 4.1 MB stored | Read-level ARG assembly with K-MARVEL; CARD gene families and tiers of the summary | `kmarvel_prediction=true`; with `results_summary=true` also `args_oap_prediction`, `contig_tax_and_arg` or `arg_bin_clustering` | `--custom_kmarvel_db` |
-| **AMRFinderPlus 2026-10-29.1** | 127 MB download, 245 MB indexed | ARGs, metal and biocide resistance genes on the contigs | `amrfinderplus_prediction=true` or `metal_biocide_contigs=true` | `--custom_amrfinderplus_db` (an indexed database directory) |
+| **AMRFinderPlus 2026-10-29.1** | 127 MB download, 245 MB indexed (`amrfinderplus_db='2025-12-03.1'`: the previous version) | ARGs, metal and biocide resistance genes on the contigs | `amrfinderplus_prediction=true` or `metal_biocide_contigs=true` | `--custom_amrfinderplus_db` (an indexed database directory) |
 | **PanRes 3.0.0** | 19 MB | Metal and biocide resistance genes on the contigs and in the reads | `metal_biocide_contigs=true` or `metal_biocide_reads=true` | `--custom_panres_db` (the directory of the PanRes files) |
 | **CheckM2** | 2.9 GB | Bin quality assessment | `include_binning=true` | `--custom_checkm2_db` |
-| **GTDB-TK r232** | ~61 GB download | Bin taxonomic classification (GTDB-Tk 2.8.0; only R232 data works) | `include_binning=true` | `--custom_gtdbtk_db` |
+| **GTDB-TK r232** | ~61 GB download, ~94 GB unpacked (both need room at once) | Bin taxonomic classification (GTDB-Tk 2.8.0; only R232 data works) | `include_binning=true` | `--custom_gtdbtk_db` |
 | **GUNC proGenomes 2.1** | 7.2 GB download, 13.5 GB unpacked | MAG chimerism check | `gunc_prediction=true` (`gunc_db='gtdb_214'`: the GTDB r214 reference, 37.9 GB download) | `--custom_gunc_db` |
-| **eggNOG 7 (emapper-3.0)** | 44 GB | Contig functional annotation | `contig_level_functional=true` | `--custom_eggnog_db` |
+| **eggNOG 7 (emapper-3.0)** | 46 GB | Contig functional annotation | `contig_level_functional=true` | `--custom_eggnog_db` |
 | **dbCAN (db_v5-2-9_5-5-2026)** | 7.4 GB | CAZy annotation of predicted proteins | `contig_level_functional=true` (unless `functional_cazy=false`) | `--custom_dbcan_db` |
 | **NCBI COG 2024 definitions (cog-24.def.tab)** | 410 KB | Maps eggNOG's and WoLr2's COG ids to COG functional categories | `contig_level_functional=true` or `read_level_functional=woltka` | `--custom_cog_db` |
 | **Bakta DB v6.0 full** | 31.9 GB download | MAG (bin) annotation | `mag_level_functional=true` | `--custom_bakta_db` (refresh its AMRFinderPlus database first, below) |
@@ -2290,7 +2341,12 @@ BugBuster automatically downloads required databases on first use and stores the
 
 ### Manual Database Download
 
-For shared HPC systems or repeated runs, pre-download databases to shared storage:
+Letting the pipeline download its databases is the normal route: a shared `--databases_dir`
+is enough for several runs or users. The commands below are for the databases that are simple
+to fetch by hand. For the others (Metabuli, geNomad, CheckV, DeepARG, CARD, K-MARVEL, GUNC,
+eggNOG, dbCAN), run the pipeline once with the option that needs them. The layout a copy of
+your own must have is in [Custom Database Paths](parameters.md#custom-database-paths); for
+CARD see also [RGI_WILDCARD_USAGE.md](RGI_WILDCARD_USAGE.md).
 
 ```bash
 # Create database directory
@@ -2306,7 +2362,7 @@ wget -P /shared/databases/bugbuster/sourmash/ \
 wget -P /shared/databases/bugbuster/sourmash/ \
     https://farm.cse.ucdavis.edu/~ctbrown/sourmash-db/gtdb-rs220/gtdb-rs220.lineages.reps.csv
 
-# Download Sylph GTDB r232 (19 GB) + its sylph-tax taxonomy metadata (5.5 MB)
+# Download Sylph GTDB r232 (20 GB) + its sylph-tax taxonomy metadata (5.5 MB)
 # -> --custom_sylph_db .../gtdb-r232-c200-dbv2.syl2db
 #    --custom_sylph_taxonomy .../gtdb_r232_metadata.tsv.gz
 wget -P /shared/databases/bugbuster/sylph/ \
@@ -2457,10 +2513,15 @@ nextflow run main.nf \
     --custom_superfocus_db /shared/databases/bugbuster/superfocus \
     --custom_humann_db /shared/databases/bugbuster/humann \
     --custom_cog_db /shared/databases/bugbuster/cog/cog-24.def.tab \
-    --custom_amrfinderplus_db /shared/databases/bugbuster/amrfinderplus/2026-10-29.1 \
+    --custom_amrfinderplus_db /shared/databases/bugbuster/amrfinderplus/<version> \
     --custom_panres_db /shared/databases/bugbuster/panres/3.0.0 \
     -profile docker
 ```
+
+`<version>` is the folder `amrfinder_update` wrote. A `--custom_*` path only says where a
+database is; it does not turn its stage on. Add the option of each stage you want (for
+example `--include_binning`, or `--metal_biocide_reads` for PanRes) and leave out the paths
+you do not need. `--read_level_functional` takes one backend per run.
 
 ### Using Custom Host Genomes
 
@@ -2519,7 +2580,7 @@ databases/                            # Database storage (configurable via --dat
 ├── checkm2/v3/                       # CheckM2 database (*.dmnd)
 ├── gunc/progenomes_2.1/              # GUNC reference (gunc_db_progenomes2.1.dmnd, 13.5 GB)
 ├── gtdbtk/release_232/               # GTDB-TK database (gtdbtk_db/)
-├── eggnog/emapper-3.0/               # eggNOG 7 data for eggNOG-mapper v3 (eggnog_db/, ~44 GB)
+├── eggnog/emapper-3.0/               # eggNOG 7 data for eggNOG-mapper v3 (eggnog_db/, ~46 GB)
 ├── dbcan/db_v5-2-9_5-5-2026/         # dbCAN database for run_dbcan v5 (dbcan_db/, ~7.4 GB)
 ├── cog/cog-24/                       # NCBI COG definitions table (cog-24.def.tab, ~410 KB)
 ├── bakta/v6.0-full/                  # Bakta database v6.0 (bakta_db/; full 31.9 GB / light 1.3 GB download)
@@ -2537,7 +2598,9 @@ Copies of builds from your own files (not reused automatically, pass them with `
 
 Large studies are often run in batches (one results directory each). `bin/results_summary.py` reads the
 published results only, so it merges finished batches without rerunning any tool. Sample names must be unique
-across batches; taxa are matched by genome/taxon ID, and all batches must use the same taxonomy database.
+across batches; taxa are matched by genome/taxon ID. All batches must use the same primary taxonomic profiler (the
+first in `--taxonomic_profiler`) and the same database for it, or the script stops. A further profiler run against
+different databases is left out of the merged summary, with a warning and an Attention item.
 
 The script needs Python 3 with pandas, numpy, matplotlib 3.7 or newer (its figure legends use a placement
 older versions lack), Jinja2 and PyYAML; openpyxl or xlsxwriter adds the Excel workbook, Typst the PDF, Altair with
@@ -2899,7 +2962,7 @@ custom_sylph_taxonomy: "/shared/db/sylph/gtdb_r232_metadata.tsv.gz"
 custom_kraken_db: "/shared/db/kraken2_standard8"   # used when kraken2 is in taxonomic_profiler
 custom_checkm2_db: "/shared/db/checkm2/uniref100.KO.1.dmnd"
 custom_gtdbtk_db: "/shared/db/release232"
-custom_decontamination_index: "/shared/db/bwamem3_index/contaminants_index"
+custom_decontamination_index: "/shared/db/bwamem3_index/phiX174_human/contaminants_index"
 ```
 
 ```groovy
@@ -3042,4 +3105,4 @@ databases it uses keep their own licences.
 
 ---
 
-*BugBuster v2.0.0dev - Built with Nextflow*
+*BugBuster v2.0.0 - Built with Nextflow*

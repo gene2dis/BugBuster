@@ -12,6 +12,7 @@ BugBuster removes phiX and host contamination in a **single pass** against one c
 ```bash
 nextflow run main.nf --input samples.csv --output results -profile docker
 ```
+Automatically downloads and uses human CHM13 + phiX174.
 
 ### With Pre-built Index (Fastest)
 ```bash
@@ -30,6 +31,9 @@ nextflow run main.nf \
   --custom_host_fasta /path/to/host.fasta \
   -profile docker
 ```
+For a non-human host, for example mouse (`--host_db` has a single built-in entry, `human`).
+phiX is still removed: the pipeline adds its own phiX genome unless you give
+`--custom_phiX_fasta`.
 
 ### Aligners
 The default, bwa-mem3, builds its index for a human host in a few minutes with ~75 GB RAM; mapping against it peaked at ~16 GB per task in the [benchmark](benchmarks/bwamem3_vs_bowtie2.md) (the task requests 72 GB, capped by `--max_memory`). A pair counts as clean only when **both** mates are unmapped; each mate must reach `--decontam_min_score` on its own (bwa-mem3 runs with pairing off, `-P`). `--custom_decontamination_index` must then point to a bwa-mem3 or bwa-mem2 index (`*.bwt.2bit.64`); a Bowtie2 index is rejected at launch.
@@ -53,6 +57,8 @@ Use it on CPUs without AVX2, on nodes with less than ~75 GB RAM, or to keep usin
 | `--custom_decontamination_index` | Pre-built combined index | `/data/contaminants_index` |
 | `--custom_phiX_fasta` | Custom phiX FASTA | `/data/phix.fasta` |
 | `--custom_host_fasta` | Custom host FASTA, or a comma-separated list | `/data/host.fasta` |
+| `--read_aligner` | Aligner of the decontamination | `bwamem3` (default), `bowtie2` |
+| `--decontam_min_score` | bwa-mem3: lowest alignment score that counts as contaminant | `30` (default) |
 | `--quality_control` | Enable/disable QC | `true` (default) |
 | `--store_clean_reads` | Store clean reads permanently | `false` (default) |
 
@@ -60,23 +66,7 @@ Use it on CPUs without AVX2, on nodes with less than ~75 GB RAM, or to keep usin
 
 ## Common Workflows
 
-### 1. Default (Human + PhiX)
-```bash
-nextflow run main.nf --input samples.csv --output results -profile docker
-```
-Automatically downloads and uses human CHM13 + phiX174.
-
-### 2. Non-Human Host (e.g. Mouse)
-```bash
-nextflow run main.nf \
-  --input samples.csv \
-  --output results \
-  --custom_host_fasta /path/to/mouse_genome.fasta.gz \
-  -profile docker
-```
-(`--host_db` has a single built-in entry, `human`; other hosts are supplied as FASTA.)
-
-### 3. Multiple Contaminants
+### Multiple Contaminants
 ```bash
 nextflow run main.nf \
   --input samples.csv \
@@ -88,7 +78,7 @@ All the FASTAs go into the one combined index. The bwa-mem3 build requests ~24 G
 per Gbp of combined genome, so raise `--max_memory` for several large genomes (see
 [Memory Considerations](#4-memory-considerations) below).
 
-### 4. Low Disk Space
+### Low Disk Space
 Deletes the work directory after a successful run and keeps the clean reads in the output
 dir. It does not lower peak usage during the run, and a completed run cannot be resumed
 (see [`DISK_OPTIMIZATION.md`](DISK_OPTIMIZATION.md)).
@@ -300,20 +290,10 @@ databases_dir: "/shared/databases"
 
 # Assembly and profiling
 assembly_mode: "assembly"
-taxonomic_profiler: "sylph"     # default; or "kraken2", "sourmash", "none"
+taxonomic_profiler: "sylph"     # default; or "kraken2", "sourmash", "motus", a list such as "sylph,kraken2", or "none"
 nonpareil: true                 # default: sequencing coverage per sample
 
-# Feature toggles
-args_oap_prediction: false
-rgi_prediction: false
-kmarvel_prediction: false
-contig_tax_and_arg: false
-contig_level_functional: false
-mag_level_functional: false
-read_level_functional: "none"   # or "woltka", "superfocus", "humann"
-superfocus_aligner: "diamond"   # SUPER-FOCUS only: or "mmseqs2"
-humann_db: "v4_alpha-full"      # HUMAnN only: or "v4_alpha-ec_filtered" (smaller ChocoPhlAn)
-include_binning: false
+# Other stages: see docs/parameters.md
 ```
 
 ### Important Notes

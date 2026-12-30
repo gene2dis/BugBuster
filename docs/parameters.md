@@ -83,6 +83,8 @@ bare number.
 
 ## Pipeline Execution Parameters
 
+In the paths below, `<sample>` is `coassembly` under `--assembly_mode coassembly`, and `coassembly/<group>` with `--coassembly_group_by`.
+
 ### `--quality_control`
 - **Type**: Boolean
 - **Default**: `true`
@@ -112,7 +114,7 @@ bare number.
 - **Outputs**: The group's label is the value with every character outside `A-Z`, `a-z`, `0-9`, `.`, `_` and `-` replaced by `_` (`site 1` becomes `site_1`); its outputs go under `<stage>/coassembly/<label>/`, and `pipeline_info/coassembly_groups.tsv` lists each sample's group.
 - **Launch checks**: Stops at launch: without `--assembly_mode coassembly` or `--sample_metadata`; when the table has no such column; when a samplesheet sample has no row or no value (all such samples are listed); when two values give the same label or labels that differ only in letter case (`SiteA` and `sitea`: one folder on a case-insensitive filesystem); when a label breaks the sample-name rules ([manual, section 4](manual.md#input-requirements)) or is a sample id.
 - **Notes**: Rows for samples not in the samplesheet are ignored. Independent of `--summary_group_by`, which only groups the summary's figures (both may name the same column). How each group is assembled and binned, and why a group's samples belong in one run: [manual, section 5.6](manual.md#56-assembly)
-- **Example**: `--sample_metadata samples.tsv --coassembly_group_by site`
+- **Example**: `--assembly_mode coassembly --sample_metadata samples.tsv --coassembly_group_by site`
 
 ### `--taxonomic_profiler`
 - **Type**: String
@@ -121,7 +123,7 @@ bare number.
 - **Description**: Tool, or tools, for taxonomic profiling at read level. With a list, every listed profiler runs on the same clean reads and keeps its own files under `02_taxonomy/`, its own summary tables and its own report section; nothing is combined across profilers.
 - **Primary profiler**: The first listed is the primary one: it keeps the names of a one-profiler run (`Reads_report_taxonomy.csv`, the summary's `taxonomy_*` tables and the `samples_qc` columns `n_species`, `shannon`, `classified_fraction`, `taxonomy_db`), and each further profiler gets `Reads_report_taxonomy_<profiler>.csv`, `taxonomy_<profiler>_*`, `watchlist_<profiler>` and the same four sample columns ending in `_<profiler>`. A list writes `pipeline_info/taxonomic_profilers.tsv` (profiler, database, primary).
 - **Launch checks**: Each listed profiler needs its database; a name listed twice, an unknown name or `none` in a list stops the launch, as do two listed profilers with the same database label under `--create_phyloseq_rds` (their `<db>_phyloseq.RDS` would share a name).
-- **Sylph and mOTUs**: `sylph` profiles the paired clean reads by containment ANI against a sylph genome database (`sylph profile -u`) and turns the genome hits into lineages with sylph-tax; like `kraken2`, it uses R1/R2 only (a singleton file would be a separate sylph sample). `motus` profiles them with mOTUs 4.1 on marker genes (R1/R2 only; database `--motus_db`, 5.6 GB): its classified fraction is a share of marker-gene inserts, not of reads, and a profile on few inserts is low-confidence ([section 7.3](manual.md#taxonomy-tables-02_taxonomytables)). The default `sylph` downloads its database (GTDB r232, 19 GB) unless `--custom_sylph_db` and `--custom_sylph_taxonomy` are set.
+- **Sylph and mOTUs**: `sylph` profiles the paired clean reads by containment ANI against a sylph genome database (`sylph profile -u`) and turns the genome hits into lineages with sylph-tax; like `kraken2`, it uses R1/R2 only (a singleton file would be a separate sylph sample). `motus` profiles them with mOTUs 4.1 on marker genes (R1/R2 only; database `--motus_db`, 5.6 GB): its classified fraction is a share of marker-gene inserts, not of reads, and a profile on few inserts is low-confidence ([section 7.3](manual.md#taxonomy-tables-02_taxonomytables)). The default `sylph` downloads its database (GTDB r232, 20 GB) unless `--custom_sylph_db` and `--custom_sylph_taxonomy` are set.
 - **Comparability**: Results from different profilers (or databases) are not comparable, so keep `--taxonomic_profiler sourmash` to extend a series of runs made with the old default
 - **Example**: `--taxonomic_profiler kraken2`, `--taxonomic_profiler sylph,kraken2`
 
@@ -147,7 +149,7 @@ bare number.
 - **Type**: String (a column name)
 - **Default**: none (the whole run is one group)
 - **Description**: Multi-sample binning within groups: each sample is aligned to the concatenation of its own group's assemblies only, one depth column per sample of the group. A column of `--sample_metadata`, with the rules of `--coassembly_group_by`: every samplesheet sample needs a row and a value; labels are the values with characters outside `A-Z`, `a-z`, `0-9`, `.`, `_` and `-` replaced by `_`; they follow the sample-name rules ([manual, Input Requirements](manual.md#input-requirements): a value such as `1`, `2021` or `NA` stops the launch) and may not clash with each other (also by letter case) or be a sample id. `pipeline_info/multisample_groups.tsv` lists each sample's group. Groups bound the concatenation each sample is aligned to. Needs `--multisample_binning`
-- **Example**: `--multisample_binning true --sample_metadata samples.tsv --multisample_group_by site`
+- **Example**: `--include_binning true --binners semibin,metabat2 --multisample_binning true --sample_metadata samples.tsv --multisample_group_by site`
 
 ### `--dereplicate_mags`
 - **Type**: Boolean
@@ -165,7 +167,7 @@ bare number.
 - **Type**: Boolean
 - **Default**: `false`
 - **Description**: Check each assembly's refined MAGs (Binette's, or the single binner's bins) for chimerism with GUNC 1.1.1 (DIAMOND 2.1.24, Prodigal 2.6.3) against `--gunc_db`. Needs `--include_binning` (rejected at launch otherwise); an assembly without refined bins is skipped with a warning. GUNC's maxCSS-level table goes to `04_binning/<per_sample/<sample> | coassembly[/<group>]>/quality/gunc/<assembly>_gunc_maxCSS_level.tsv`, and the summary's `mags` table gains `gunc_pass`, `clade_separation_score`, `contamination_portion` and `reference_representation_score`. A GUNC fail flags the MAG and does not change its MIMAG `quality_tier`. What the scores mean: [manual, section 7.5](manual.md#75-mags); cost (8 CPUs and 16 GB requested; 15-35 min and ~9 GB per assembly measured): manual, section 5.7
-- **Example**: `--gunc_prediction true --custom_gunc_db /shared/databases/gunc/gunc_db_progenomes2.1.dmnd`
+- **Example**: `--include_binning true --gunc_prediction true --custom_gunc_db /shared/databases/gunc/gunc_db_progenomes2.1.dmnd`
 
 ### `--args_oap_prediction`
 - **Type**: Boolean
@@ -180,7 +182,7 @@ bare number.
 ### `--rgi_prediction`
 - **Type**: Boolean
 - **Default**: `false`
-- **Description**: Enable AMR gene prediction with pathogen-of-origin analysis using RGI and CARD database
+- **Description**: Find antimicrobial resistance genes in the clean reads with RGI 6.0.8 (`rgi bwt`) against CARD, and predict the pathogen each may come from (`rgi kmer_query`, needs WildCARD). Needs no assembly; for contigs use `--rgi_contig_prediction`. Results in `05_arg_prediction/read_level/rgi/<sample>/`, `rgi_kmer/<sample>/` and `rgi_summary/`
 - **Example**: `--rgi_prediction true`
 - **Note**: See [`docs/RGI_WILDCARD_USAGE.md`](RGI_WILDCARD_USAGE.md) for manual database preparation
 
@@ -194,7 +196,7 @@ bare number.
 ### `--contig_tax_and_arg`
 - **Type**: Boolean
 - **Default**: `false`
-- **Description**: Enable contig-level taxonomy and ARG prediction. Needs an assembly (`--assembly_mode assembly` or `coassembly`); rejected at launch with `--assembly_mode none`. Metabuli 1.2.0 classifies every contig against `--metabuli_db` (score cutoffs `--metabuli_min_score` / `--metabuli_min_sp_score`); BlobTools turns its calls and the read coverage into the contig tables and the phylum blob plot; DeepARG predicts ARGs on the proteins of the shared Pyrodigal gene calling (`07_functional_annotation/gene_calling/`, the gene set `--contig_level_functional` uses too). The combined table is `05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv` ([its columns](manual.md#76-contig-taxonomy-and-arg-table)); how it works and what it costs: [manual, section 5.8](manual.md#58-contig-taxonomy-args-mobile-elements-metal-and-biocide-genes). Contig taxonomy no longer uses BLAST against NCBI nt: `--blast_db`, `--custom_blast_db`, `--taxdump_files` and `--custom_taxdump_files` were removed and are rejected at launch
+- **Description**: Enable contig-level taxonomy and ARG prediction. Needs an assembly (`--assembly_mode assembly` or `coassembly`); rejected at launch with `--assembly_mode none`. Metabuli 1.2.0 classifies every contig against `--metabuli_db` (score cutoffs `--metabuli_min_score` / `--metabuli_min_sp_score`); BlobTools turns its calls and the read coverage into the contig tables and the phylum blob plot; DeepARG predicts ARGs on the proteins of the shared Pyrodigal gene calling (`07_functional_annotation/gene_calling/`, the gene set `--contig_level_functional` uses too). The combined table is `05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv` ([its columns](manual.md#76-contig-taxonomy-and-arg-table)); how it works and what it costs: [manual, section 5.8](manual.md#58-contig-taxonomy-args-mobile-elements-metal-and-biocide-genes). The BLAST options of 1.1 (`--blast_db`, `--custom_blast_db`, `--taxdump_files`, `--custom_taxdump_files`) no longer exist
 - **Example**: `--contig_tax_and_arg true --custom_metabuli_db /shared/databases/metabuli/refseq_standard`
 
 ### `--genomad_prediction`
@@ -288,7 +290,7 @@ bare number.
 ### `--contig_level_functional`
 - **Type**: Boolean
 - **Default**: `false`
-- **Description**: Enable the contig-level functional annotation branch: the shared Pyrodigal gene calling, eggNOG-mapper v3 annotation of the predicted proteins, run_dbcan v5 CAZy annotation (`--functional_cazy`, on by default), featureCounts per-gene read counts (`--featurecounts_multimap`), MicrobeCensus average genome size (`--microbecensus`, on by default) and study-level TPM and copies-per-genome-equivalent tables per ontology (KO, COG, EC, Pfam, CAZy, with dbCAN's CAZy calls as a separate backend). Outputs under `07_functional_annotation/` ([manual, section 7.7](manual.md#77-functional-annotation-tables)). Downloads eggNOG 7 (~44 GB) and dbCAN (~7.4 GB) on first use. Needs an assembly (`--assembly_mode assembly` or `coassembly`; rejected at launch otherwise). Runs on every container engine (image note in [manual, section 5.9](manual.md#59-contig-and-mag-functional-annotation)). The eggNOG-mapper search requests 96 GB (~80 GB peak on a real co-assembly): see [Functional annotation branches](manual.md#functional-annotation-branches)
+- **Description**: Enable the contig-level functional annotation branch: the shared Pyrodigal gene calling, eggNOG-mapper v3 annotation of the predicted proteins, run_dbcan v5 CAZy annotation (`--functional_cazy`, on by default), featureCounts per-gene read counts (`--featurecounts_multimap`), MicrobeCensus average genome size (`--microbecensus`, on by default) and study-level TPM and CPGE (reads per kb per genome equivalent) tables per ontology (KO, COG, EC, Pfam, CAZy, with dbCAN's CAZy calls as a separate backend). Outputs under `07_functional_annotation/` ([manual, section 7.7](manual.md#77-functional-annotation-tables)). Downloads eggNOG 7 (~46 GB) and dbCAN (~7.4 GB) on first use. Needs an assembly (`--assembly_mode assembly` or `coassembly`; rejected at launch otherwise). Runs on every container engine (image note in [manual, section 5.9](manual.md#59-contig-and-mag-functional-annotation)). The eggNOG-mapper search requests 96 GB (up to ~80 GB used): see [Functional annotation branches](manual.md#functional-annotation-branches)
 - **Example**: `--contig_level_functional true`
 
 ### `--mag_level_functional`
@@ -312,7 +314,7 @@ bare number.
 - **Type**: Boolean
 - **Default**: `false`
 - **Description**: Enable bin-level ARGs and their clustering for horizontal gene transfer inference. Requires `--include_binning`. The ARGs are DEEPARG_CONTIGS' hits on the whole assembly (shared Pyrodigal proteins) split by refined bin (`BIN_ARG_SPLIT`), not a DeepARG run per bin: DeepARG min-max scales its features over its input file, so per-bin runs gave probabilities that depended on the bin. Per-bin hits and proteins in `05_arg_prediction/bin_level/{deeparg,proteins}/<sample>/`, the ARG proteins per bin (the clustering input, headers `<gene>_from_<sample>_<bin>_gene_<ARG>_ARG_class_<class>`) in `bin_level/arg_fasta/<sample>/`, MMseqs2 clusters in `bin_level/clustering/`
-- **Example**: `--arg_bin_clustering true`
+- **Example**: `--include_binning true --arg_bin_clustering true`
 
 ### `--min_read_sample`
 - **Type**: Integer
@@ -347,12 +349,13 @@ bare number.
 - **Options**: `standard-8`, `gtdb_220`
 - **Description**: Kraken2 database selection
 - **Size**: `standard-8` 6.0 GB to download, 7.5 GB on disk; `gtdb_220` **415 GB to download**, 497 GB on disk. The download may take up to 48 h before the task is stopped and tried again from the start: for `gtdb_220`, download it once yourself and pass it with `--custom_kraken_db`, or keep `--databases_dir` between runs
-- **Memory**: `KRAKEN2` needs about 1.1 × the size of the database's `hash.k2d` + 2 GB of RAM, capped by `--max_memory` (default 128 GB): `gtdb_220` needs a node with several hundred GB of RAM ([KRAKEN2 is killed ...](troubleshooting.md#kraken2-is-killed-exit-137-or-runs-for-hours-with-a-large-kraken2-database))
+- **Memory**: `KRAKEN2` requests 72 GB, or about 1.1 × the size of the database's `hash.k2d` + 2 GB when that is more, capped by `--max_memory` (default 128 GB): `gtdb_220` needs a node with several hundred GB of RAM ([KRAKEN2 is killed ...](troubleshooting.md#kraken2-is-killed-exit-137-or-runs-for-hours-with-a-large-kraken2-database))
 - **Example**: `--kraken2_db standard-8`
 
 ### `--sourmash_db`
 - **Type**: String
 - **Default**: `gtdb_220_k31`
+- **Options**: `gtdb_220_k31`
 - **Description**: Sourmash database selection
 - **Size**: 3.0 GB
 - **Example**: `--sourmash_db gtdb_220_k31`
@@ -360,7 +363,7 @@ bare number.
 ### `--sylph_db`
 - **Type**: String
 - **Default**: `gtdb_r232`
-- **Options**: `gtdb_r232` (two-stage `.syl2db`, 19 GB), `gtdb_r226` (`.syldb`, 18 GB), `gtdb_r220` (`.syldb`, 13.1 GB)
+- **Options**: `gtdb_r232` (two-stage `.syl2db`, 20 GB), `gtdb_r226` (`.syldb`, 18.4 GB), `gtdb_r220` (`.syldb`, 14.1 GB)
 - **Description**: Sylph database selection: GTDB representative genomes (c200 builds), downloaded together with the sylph-tax taxonomy metadata of the same release (~5-13 MB) into `<databases_dir>/sylph/<key>/sylph_db/`
 - **Example**: `--sylph_db gtdb_r226`
 
@@ -376,7 +379,7 @@ bare number.
 - **Type**: String
 - **Default**: `card_v4.0.1`
 - **Options**: `card_v4.0.1`
-- **Description**: CARD release for K-MARVEL: the CARD 4.0.1 data tarball (md5-verified), from which the protein homolog, overexpression and variant model FASTAs are concatenated into `CARD_protein_all.fasta`, with `aro_index.tsv` (as `metadata.tsv`) and `snps.txt`. CARD is free for academic use; commercial use needs a CARD licence
+- **Description**: CARD release for K-MARVEL: the CARD 4.0.1 data tarball (md5-verified), from which the protein homolog, overexpression and variant model FASTAs are concatenated into `CARD_protein_all.fasta`, with `aro_index.tsv` (as `metadata.tsv`) and `snps.txt`. CARD is free for academic use; commercial use needs a CARD licence. Also prepared without `--kmarvel_prediction` when the results summary is on and `--args_oap_prediction`, `--contig_tax_and_arg` or `--arg_bin_clustering` runs: the summary takes the CARD gene families and tiers from it
 - **Size**: 4.6 MB download, 4.1 MB stored
 - **Example**: `--kmarvel_db card_v4.0.1`
 
@@ -423,6 +426,7 @@ bare number.
 ### `--checkm2_db`
 - **Type**: String
 - **Default**: `v3`
+- **Options**: `v3`
 - **Description**: CheckM2 database version
 - **Size**: 2.9 GB
 - **Example**: `--checkm2_db v3`
@@ -438,20 +442,23 @@ bare number.
 ### `--gtdbtk_db`
 - **Type**: String
 - **Default**: `release_232`
+- **Options**: `release_232`
 - **Description**: GTDB-TK database release version. The pinned GTDB-Tk 2.8.0 accepts only GTDB R232 data (older R220/R226 packages require GTDB-Tk ≤ 2.6.1 and no longer work)
-- **Size**: ~61 GB download
+- **Size**: ~61 GB download, ~94 GB unpacked
 - **Example**: `--gtdbtk_db release_232`
 
 ### `--eggnog_db`
 - **Type**: String
 - **Default**: `emapper-3.0`
+- **Options**: `emapper-3.0`
 - **Description**: eggNOG 7 data selection for eggNOG-mapper v3 (contig-level functional annotation). The whole emapper 3.0.x series reuses this data directory
-- **Size**: 44 GB (uncompressed)
+- **Size**: 46 GB (uncompressed)
 - **Example**: `--eggnog_db emapper-3.0`
 
 ### `--dbcan_db`
 - **Type**: String
 - **Default**: `db_v5-2-9_5-5-2026`
+- **Options**: `db_v5-2-9_5-5-2026`
 - **Description**: dbCAN database release selection for run_dbcan v5 CAZy annotation (`--contig_level_functional` branch with `--functional_cazy`, the default). Downloads the four protein-mode CAZyme files (`CAZy.dmnd`, `dbCAN.hmm`, `dbCAN-sub.hmm`, `fam-substrate-mapping.tsv`) from the pinned dbCAN S3 release
 - **Size**: 7.4 GB (uncompressed)
 - **Example**: `--dbcan_db db_v5-2-9_5-5-2026`
@@ -512,7 +519,7 @@ bare number.
 ### `--store_clean_reads`
 - **Type**: Boolean
 - **Default**: `false`
-- **Description**: Publish decontaminated reads to `<output>/clean_reads/<sample>/`. This is publishing only, not caching — `-resume` remains the mechanism for reusing completed work.
+- **Description**: Publish decontaminated reads to `<output>/clean_reads/<sample>/`. This is publishing only, not caching — `-resume` remains the mechanism for reusing completed work. `-profile low_disk` turns it on. With `--quality_control false` there are no decontaminated reads, so nothing is published.
 - **Example**: `--store_clean_reads true`
 
 ### `--publish_intermediates`
@@ -561,12 +568,12 @@ Override automatic downloads by providing custom database paths:
 ### `--custom_sylph_db`
 - **Type**: String (file path)
 - **Description**: Path to a local sylph genome database (`.syldb` or `.syl2db`, e.g. a [pre-built database](https://sylph-docs.github.io/pre%E2%80%90built-databases/) or one made with `sylph sketch`). Must be given together with `--custom_sylph_taxonomy` (checked at launch), so a custom database is never paired with the registry's taxonomy; the two skip both downloads. Outputs are then labelled with the database's file name without extension (e.g. `sylph_gtdb-r232-c200-dbv2_otu_table.tsv` and `gtdb-r232-c200-dbv2` in the `Sylph DB` column) instead of the `--sylph_db` key
-- **Example**: `--custom_sylph_db /path/to/gtdb-r232-c200-dbv2.syl2db`
+- **Example**: `--custom_sylph_db /path/to/gtdb-r232-c200-dbv2.syl2db --custom_sylph_taxonomy /path/to/gtdb_r232_metadata.tsv.gz`
 
 ### `--custom_sylph_taxonomy`
 - **Type**: String (file path)
 - **Description**: Path to a local sylph-tax metadata file matching the sylph database: genome accession, a tab, and a `d__...;p__...;...;s__...` lineage per line (`.tsv` or `.tsv.gz`). Use the file `sylph-tax download` fetches for a pre-built database (e.g. `gtdb_r232_metadata.tsv.gz`), or write your own for custom genomes. Must be given together with `--custom_sylph_db`
-- **Example**: `--custom_sylph_taxonomy /path/to/gtdb_r232_metadata.tsv.gz`
+- **Example**: `--custom_sylph_taxonomy /path/to/gtdb_r232_metadata.tsv.gz --custom_sylph_db /path/to/gtdb-r232-c200-dbv2.syl2db`
 
 ### `--custom_motus_db`
 - **Type**: String (directory path)
@@ -576,8 +583,8 @@ Override automatic downloads by providing custom database paths:
 
 ### `--custom_checkm2_db`
 - **Type**: String (file path)
-- **Description**: Path to custom CheckM2 database file
-- **Example**: `--custom_checkm2_db /path/to/checkm2.dmnd`
+- **Description**: Path to the CheckM2 DIAMOND file (`uniref100.KO.1.dmnd`), not its folder; skips the download
+- **Example**: `--custom_checkm2_db /path/to/uniref100.KO.1.dmnd`
 
 ### `--custom_gunc_db`
 - **Type**: String (file path)
@@ -591,7 +598,7 @@ Override automatic downloads by providing custom database paths:
 
 ### `--custom_deeparg_db`
 - **Type**: String (directory path)
-- **Description**: Path to custom DeepARG database directory
+- **Description**: Path to a DeepARG data directory, as `deeparg download_data -o <dir>` (DeepARG 1.0.4) writes it; skips the download (4.8 GB). A copy stored by an earlier run is `<databases_dir>/deeparg/1.0.4/deeparg_db`
 - **Example**: `--custom_deeparg_db /path/to/deeparg_db`
 
 ### `--custom_metabuli_db`
@@ -623,7 +630,7 @@ Override automatic downloads by providing custom database paths:
 
 ### `--custom_rgi_card_db`
 - **Type**: String (directory path)
-- **Description**: Path to pre-prepared CARD database directory for RGI: its `localDB/` (created by `rgi load --local`) must include WildCARD and the k-mer database for `--rgi_kmer_size` (`localDB/61mer_database.json`, `localDB/amr_61mer.txt`), which the pathogen-of-origin step needs; without them that step is skipped with a warning (rgi bwt still runs). KMA indices are built by RGI when absent. Used alone, the directory is linked, not copied
+- **Description**: Path to a CARD database directory prepared for RGI (it holds `localDB/`, created by `rgi load --local`), used by `--rgi_prediction` and `--rgi_contig_prediction`. `--rgi_contig_prediction` needs CARD alone. For the pathogen-of-origin step of `--rgi_prediction`, `localDB/` must also hold WildCARD and the k-mer database for `--rgi_kmer_size` (`localDB/61mer_database.json`, `localDB/amr_61mer.txt`); without them that step is skipped with a warning (rgi bwt still runs). KMA indices are built by RGI when absent. Used alone, the directory is linked, not copied
 - **Example**: `--custom_rgi_card_db /path/to/card_database`
 - **Note**: See [`docs/RGI_WILDCARD_USAGE.md`](RGI_WILDCARD_USAGE.md) for database preparation instructions
 
@@ -637,7 +644,7 @@ Override automatic downloads by providing custom database paths:
 
 ### `--custom_kmarvel_db`
 - **Type**: String (directory path)
-- **Description**: Path to a K-MARVEL database directory; skips the download. A database stored by an earlier run (`<databases_dir>/kmarvel/card_v4.0.1_blastdb/kmarvel_db`) can be reused as is (with the same `--databases_dir` it is reused without this option)
+- **Description**: Path to a K-MARVEL database directory; skips the download (also the one the results summary needs without `--kmarvel_prediction`, see `--kmarvel_db`). A database stored by an earlier run (`<databases_dir>/kmarvel/card_v4.0.1_blastdb/kmarvel_db`) can be reused as is (with the same `--databases_dir` it is reused without this option)
 - **Example**: `--custom_kmarvel_db /path/to/databases/kmarvel/card_v4.0.1_blastdb/kmarvel_db`
 - **Requirements**: Directory must contain `CARD_protein_all.fasta` (CARD protein homolog + overexpression + variant model FASTAs), `metadata.tsv` (CARD `aro_index.tsv`) and `snps.txt` (CARD `snps.txt`). A BLAST index of the FASTA (`CARD_protein_all.fasta.p*`, as `makeblastdb -in CARD_protein_all.fasta -dbtype prot -blastdb_version 5 -out CARD_protein_all.fasta` writes it; FORMAT_KMARVEL_DB builds one) is optional: without one, or with one whose sequence and residue counts do not match the FASTA, each task indexes its own copy of the FASTA (under a second). An optional `DB_VERSION` file (its first line) is recorded as `card:` under `KMARVEL` in `pipeline_info/software_versions.yml`; without it the entry is `custom (CARD_protein_all.fasta md5 <md5>)`, so the reference can still be traced
 
@@ -680,7 +687,7 @@ Override automatic downloads by providing custom database paths:
 
 ## Quality Control Parameters
 
-FastP's filters below; the switches are `--quality_control` and `--nonpareil` (sequencing coverage per sample, from the clean reads) under [Pipeline Execution Parameters](#pipeline-execution-parameters), and the low-coverage note's cutoff is `--summary_min_nonpareil_coverage` (Results Summary Parameters).
+FastP's filters below; the switches are `--quality_control` and `--nonpareil` (sequencing coverage per sample, from the clean reads) under [Pipeline Execution Parameters](#pipeline-execution-parameters), and the low-coverage note's cutoff is `--summary_min_nonpareil_coverage` (Results Summary Parameters). The minimum number of reads per sample is `--min_read_sample`, also under Pipeline Execution Parameters.
 
 ### `--fastp_n_base_limit`
 - **Type**: Integer
@@ -790,7 +797,7 @@ column) are explained in the manual, [section 7.3](manual.md#taxonomy-tables-02_
 ### `--taxonomy_plot_levels`
 - **Type**: String
 - **Default**: `Phylum,Family,Genus,Species`
-- **Description**: Comma-separated list of taxonomic levels to plot
+- **Description**: Comma-separated list of taxonomic levels to plot, from `Kingdom`, `Phylum`, `Class`, `Order`, `Family`, `Genus` and `Species` (capitalised as here; any other name is skipped with a warning)
 - **Example**: `--taxonomy_plot_levels "Phylum,Class,Order,Family"`
 
 ### `--taxonomy_top_n_taxa`
@@ -832,13 +839,13 @@ clean read pairs, and ARG calls carry a reporting tier. See the manual, section 
 - **Type**: String
 - **Default**: none
 - **Description**: Metadata column that groups samples (e.g. subject, site) in the summary figures and in `group_arg_detection.tsv`. Needs `--sample_metadata`
-- **Example**: `--summary_group_by subject`
+- **Example**: `--sample_metadata samples.tsv --summary_group_by subject`
 
 ### `--summary_order_by`
 - **Type**: String
 - **Default**: none
 - **Description**: Metadata column that orders samples within a group (e.g. visit, day; `V2` sorts before `V10`). With `--summary_group_by` it orders the samples of each group and the per-group detection patterns of tier 1 and 2 genes (`group_arg_detection`). Needs `--sample_metadata`
-- **Example**: `--summary_order_by visit`
+- **Example**: `--sample_metadata samples.tsv --summary_group_by subject --summary_order_by visit`
 
 ### `--summary_batch_label`
 - **Type**: String (letters, digits, `.`, `_`, `-`)
@@ -1038,48 +1045,50 @@ The switches are under [Pipeline Execution Parameters](#pipeline-execution-param
 - **Type**: Integer
 - **Default**: `95`
 - **Range**: 0-100
-- **Description**: Maximum percentage of good contigs for MetaBAT2
+- **Description**: Percentage of "good" contigs considered for binning; higher is more sensitive
 - **Example**: `--metabat_maxP 90`
 
 #### `--metabat_minS`
 - **Type**: Integer
 - **Default**: `60`
-- **Description**: Minimum score for MetaBAT2 binning
+- **Description**: Minimum score of an edge between two contigs (1-99); higher is more specific
 - **Example**: `--metabat_minS 70`
 
 #### `--metabat_maxEdges`
 - **Type**: Integer
 - **Default**: `200`
-- **Description**: Maximum edges in the MetaBAT2 graph
+- **Description**: Maximum number of edges per contig (node) in the MetaBAT2 graph; higher is more sensitive
 - **Example**: `--metabat_maxEdges 250`
 
 #### `--metabat_pTNF`
 - **Type**: Integer
 - **Default**: `0`
-- **Description**: TNF probability threshold for MetaBAT2
+- **Description**: Tetranucleotide-frequency (TNF) probability cutoff in % (1-100); 0 lets MetaBAT2 choose it
 - **Example**: `--metabat_pTNF 1`
 
 #### `--metabat_minCV`
 - **Type**: Integer
 - **Default**: `1`
-- **Description**: Minimum coefficient of variation for MetaBAT2
+- **Description**: Minimum mean coverage (depth) of a contig in each sample for MetaBAT2 to bin it (MetaBAT2 `--minCV`)
 - **Example**: `--metabat_minCV 2`
 
 #### `--metabat_minCVSum`
 - **Type**: Integer
 - **Default**: `1`
-- **Description**: Minimum sum of coefficient of variation for MetaBAT2
+- **Description**: Minimum total mean coverage of a contig, summed over the samples where it reaches `--metabat_minCV` (MetaBAT2 `--minCVSum`)
 - **Example**: `--metabat_minCVSum 2`
 
 #### `--metabat_minClsSize`
 - **Type**: Integer
 - **Default**: `200000`
-- **Description**: Minimum cluster size (bp) for MetaBAT2
+- **Description**: Minimum size (bp) of a bin for MetaBAT2 to write it
 - **Example**: `--metabat_minClsSize 250000`
 
 ---
 
 ## Contig Taxonomy Parameters
+
+The switches are under [Pipeline Execution Parameters](#pipeline-execution-parameters): `--contig_tax_and_arg`, `--genomad_prediction`, `--checkv_prediction`, `--integronfinder_prediction` and `--isescan_prediction`.
 
 ### `--metabuli_min_score`
 - **Type**: Number
@@ -1098,6 +1107,8 @@ The switches are under [Pipeline Execution Parameters](#pipeline-execution-param
 ---
 
 ## ARG Prediction Parameters
+
+The switches are under [Pipeline Execution Parameters](#pipeline-execution-parameters): on reads `--args_oap_prediction`, `--rgi_prediction`, `--kmarvel_prediction` and `--metal_biocide_reads`; on contigs `--contig_tax_and_arg` (DeepARG), `--amrfinderplus_prediction`, `--rgi_contig_prediction` and `--metal_biocide_contigs`; on bins `--arg_bin_clustering` and `--metal_biocide_mags`. The metal and biocide cutoffs (`--metal_biocide_min_identity`, `--metal_biocide_min_coverage`) are there too.
 
 ### `--deeparg_min_prob`
 - **Type**: Number
@@ -1142,7 +1153,7 @@ The switches are under [Pipeline Execution Parameters](#pipeline-execution-param
 ### `--rgi_card_version`
 - **Type**: String
 - **Default**: `latest`
-- **Description**: CARD database version for RGI. Use 'latest' or specify a version number. This pins `card.json` only: WildCARD (`--rgi_include_wildcard true`, the default) is always downloaded from CARD's latest release, whatever version is pinned here, so a pinned CARD is paired with the WildCARD of the download date. For a fixed pair, prepare both once and pass them with `--custom_rgi_card_db` (and `--custom_rgi_wildcard`)
+- **Description**: CARD database version for RGI. Use 'latest' or specify a version number. This pins `card.json` only: WildCARD (`--rgi_include_wildcard true`, the default) is always downloaded from CARD's latest release, whatever version is pinned here, so a pinned CARD is paired with the WildCARD of the download date. For a fixed pair, prepare both once and pass them with `--custom_rgi_card_db` (and `--custom_rgi_wildcard`). `latest` is resolved once per `--databases_dir`: later runs reuse the stored copy until its folder (`rgi/latest_wildcard_k61/`, or `rgi/latest/` without WildCARD) is deleted
 - **Example**: `--rgi_card_version latest` or `--rgi_card_version 3.2.9`
 
 ### `--rgi_include_wildcard`
@@ -1161,13 +1172,13 @@ The switches are under [Pipeline Execution Parameters](#pipeline-execution-param
 ### `--rgi_kmer_size`
 - **Type**: Integer
 - **Default**: `61`
-- **Description**: K-mer size for pathogen-of-origin prediction
+- **Description**: K-mer size for pathogen-of-origin prediction. It must be a size WildCARD provides (61 or 15); with any other the step is skipped with a warning
 - **Example**: `--rgi_kmer_size 61`
 
 ### `--rgi_min_kmer_coverage`
 - **Type**: Integer
 - **Default**: `10`
-- **Description**: Minimum k-mer coverage threshold for pathogen prediction
+- **Description**: Minimum number of k-mers in the called category for a pathogen-of-origin call (`rgi kmer_query -m`); a count, not a coverage
 - **Example**: `--rgi_min_kmer_coverage 10`
 
 ### `--rgi_summary_min_coverage`
@@ -1381,7 +1392,7 @@ available CPUs` (or `memory`); see manual §11.1. `-profile test` sets 2 CPUs / 
 - **Description**: Display version and exit (`--version false` does not)
 - **Example**: `--version`
 
-> **Note**: Parameters are validated against `nextflow_schema.json` at startup. Any parameter not declared by the pipeline — including misspelled or removed ones — aborts the run with an "unrecognised parameter" error.
+> **Note**: Parameters are validated against `nextflow_schema.json` at startup. Any parameter not declared by the pipeline — including misspelled or removed ones — stops the run at launch, which names the parameter.
 
 ---
 
@@ -1496,4 +1507,4 @@ nextflow run main.nf \
 
 ---
 
-*BugBuster v2.0.0dev - Complete Parameter Reference*
+*BugBuster v2.0.0 - Complete Parameter Reference*
