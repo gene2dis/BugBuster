@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+No table of `00_summary/tables/` changes. On `-resume` only `RESULTS_SUMMARY` runs again.
+
+### Fixed
+
+- **Results summary, figures**: the method UpSet figure shows the number of genes per method (the counts were white on white) and its axis label is no longer cut; the depth labels of the read-fate figure do not overlap, and its interactive version draws the depth lines its caption describes; the method agreement figure writes categories without underscores ("T4 mutation dependent") and draws no outline for an empty part. The figures' source CSV files keep the codes of the tables.
+
 ## [2.0.0] - 2026-12-30
 
 ### Upgrading from 1.1

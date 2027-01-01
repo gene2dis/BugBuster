@@ -155,6 +155,23 @@ def heatmap(fw, key, title, caption, mat, row_labels, cols, groups, low, hatch_c
              "row_group_title": row_group_title, "italic": italic})
 
 
+def plain_label(text):
+    """A category name as a figure shows it: spaces for the underscores of the tables' codes (mutation_dependent)."""
+    return str(text).replace("_", " ")
+
+
+def label_rows(positions, widths, gap=1.0):
+    """The row (0 = nearest the axis) of each label of a line of centred labels, so that no two of one row overlap.
+    positions: label centres in ascending order, widths: label widths, gap: the least space between two labels, all
+    in one unit."""
+    ends, rows = [], []
+    for x, w in zip(positions, widths):
+        row = next((i for i, end in enumerate(ends) if x - w / 2 >= end + gap), len(ends))
+        ends[row:row + 1] = [x + w / 2]
+        rows.append(row)
+    return rows
+
+
 def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified=True):
     """Read fate per sample: share of raw read pairs kept / removed, clean read pairs (log), % classified
     (show_classified=False leaves the last panel out: mOTUs' value is not a share of reads)."""
@@ -168,8 +185,24 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
     host = ((q["qc_pass_pairs"] - q["clean_pairs"]) / q["raw_pairs"] * 100).values
     qcr = (100 - q["qc_pass_pairs"] / q["raw_pairs"] * 100).values
     width = "double" if has_cls or n > 14 else "single"
-    h_mm = n * lay["cell_mm"] + 26 + (4 if depth_marks else 0)
+    depth_marks = sorted({m for m in depth_marks if m > 0})
     ratios = [1.4, 1, 0.8][: 3 if has_cls else 2]
+    pairs = q["clean_pairs"].astype(float).values
+    finite = pairs[np.isfinite(pairs) & (pairs > 0)]
+    xlim = None
+    if len(finite):
+        xlim = (10 ** math.floor(math.log10(min([finite.min(), min_pairs or finite.min()] + depth_marks) / 1.5)),
+                10 ** math.ceil(math.log10(max(finite.max(), max(depth_marks, default=0)) * 1.05)))
+    # the depth marks' labels are centred over their lines; labels that would touch go on separate rows
+    mark_rows = [0] * len(depth_marks)
+    if xlim:
+        # a low estimate of the panel's width, after the sample names and the gaps between the panels
+        names_mm = max((len(fs.label_text(s, low)) for s in cols), default=4) * (lay["fs"] or 0) * 0.3528 * 0.6
+        panel_mm = max(5, fs.WIDTH_MM[width] - names_mm - 12) * ratios[1] / sum(ratios)
+        per_decade = panel_mm / math.log10(xlim[1] / xlim[0])
+        mark_rows = label_rows([math.log10(m) * per_decade for m in depth_marks],
+                               [len(fs.short_count(m)) * 5 * 0.3528 * 0.65 for m in depth_marks])
+    h_mm = n * lay["cell_mm"] + 26 + (4 + 2.3 * max(mark_rows) if depth_marks else 0)
     fig, axes = plt.subplots(1, len(ratios), figsize=fs.figsize(width, h_mm), sharey=True, layout="constrained",
                              gridspec_kw={"width_ratios": ratios})
     y = np.arange(n)
@@ -184,7 +217,6 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
     a1.set_xlabel("% of raw read pairs")
     fs.sample_ticks(a1, cols, low, "y", lay["fs"])
     a1.set_ylim(n - 0.5, -0.5)
-    pairs = q["clean_pairs"].astype(float).values
     bars = a2.barh(y, pairs, color=fs.CATEGORY[0], height=0.8, lw=0)
     for b, s in zip(bars, cols):
         if s in low:
@@ -193,16 +225,15 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
             b.set_edgecolor("white")
     a2.set_xscale("log")
     fs.count_axis(a2.xaxis)
-    finite = pairs[np.isfinite(pairs) & (pairs > 0)]
-    if len(finite):
-        lo = 10 ** math.floor(math.log10(min(finite.min(), min_pairs or finite.min()) / 1.5))
-        a2.set_xlim(lo, 10 ** math.ceil(math.log10(max(finite.max(), max(depth_marks, default=0)) * 1.05)))
+    if xlim:
+        a2.set_xlim(*xlim)
     if min_pairs > 0:  # --min-clean-pairs 0 flags nothing, and 0 is off a log axis
         a2.axvline(min_pairs, color=fs.LOW_DEPTH, ls="--", lw=0.6)
-    for mark in depth_marks:
+    for mark, row in zip(depth_marks, mark_rows):
         a2.axvline(mark, color="#555555", ls=":", lw=0.6)
-        a2.text(mark, 1.0, f" {fs.short_count(mark)}", transform=a2.get_xaxis_transform(), color="#555555",
-                fontsize=5, va="bottom", ha="left", clip_on=False)
+        a2.annotate(fs.short_count(mark), (mark, 1.0), xycoords=a2.get_xaxis_transform(), xytext=(0, 1 + 6.5 * row),
+                    textcoords="offset points", color="#555555", fontsize=5, va="bottom", ha="center",
+                    annotation_clip=False)
     a2.set_xlabel("clean read pairs (log scale)")
     if has_cls:
         a3 = axes[2]
@@ -236,7 +267,8 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
             f"and hatched grey bars and {fs.DAGGER} labels mark samples below it{marks}."
             + (" Right: % of reads the taxonomic profiler classified." if has_cls else ""),
             src, "overview", {"kind": "read_fate", "frame": src, "samples": list(cols), "groups": list(groups),
-                        "low": sorted(low), "min_pairs": min_pairs, "classified": bool(has_cls)})
+                        "low": sorted(low), "min_pairs": min_pairs, "depth_marks": depth_marks,
+                        "classified": bool(has_cls)})
 
 
 def pick_taxa(wide, per_sample_k, cap=None):
@@ -526,13 +558,14 @@ def fig_method_upset(fw, comp, gene_sets, methods):
         sp.set_visible(False)
     totals = [sum(1 for ms in gene_sets.values() if m in ms) for m in methods]
     sizes.barh(range(len(methods)), totals, color="#555555", height=0.5, lw=0)
+    # the axis runs to the left: the counts stand left of the bars, in the space kept for them
     for i, v in enumerate(totals):
-        sizes.text(v, i, f"{v} ", va="center", ha="right", fontsize=fs.SMALL_PT, color="white")
-    sizes.invert_xaxis()
+        sizes.text(v, i, f"{v} ", va="center", ha="right", fontsize=fs.SMALL_PT, color="#333333")
+    sizes.set_xlim(max(totals + [1]) * 1.9, 0)
     sizes.set_yticks(range(len(methods)), names)
     sizes.yaxis.tick_right()
     sizes.tick_params(axis="y", length=0)
-    sizes.set_xlabel("genes per method")
+    sizes.set_xlabel("genes per\nmethod")  # two lines: one is wider than this panel and was cut at the figure's edge
     sizes.spines["left"].set_visible(False)
     sizes.spines["right"].set_visible(True)
     fw.save(fig, "arg_method_upset", "Distinct ARGs found by each read-level method",
@@ -582,10 +615,11 @@ def fig_method_by_category(fw, comp, methods):
     for name, mask, color, hatch in parts:
         vals = np.array([int((mask & (flags["label"] == lab)).sum()) for lab in labels])
         rows += [{"category": lab, "found_by": name, "genes": int(v)} for lab, v in zip(labels, vals)]
-        ax.barh(range(n), vals, left=left, color=color if hatch is None else "white", edgecolor=color,
-                hatch=hatch, label=name, height=0.7, lw=0.5 if hatch else 0)
+        # an empty part is not drawn: its outline would look like a count; the part keeps its legend entry
+        ax.barh(range(n), np.where(vals > 0, vals, np.nan), left=left, color=color if hatch is None else "white",
+                edgecolor=color, hatch=hatch, label=name, height=0.7, lw=0.5 if hatch else 0)
         left += vals
-    ax.set_yticks(range(n), labels)
+    ax.set_yticks(range(n), [plain_label(x) for x in labels])
     for lab, t in zip(ax.get_yticklabels(), cats["tier"]):
         lab.set_color(TIER_COLORS.get(t, "#333333") if t != 4 else "#555555")
     ax.tick_params(axis="y", length=0)
@@ -799,7 +833,7 @@ def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
     pal = fs.category_colors(list(mat.columns))
     left = np.zeros(n)
     for c in mat.columns:
-        ax.barh(range(n), mat[c].values, left=left, color=pal[c], height=0.75, label=c, lw=0)
+        ax.barh(range(n), mat[c].values, left=left, color=pal[c], height=0.75, label=plain_label(c), lw=0)
         left += mat[c].values
     ax.set_yticks(range(n), mat.index)
     for t in ax.get_yticklabels():
