@@ -22,6 +22,7 @@ CLAUDE.md
 work/
 .nf-test/
 .nf-test.log
+.nf-test-*.nf
 test_results/
 /databases/
 

@@ -4,7 +4,7 @@
 # root. All of these are gitignored, so they never enter the repository —
 # this script just reclaims the disk and keeps the working copy tidy.
 #
-# Removed: work/ .nextflow/ .nextflow.log* .nf-test/ .nf-test.log* test_results/,
+# Removed: work/ .nextflow/ .nextflow.log* .nf-test/ .nf-test.log* .nf-test-*.nf test_results/,
 # and databases/stub/: a -stub run of -profile test stores its placeholder
 # decontamination index there (only -stub runs write under stub/).
 #
@@ -31,7 +31,7 @@ for target in work .nextflow .nf-test test_results databases/stub; do
     fi
 done
 
-for pattern in '.nextflow.log' '.nextflow.log.*' '.nf-test.log' '.nf-test.log.*'; do
+for pattern in '.nextflow.log' '.nextflow.log.*' '.nf-test.log' '.nf-test.log.*' '.nf-test-*.nf'; do
     for f in ${pattern}; do
         if [ -f "${f}" ]; then
             rm -f "${f}"
