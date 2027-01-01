@@ -12,6 +12,7 @@ No table of `00_summary/tables/` changes. On `-resume` only `RESULTS_SUMMARY` ru
 ### Fixed
 
 - **Results summary, figures**: the method UpSet figure shows the number of genes per method (the counts were white on white) and its axis label is no longer cut; the depth labels of the read-fate figure do not overlap, and its interactive version draws the depth lines its caption describes; the method agreement figure writes categories without underscores ("T4 mutation dependent") and draws no outline for an empty part. The figures' source CSV files keep the codes of the tables.
+- **Results summary, report tables**: the tier 2 table has one row per sample and gene (a gene with two alleles was listed twice); the tables of reads on the assembly, MAG abundance, MAG clusters and SARG hits mapped to CARD show the sample metadata only as the `--group-by` and `--order-by` columns, as the other tables do; the PDF's sequencing depth table no longer loses ARGs-OAP's half-depth ratio when there are grouping columns (it leaves out the reads a gene needs, which the HTML shows). The files in `tables/` keep every row and column.
 
 ## [2.0.0] - 2026-12-30
 

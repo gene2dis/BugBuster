@@ -4,6 +4,8 @@
 # the defects a check of the tables does not see.
 #   - figures: text inside the figure, labels that do not overlap, counts that
 #     are readable, no table codes (mutation_dependent) as labels
+#   - report tables: the sample metadata only as the grouping columns, one row
+#     per gene in the tier 2 table, no ARG method cut from the PDF's depth table
 #
 # Python runs inside the image pinned in modules/local/results_summary/main.nf.
 # BB_REPO=<checkout>: test that checkout's bin/ and assets/ instead of this
@@ -170,6 +172,101 @@ assert "T4 mutation_dependent" in set(src["category"]), src
 assert not outside(fig), outside(fig)
 # a part without genes has no outline at the end of another part's bar
 assert all(p.get_width() > 0 for p in fig.axes[0].patches if p.get_width() == p.get_width()), "an empty bar is drawn"
+PYEOF
+
+# ---- a summary of every kind of table below: per-sample assemblies with MAGs (two dereplicated to one cluster), the
+# three read-level ARG methods, Nonpareil, and metadata with a column that is neither --group-by nor --order-by
+FIX="${REPO_DIR}/tests/data/summary"
+NP="${REPO_DIR}/tests/data/nonpareil"
+RES=run/results
+mkdir -p run && cp -r "${FIX}/stages/assembly" "${RES}"
+mkdir -p ${RES}/01_quality_control/summary ${RES}/05_arg_prediction/read_level/args_oap_summary \
+    ${RES}/05_arg_prediction/read_level/args_oap/argnorm ${RES}/04_binning/dereplicated/abundance
+cp "${FIX}/Reads_report.csv" ${RES}/01_quality_control/summary/
+cp "${FIX}"/args_oap/args_oap_{long,cells}.tsv ${RES}/05_arg_prediction/read_level/args_oap_summary/
+cp "${FIX}/argnorm/args_oap/sampleA.args_oap.argnorm.tsv" ${RES}/05_arg_prediction/read_level/args_oap/argnorm/
+for s in sampleA sampleB; do
+    mkdir -p ${RES}/05_arg_prediction/read_level/{kmarvel,rgi}/${s} ${RES}/01_quality_control/nonpareil/${s}
+    cp "${REPO_DIR}/tests/data/kmarvel/${s}_kmarvel.tsv" ${RES}/05_arg_prediction/read_level/kmarvel/${s}/
+    cp "${FIX}/rgi/${s}_rgi_bwt.allele_mapping_data.txt" ${RES}/05_arg_prediction/read_level/rgi/${s}/
+    cp "${NP}/${s}_nonpareil.tsv" "${NP}/${s}_nonpareil_curve.tsv" ${RES}/01_quality_control/nonpareil/${s}/
+    printf '%s\n' $'Genome\tRelative Abundance (%)\tMean\tTrimmed Mean\tCovered Fraction' $'unmapped\t60.5\tNA\tNA\tNA' \
+        $'sampleA_binette_bin10\t39.5\t12.25\t12\t0.98' \
+        > ${RES}/04_binning/dereplicated/abundance/${s}_coverm_genome.tsv
+done
+printf '%s\n' $'assembly\tbin\tgenome\trepresentative\tani_pct' \
+    $'sampleA\tbinette_bin10\tsampleA_binette_bin10\tsampleA_binette_bin10\t95' \
+    $'sampleA\tbinette_bin2\tsampleA_binette_bin2\tsampleA_binette_bin10\t95' \
+    > ${RES}/04_binning/dereplicated/mag_clusters.tsv
+# a second allele of sampleA's tier 2 TEM gene, with fewer reads
+awk -F '\t' -v OFS='\t' '$1 == "TEM-117" { $1 = "TEM-1"; $2 = "ARO:3000873"; $9 = 20; print }' \
+    "${REPO_DIR}/tests/data/kmarvel/sampleA_kmarvel.tsv" >> ${RES}/05_arg_prediction/read_level/kmarvel/sampleA/sampleA_kmarvel.tsv
+printf '%s\n' $'sample\tsubject\tvisit\tward' $'sampleA\tS1\tV1\tnorth' $'sampleB\tS1\tV2\tsouth' > metadata.tsv
+# model.json and ctx: the report model the documents are rendered from
+cat > summarise.py <<'PYEOF'
+import json, sys
+import results_summary
+import summary_report
+build, kept = summary_report.build, {}
+
+
+def keep(ctx, assets):
+    kept["model"] = build(ctx, assets)
+    return kept["model"]
+
+
+summary_report.build = keep
+sys.argv = ["results_summary.py"] + sys.argv[1:]
+results_summary.main()
+json.dump(kept["model"], open("model.json", "w"), default=str)
+PYEOF
+mkdir -p out
+check "summary of the fixture" \
+    py summarise.py --results ${RES} --batch-labels run --outdir out --metadata metadata.tsv --group-by subject \
+    --order-by visit --min-clean-pairs 10000 --no-excel --kmarvel-db "${FIX}/argnorm/card"
+
+check "report tables: the sample metadata only as the --group-by and --order-by columns" py - <<'PYEOF'
+import csv, json
+m = json.load(open("model.json"))
+seen = set()
+for s in m["sections"]:
+    for slot, t in s["tables"].items():
+        if not t:
+            continue
+        for header in [t["header"]] + ([t["pdf"]["header"]] if t["pdf"] else []):
+            assert "ward" not in header, (s["id"], slot, header)
+        name = t["tsv"][7:-4]
+        if name and "ward" in next(csv.reader(open(f"out/tables/{name}.tsv"), delimiter="\t")):
+            seen.add(name)
+            # a table of chosen columns (args) has none of them; the others keep the two grouping columns
+            if s["id"] in ("assembly", "mags", "depth", "overview") and slot != "per_sample":
+                assert {"subject", "visit"} <= set(t["header"]), (s["id"], slot, t["header"])
+assert {"samples_qc", "sequencing_depth", "assembly_read_use", "mag_abundance", "mag_cluster_abundance",
+        "arg_sarg_card"} <= seen, seen
+PYEOF
+check "report: the tier 2 table has one row per sample and gene, its best-supported allele" py - <<'PYEOF'
+import csv, json
+m = json.load(open("model.json"))
+t = next(s for s in m["sections"] if s["id"] == "args")["tables"]["tier2"]
+i, g, a = (t["header"].index(c) for c in ("sample", "gene", "aro_full_name"))
+pairs = [(r[i], r[g]) for r in t["rows"]]
+assert ("sampleA", "TEM") in pairs and len(pairs) == len(set(pairs)), pairs
+assert [r[a] for r in t["rows"] if r[g] == "TEM"] == ["TEM-117"], t["rows"]
+# the alleles stay in the table file
+rows = list(csv.DictReader(open("out/tables/arg_long.tsv"), delimiter="\t"))
+assert {r["aro_full_name"] for r in rows if r["gene"] == "TEM" and r["method"] == "kmarvel"} == {"TEM-117", "TEM-1"}
+PYEOF
+check "PDF: the sequencing depth table keeps every method's genes and half-depth ratio" py - <<'PYEOF'
+import json
+from summary_report import PDF_MAX_COLS
+m = json.load(open("model.json"))
+t = next(s for s in m["sections"] if s["id"] == "depth")["tables"]["depth"]
+pdf = t["pdf"]["header"]
+assert len(t["header"]) > PDF_MAX_COLS >= len(pdf), (len(t["header"]), len(pdf))
+for c in ["sample", "subject", "visit", "clean_pairs", "nonpareil_coverage", "nonpareil_depth_95pct"] + [
+        f"arg_{k}_{x}" for x in ("kmarvel", "rgi", "args_oap") for k in ("richness", "saturation")]:
+    assert c in pdf, (c, pdf)
+assert "columns" in t["pdf"]["note"], t["pdf"]["note"]
 PYEOF
 
 echo
