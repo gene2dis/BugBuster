@@ -5,7 +5,7 @@
 <p>Whether a sample was sequenced deeply enough depends on the question: its community as a whole{% if f.nonpareil %} (Nonpareil){% endif %}{% if f.arg %}, or the resistance genes a read-level method reports ({{ f.method_names }}){% endif %}. Every value here is computed per sample{{ m.refs(s, tabs=["depth"]) }}.</p>
 {% if f.nonpareil %}
 <h2>Coverage of the community (Nonpareil)</h2>
-<p>Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads{{ m.refs(s, figs=["nonpareil_curves"]) }}: {{ f.n_low_cov }} of {{ f.n_samples }} samples are below {{ f.min_cov }}{% if f.n_low_cov %} ({{ f.low_cov_samples }}){% endif %}. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage (nonpareil_depth_95pct).</p>
+<p>Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads{{ m.refs(s, figs=["nonpareil_curves"]) }}: {{ f.n_low_cov }} of {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }} {{ m.pl(f.n_low_cov, "is", "are") }} below {{ f.min_cov }}{% if f.n_low_cov %} ({{ f.low_cov_samples }}){% endif %}. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage (nonpareil_depth_95pct).</p>
 {{ m.figure(s, "nonpareil_curves", specs) }}
 {% endif %}
 {% if f.arg %}

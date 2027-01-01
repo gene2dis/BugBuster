@@ -371,7 +371,8 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
     src.insert(2, "group", src["sample"].map(dict(zip(cols, groups))))
     rest = "everything else is 'Other'" if has_other else "together they make up every sample"
     fw.save(fig, f"{stem}genus_bars", f"{ge} composition ({label})",
-            f"Stacked {ge.lower()} abundance on a linear scale: the {len(taxa)} {ge.lower()} taxa are the union of "
+            f"Stacked {ge.lower()} abundance on a linear scale: the {len(taxa)} {ge.lower()} "
+            f"{'taxon is' if len(taxa) == 1 else 'taxa are'} the union of "
             f"each sample's 3 most abundant (at most 12, by maximum abundance), each with one colour; {rest}. "
             f"Unlike the log-scale heatmap, the bars show proportions: which {ge.lower()} dominates a "
             "sample and how much of the community the named taxa cover.", src, section)
@@ -761,7 +762,7 @@ def fig_mag_quality(fw, mags):
             + (["gunc_pass"] if gunc else [])]
     n_ass = m["assembly"].nunique()
     fw.save(fig, "mag_quality", "MAG quality",
-            f"CheckM2 completeness against contamination of the {len(m)} refined MAGs of {n_ass} assembl"
+            f"CheckM2 completeness against contamination of the {len(m)} refined MAG{'' if len(m) == 1 else 's'} of {n_ass} assembl"
             f"{'y' if n_ass == 1 else 'ies'}, coloured by MIMAG tier (high: > 90 % complete, < 5 % contaminated, with "
             "the 23S, 16S and 5S rRNA genes and at least 18 tRNA types from Bakta; medium: >= 50 %, < 10 %). Dotted "
             "lines: the MIMAG cutoffs. Without Bakta no MAG is high (tier_basis checkm2_only)." + note, src, "mags")
@@ -798,7 +799,7 @@ def fig_mag_abundance(fw, ab, mags, cols, groups, low, max_rows=80):
     capped = len(mat) > max_rows
     heatmap(fw, "mag_abundance_heatmap", "MAG abundance per sample",
             "Share of each sample's sequenced bases on each MAG (pct_sample_bases, log10 colour scale), "
-            + (f"the {max_rows} MAGs with the highest share of the {len(mat)}, " if capped else f"{len(mat)} MAGs, ")
+            + (f"the {max_rows} MAGs with the highest share of the {len(mat)}, " if capped else f"{len(mat)} MAG{'' if len(mat) == 1 else 's'}, ")
             + "grouped by GTDB phylum (colour strip) and labelled by assembly, bin and genus. Grey: no reads of the "
             "sample on the MAG, or (per-sample assembly) a MAG of another sample's assembly.",
             mat.loc[rows], labels, scols, sgroups, low, set(), "log10 % of sample bases", "mags",
@@ -937,7 +938,7 @@ def fig_nonpareil(fw, npar, cols, groups, low, threshold):
             "sample's sequenced depth (point: its coverage, nonpareil_coverage in samples_qc). Where the dashed line "
             "crosses the dotted 95 % line is the depth for 95 % coverage (nonpareil_depth_95pct); "
             + (f"the dashed vermillion line is the low-coverage note's cutoff ({threshold:g}; {n_low} of "
-               f"{len(samples)} samples below). " if threshold > 0 else "")
+               f"{len(samples)} sample{'' if len(samples) == 1 else 's'} below). " if threshold > 0 else "")
             + "No model is drawn for a sample whose curve Nonpareil could not fit.",
             src, "depth", {"kind": "nonpareil", "frame": src, "samples": samples,
                               "groups": [group_of[s] for s in samples], "low": sorted(low),

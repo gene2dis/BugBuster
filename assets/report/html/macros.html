@@ -32,6 +32,10 @@
 {% endif %}
 {%- endmacro %}
 
+{# the word that goes with a count: pl(n, "gene"), pl(n, "assembly", "assemblies"), pl(n, "is", "are"). Write every
+   count of the run's results with it: a fixed plural reads "1 genes" in a small run #}
+{% macro pl(n, one, many=none) -%}{{ one if n == 1 else (many if many is not none else one ~ "s") }}{%- endmacro %}
+
 {% macro figref(s, key) -%}{% if s.figures.get(key) %}<a href="#fig-{{ s.figures[key].no }}">Figure {{ s.figures[key].no }}</a>{% endif %}{%- endmacro %}
 {% macro tabref(s, slot) -%}{% if s.tables.get(slot) %}<a href="#tab-{{ s.tables[slot].no }}">Table {{ s.tables[slot].no }}</a>{% endif %}{%- endmacro %}
 {# " (Figure 2, Table 5)" for the figures and tables that are drawn; nothing when none is, so no sentence keeps an

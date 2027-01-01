@@ -9,7 +9,7 @@
   #list(..s.lists.arg_methods.map(m => [*#m.term* #m.text]))
 ]
 #if "tier_refs" in s.facts [
-  *ARG reporting tiers.* The tiers are pipeline-defined reporting rules, not a published ranking. A tier 1 rule whose basis says "consistent with WHO BPPL 2024" covers genes that give a resistance of the WHO Bacterial Priority Pathogens List 2024#if "who2024bppl" in s.facts.tier_refs [ #cite(label("who2024bppl"))]; the others rest on the pipeline's judgement (resistance to a last-resort drug, usually on mobile elements). The omics-based risk rank of Zhang et al. (Rank I-IV, from human association, mobility and pathogen hosts)#if "zhang2021" in s.facts.tier_refs [ #cite(label("zhang2021"))] is a different scheme and is not used.
+  *ARG reporting tiers.* The tiers are pipeline-defined reporting rules, not a published ranking. A tier 1 rule whose basis says "consistent with WHO BPPL 2024" covers genes that give a resistance of the WHO Bacterial Priority Pathogens List 2024#if "who2024bppl" in s.facts.tier_refs [ #cite(label("who2024bppl"))]\; the others rest on the pipeline's judgement (resistance to a last-resort drug, usually on mobile elements). The omics-based risk rank of Zhang et al. (Rank I-IV, from human association, mobility and pathogen hosts)#if "zhang2021" in s.facts.tier_refs [ #cite(label("zhang2021"))] is a different scheme and is not used.
 ]
 #datatable(s, "tiers", widths: (7%, 12%, 22%, 1fr, 22%))
 
@@ -39,7 +39,7 @@
     table.header(..cols.map(i => text(weight: "bold", p.header.at(i)))),
     table.hline(stroke: 0.5pt),
     ..p.rows.enumerate().map(((r, row)) => cols.map(i =>
-      if i == tool-col [#row.at(i)#if t.keys.at(r).len() > 0 [ #cites(r)]] else [#row.at(i).replace(",", ",\u{200b}")])).flatten())
+      if i == tool-col [#row.at(i)#if t.keys.at(r).len() > 0 [ #cites(r)]] else [#wrappable(row.at(i)).replace(",", ",\u{200b}")])).flatten())
 }
 #datatable(s, "watchlist")
 #if s.lists.references.len() > 0 {

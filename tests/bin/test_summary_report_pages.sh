@@ -6,6 +6,9 @@
 #     are readable, no table codes (mutation_dependent) as labels
 #   - report tables: the sample metadata only as the grouping columns, one row
 #     per gene in the tier 2 table, no ARG method cut from the PDF's depth table
+#   - report text: "1 gene", not "1 genes", in the HTML and the PDF; no
+#     semicolon lost after a Typst expression; the PDF's contents on its first
+#     page and no table cell printed over the next one
 #
 # Python runs inside the image pinned in modules/local/results_summary/main.nf.
 # BB_REPO=<checkout>: test that checkout's bin/ and assets/ instead of this
@@ -31,16 +34,39 @@ py() {
 
 PASS=0
 FAIL=0
-check() {
-    local desc="$1"
+# The checks of one part do not depend on each other and run side by side, each in its own container:
+#   queue <description> <<'PYEOF'   a Python script (from stdin), started in the background
+#   start <description> <command>   a command, started in the background
+#   join                            wait for the part and report it, in order
+DESC=() PID=() N=0
+start() {
+    DESC[N]="$1"
     shift
-    if "$@"; then
-        echo "✓ ${desc}"
-        PASS=$((PASS + 1))
-    else
-        echo "✗ ${desc}"
-        FAIL=$((FAIL + 1))
-    fi
+    "$@" > "check${N}.log" 2>&1 &
+    PID[N]=$!
+    N=$((N + 1))
+}
+queue() {
+    cat > "check${N}.py"
+    start "$1" py "check${N}.py"
+}
+join() {
+    local i
+    for i in "${!PID[@]}"; do
+        if wait "${PID[i]}"; then
+            echo "✓ ${DESC[i]}"
+            PASS=$((PASS + 1))
+        else
+            sed 's/^/  | /' "check${i}.log"
+            echo "✗ ${DESC[i]}"
+            FAIL=$((FAIL + 1))
+        fi
+    done
+    PID=()
+}
+POPPLER_IMG=community.wave.seqera.io/library/poppler:26.10.0--96c1e0f2336a684e
+poppler() {
+    docker run --rm -i -u "$(id -u):$(id -g)" -v "${TMP_DIR}:${TMP_DIR}" -w "$(pwd)" "${POPPLER_IMG}" "$@"
 }
 
 echo "=== summary report pages test suite ==="
@@ -101,7 +127,7 @@ def comparison(methods=("kmarvel", "rgi", "args_oap")):
     sets = {r["gene"]: frozenset(m for m in methods if r[f"detected_{m}"]) for r in rows}
     return comp, sets, list(methods)
 PYEOF
-check "read fate: the depth marks' labels do not overlap, at any spacing" py - <<'PYEOF'
+queue "read fate: the depth marks' labels do not overlap, at any spacing" <<'PYEOF'
 import sys
 sys.path.insert(0, ".")
 from figs import drawn, fw, outside, qc, sf, texts
@@ -122,7 +148,7 @@ for pairs in ([9.7e7, 6.9e7, 3.5e7, 5.1e7, 7.6e7], [2e5, 3e8], [3e6] * 20):
             assert all(b.y0 >= top - 1 for _, b in lab), "a label lies on the bars"
             assert not outside(fig), outside(fig)
 PYEOF
-check "read fate, interactive: the depth marks of the caption are drawn" py - <<'PYEOF'
+queue "read fate, interactive: the depth marks of the caption are drawn" <<'PYEOF'
 import json, sys
 sys.path.insert(0, ".")
 from figs import fw, qc, sf
@@ -137,7 +163,7 @@ dom = [layer["encoding"]["x"]["scale"]["domain"] for p in spec["hconcat"] for la
        if "scale" in layer["encoding"].get("x", {}) and "domain" in layer["encoding"]["x"]["scale"]]
 assert dom and all(lo <= 10_000_000 and hi >= 200_000_000 for lo, hi in dom), dom
 PYEOF
-check "method UpSet: the counts per method are readable and no text is cut" py - <<'PYEOF'
+queue "method UpSet: the counts per method are readable and no text is cut" <<'PYEOF'
 import sys
 sys.path.insert(0, ".")
 from figs import comparison, drawn, fw, outside, sf, texts
@@ -159,7 +185,7 @@ for methods in (("kmarvel", "rgi"), ("kmarvel", "rgi", "args_oap")):
         assert inside or not any(p.x0 < b.x1 - 1 and b.x0 + 1 < p.x1 and p.y0 <= (b.y0 + b.y1) / 2 <= p.y1
                                  for p in bars), f"{s} half on a bar"
 PYEOF
-check "method agreement: category labels without underscores; the source data keep the table's codes" py - <<'PYEOF'
+queue "method agreement: category labels without underscores; the source data keep the table's codes" <<'PYEOF'
 import sys
 sys.path.insert(0, ".")
 from figs import comparison, drawn, fw, outside, sf, texts
@@ -221,11 +247,22 @@ results_summary.main()
 json.dump(kept["model"], open("model.json", "w"), default=str)
 PYEOF
 mkdir -p out
-check "summary of the fixture" \
+start "summary of the fixture" \
     py summarise.py --results ${RES} --batch-labels run --outdir out --metadata metadata.tsv --group-by subject \
     --order-by visit --min-clean-pairs 10000 --no-excel --kmarvel-db "${FIX}/argnorm/card"
 
-check "report tables: the sample metadata only as the --group-by and --order-by columns" py - <<'PYEOF'
+# the same with one sample and one MAG: the cards, captions and sentences built in Python in the singular
+mkdir -p one one_out && cp -r ${RES} one/results
+rm -rf one/results/04_binning/dereplicated
+find one/results -depth -name 'sampleB*' -exec rm -rf {} +
+find one/results -type f \( -name '*.tsv' -o -name '*.csv' -o -name '*.txt' \) -exec sed -i '2,${/sampleB/d}' {} +
+sed -i '/^binette_bin2\t/d' one/results/04_binning/per_sample/sampleA/quality/checkm2/sampleA_binette_quality_report.tsv
+start "summary of one sample" \
+    py "${CODE_DIR}/bin/results_summary.py" --results one/results --batch-labels run --outdir one_out \
+    --min-clean-pairs 100000 --no-excel --no-pdf --kmarvel-db "${FIX}/argnorm/card"
+join
+
+queue "report tables: the sample metadata only as the --group-by and --order-by columns" <<'PYEOF'
 import csv, json
 m = json.load(open("model.json"))
 seen = set()
@@ -244,7 +281,7 @@ for s in m["sections"]:
 assert {"samples_qc", "sequencing_depth", "assembly_read_use", "mag_abundance", "mag_cluster_abundance",
         "arg_sarg_card"} <= seen, seen
 PYEOF
-check "report: the tier 2 table has one row per sample and gene, its best-supported allele" py - <<'PYEOF'
+queue "report: the tier 2 table has one row per sample and gene, its best-supported allele" <<'PYEOF'
 import csv, json
 m = json.load(open("model.json"))
 t = next(s for s in m["sections"] if s["id"] == "args")["tables"]["tier2"]
@@ -256,7 +293,7 @@ assert [r[a] for r in t["rows"] if r[g] == "TEM"] == ["TEM-117"], t["rows"]
 rows = list(csv.DictReader(open("out/tables/arg_long.tsv"), delimiter="\t"))
 assert {r["aro_full_name"] for r in rows if r["gene"] == "TEM" and r["method"] == "kmarvel"} == {"TEM-117", "TEM-1"}
 PYEOF
-check "PDF: the sequencing depth table keeps every method's genes and half-depth ratio" py - <<'PYEOF'
+queue "PDF: the sequencing depth table keeps every method's genes and half-depth ratio" <<'PYEOF'
 import json
 from summary_report import PDF_MAX_COLS
 m = json.load(open("model.json"))
@@ -268,6 +305,249 @@ for c in ["sample", "subject", "visit", "clean_pairs", "nonpareil_coverage", "no
     assert c in pdf, (c, pdf)
 assert "columns" in t["pdf"]["note"], t["pdf"]["note"]
 PYEOF
+
+# ---- text of the documents
+# The templates, with every count of the model set to 1 and the facts of the stages the fixture lacks added (from the
+# names the templates read), so that each sentence with a count is rendered in the singular
+cat > ones.py <<'PYEOF'
+import copy, json, os, re
+from pathlib import Path
+import summary_pdf
+import summary_site
+m = json.load(open("model.json"))
+OPTIONAL = {
+    "overview": {"n_low": 1},
+    "args": {"n_tier1_samples": 1, "n_tier1_genes": 1, "n_tier1_other": 1, "tier1_other_methods": "RGI"},
+    "sarg": {"card": True, "n_card_genes": 1, "n_loose": 1, "tier1_genes": "KPC"},
+    "mags": {"gunc_pass": 1, "gunc_fail": 1, "gunc_unscored": 1, "n_clusters": 1, "n_clustered": 1,
+             "derep_ani": "95"},
+    "contig_args": {
+        "deeparg": True, "n_genes": 1, "n_assemblies": 1, "mobile_genes": 1, "mobile_partial": False, "on_plasmid": 1,
+        "on_virus": 1, "in_provirus": 1, "card": True, "n_card_mapped": 1, "n_card_loose": 1, "tier1_genes": "KPC",
+        "integrons_complete": 1, "integrons_in0": 1, "integrons_calin": 1, "integron_assemblies": 1,
+        "integron_partial": False, "integron_arg_genes": 1, "in_integron": 1, "is_elements": 1, "is_families": 1,
+        "is_complete": 1, "is_partial": False, "is_arg_genes": 1, "near_is": 1, "near_is_kb": "5 kb", "amr_genes": 1,
+        "amr_assemblies": 1, "amr_partial": False, "amr_alleles": 1, "amr_both": 1, "amr_only": 1, "deeparg_only": 1,
+        "amr_with_rgi": False, "rgi_genes": 1, "rgi_assemblies": 1, "rgi_partial": False, "rgi_perfect": 1,
+        "rgi_alone": 1, "rgi_alone_identity": "45"},
+    "bin_args": {"card": True, "n_card_binned": 1, "n_card_loose": 1, "tier1_genes": "KPC"},
+    "samples": {"n_attention": 1},
+}
+have = {s["id"] for s in m["sections"]}
+assert set(OPTIONAL) <= have, set(OPTIONAL) - have
+for s in m["sections"]:
+    s["facts"].update(OPTIONAL.get(s["id"], {}))
+    for k, v in s["facts"].items():
+        if type(v) is int:
+            s["facts"][k] = 1
+# a read functional profile and a taxonomy section: their templates on the facts alone
+base = {"figures": {}, "tables": {}, "lists": {}}
+more = [("functional", {"backend": "woltka", "n_samples": 1, "ontologies": "COG", "unit": "CPGE"}),
+        ("taxonomy", {"db": "gtdb", "n_species": 1, "several": False, "primary": True, "profiler": "", "table_stem":
+                      "taxonomy_", "primary_profiler": "", "keys": {"species": "a", "genus": "b", "bars": "c",
+                                                                    "watchlist": "d"}})]
+for sid, facts in more:
+    if sid not in have:
+        m["sections"].append({"id": sid, "title": sid, "page": f"{sid}.html", "template": sid, "facts": facts, **base})
+m["run"]["n_samples"] = 1
+# what Python writes (cards, attention, captions, sentences) is checked on a real one-sample summary below
+for s in m["sections"]:
+    for key in ("cards", "attention"):
+        if key in s["lists"]:
+            s["lists"][key] = []
+    for f in s["figures"].values():
+        f["interactive"] = None  # the specs are not in model.json
+out = Path("ones")
+out.mkdir(exist_ok=True)
+assets = Path(os.environ["CODE_DIR"]) / "assets" / "report"
+m["samples"] = []
+summary_site.write_site(out, m, assets)
+assert summary_pdf.write_pdf(out, m, assets, Path("out/figures"))
+PYEOF
+cat > plural.py <<'PYEOF'
+import html, re
+NOUNS = ("samples|genes|MAGs|hits|rows|assemblies|contigs|clusters|types|subtypes|directories|elements|families|"
+         "proviruses|chimeras|lie|are|have|pass|fall|carry|rest|were|get|map")
+PAT = re.compile(rf"(?<![\w.,%-])1 (?:(?!of\b|and\b|in\b|on\b|by\b|with\b)[A-Za-z0-9/()-]+ ){{0,4}}?(?:{NOUNS})\b"
+                 rf"|(?<![\w.,%-])1 of (?:1|\d+ samples?|them) (?:samples|have|are|MAGs)\b"
+                 rf"|(?<![\w.,%-])1 on (?:plasmid|virus) contigs")
+
+
+def page(path):
+    """The prose of a report page: no table, script or style; a card's number joined to its label."""
+    t = re.sub(r"<(script|style|table)\b.*?</\1>", " ", open(path, encoding="utf-8").read(), flags=re.S)
+    t = re.sub(r"</(p|li|div|figcaption|h\d|a)>", " | ", t)
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", t.replace("</b><span>", " "))))
+
+
+def wrong(text):
+    # "tier 1 genes", "Table 1 ...", "order 1 and 2" are names, not counts
+    return [text[max(0, m.start() - 30):m.end() + 20] for m in PAT.finditer(text)
+            if not re.search(r"(tier|tiers|Tier|Table|Figure|order|=|>=|<) $", text[:m.start()]) and "|" not in m[0]]
+
+
+assert wrong("found 1 IS elements of") and wrong("1 lie inside") and wrong("1 of 5 samples have fewer")
+assert not wrong("3 tier 1 genes") and not wrong("1 gene and 3 hits are") and not wrong("1 of 5 samples has fewer")
+PYEOF
+start "the templates with every count at 1" py ones.py
+queue "HTML of one sample: singular words in the cards, captions and sentences" <<'PYEOF'
+import glob, sys
+sys.path.insert(0, ".")
+from plural import page, wrong
+pages = {p: page(p) for p in sorted(glob.glob("one_out/report/**/*.html", recursive=True))
+         if "dictionary" not in p and "methods" not in p}
+bad = [(p, w) for p, t in pages.items() for w in wrong(t)]
+assert not bad, "\n" + "\n".join(map(str, bad))
+i = pages["one_out/report/index.html"]
+for x in ("1 sample |", "1 results directory |", "1 low-depth sample (< 100k", "1 sample with Nonpareil coverage"):
+    assert x in i, (x, i[:900])
+assert "of the 1 refined MAG of 1 assembly" in pages["one_out/report/mags.html"]
+PYEOF
+queue "metal / biocide sentences with one gene, one sample and one MAG" <<'PYEOF'
+import sys
+sys.path.insert(0, ".")
+import pandas as pd
+from plural import wrong
+import summary_report as sr
+gene = {"batch": "run", "assembly": "a1", "contig": "k1", "gene": "merA", "class": "metal", "compound": "Mercury",
+        "found_by": "panres", "panres_ecoli_homolog": "1", "bin": "bin1", "mobile_class": "plasmid",
+        "integron_id": "i1", "integron_type": "complete", "is_distance_bp": "100", "arg_tools": "deeparg"}
+t = {"samples_qc": pd.DataFrame({"sample": ["s1"], sr.READ_STATUS_COLUMN: ["ok"]}),
+     "metal_biocide_read_long": pd.DataFrame({"sample": ["s1"], "panres_id": ["p1"], "gene": ["merA"],
+                                              "class": ["metal"], "compound": ["Mercury"], "copies_per_cell": [0.1]}),
+     "metal_biocide_contig": pd.DataFrame([gene]),
+     "metal_biocide_cooccurrence": pd.DataFrame([dict(gene, cooccurs_with_arg="1", is_arg="1")]),
+     "metal_biocide_contig_identity": pd.DataFrame({"batch": ["run"], "class": ["metal"], "identity_band": [">=90"],
+                                                    "genes": [1], "min_identity": [90]}),
+     "metal_biocide_mags": pd.DataFrame([gene]),
+     "mags": pd.DataFrame({"n_metal_genes": [1]})}
+ctx = {"tables": {k: (v, False) for k, v in t.items()}, "key_meta": [], "meta_cols": [], "batches": [{"label": "run"}]}
+sec = sr.metal_biocide_section(ctx, sr.Numbering(), [])
+text = [x for k in ("reads", "contigs", "mobile", "mags") for x in sec.lists[k]] + [str(v) for v in sec.facts.values()]
+bad = [w for x in text for w in wrong(x)]
+assert not bad, bad
+joined = " ".join(text)
+for x in ("ran on 1 of 1 sample.", "1 of the 1 gene is on a contig", "1 gene on a plasmid contig",
+          "1 gene in 1 of the 1 MAG of"):
+    assert x in joined, (x, joined)
+PYEOF
+
+# Typst ends a # expression at a ';' that follows it, and the ';' is not printed: it must be written '\;'
+cat > lost_semicolon.py <<'PYEOF'
+import re
+NAME = r"#[a-zA-Z][\w.-]*"
+
+
+def lost(text):
+    """The places where a ';' of the prose follows a # expression or the closing ']' of one."""
+    out = []
+    for no, line in enumerate(text.split("\n"), 1):
+        if line.lstrip().startswith("//") or ";" not in line:
+            continue
+        for m in re.finditer(r"(?<!\\);", line):
+            before = line[:m.start()]
+            # a call's arguments, from the last backwards
+            while before.endswith(")"):
+                depth, i = 0, len(before)
+                while i:
+                    i -= 1
+                    depth += {")": 1, "(": -1}.get(before[i], 0)
+                    if depth == 0:
+                        break
+                if re.search(NAME + r"$", before[:i]) is None:
+                    break  # a parenthesis of the prose
+                before = before[:i]
+            if before.endswith("]") or re.search(NAME + r"$", before):
+                out.append(f"{no}: ...{line[max(0, m.start() - 40):m.end() + 10]}")
+    return out
+
+
+assert lost("#if a [b]; c") and lost("#f.n; c") and lost('#pl(f.n, "x", many: "y"); c')
+assert not lost("#if a [b]\\; c") and not lost("(#f.n)); c") and not lost("a (see #f.n genes); c") and not lost("#[;]")
+PYEOF
+queue "PDF templates: no semicolon is lost after an expression" <<'PYEOF'
+import glob, os, sys
+sys.path.insert(0, ".")
+from lost_semicolon import lost
+files = glob.glob(os.environ["CODE_DIR"] + "/assets/report/typst/*.typ")
+assert len(files) > 10, files
+bad = [f"{os.path.basename(f)}:{x}" for f in sorted(files) if not f.endswith("/lib.typ") for x in lost(open(f).read())]
+assert not bad, "\n" + "\n".join(bad)
+PYEOF
+poppler pdftotext -layout out/results_summary.pdf out/report.txt || true
+queue "PDF: the semicolons of the SARG and Methods text are printed" <<'PYEOF'
+import re
+t = re.sub(r"[\s\u200b]+", " ", open("out/report.txt", encoding="utf-8").read())
+assert re.search(r"CARD genes?(, tier 1: [^;]*)?; \d+ subtype x ARO", t), t[:200]
+assert re.search(r"Pathogens List 2024 ?[\d,]*; the others rest", t)
+PYEOF
+queue "PDF: the contents start on the title page, each section on a page of its own" <<'PYEOF'
+pages = open("out/report.txt", encoding="utf-8").read().split("\f")
+assert "Generated" in pages[0] and "Contents" in pages[0] and "Overview" in pages[0], pages[0]
+first = next(i for i, p in enumerate(pages) if "This summary covers" in p)
+assert first >= 1 and "Contents" not in pages[first], first
+PYEOF
+# a name with every wrap point, in a table with many columns: no word is printed over the next column's
+queue "PDF: a table of long names" <<'PYEOF'
+import json, os
+from pathlib import Path
+import summary_pdf
+m = json.load(open("model.json"))
+t = next(s for s in m["sections"] if s["id"] == "assembly")["tables"]["stats"]
+long = ["aminoglycoside:aminocoumarin:fluoroquinolone", "bacitracin/polymyxin/macrolide/lincosamide",
+        "penicillin;cephalosporin;monobactam;carbapenem", "glycopeptide_cluster_accessory_protein"]
+t["pdf"] = {"header": [f"column_{i}" for i in range(10)], "rows": [[(long * 3)[i] for i in range(10)]] * 3,
+            "note": "", "landscape": True}
+Path("names").mkdir(exist_ok=True)
+assert summary_pdf.write_pdf("names", m, Path(os.environ["CODE_DIR"]) / "assets" / "report", Path("out/figures"))
+PYEOF
+join
+
+poppler pdftotext ones/results_summary.pdf ones/report.txt || true
+poppler pdftotext -bbox names/results_summary.pdf names/bbox.html || true
+poppler pdftotext -bbox out/results_summary.pdf out/bbox.html || true
+queue "HTML templates: singular words for a count of 1" <<'PYEOF'
+import glob, sys
+sys.path.insert(0, ".")
+from plural import page, wrong
+bad = [(p, w) for p in sorted(glob.glob("ones/report/*.html")) if "dictionary" not in p and "methods" not in p
+       for w in wrong(page(p))]
+assert not bad, "\n" + "\n".join(map(str, bad))
+t = page("ones/report/contig_args.html")
+for x in ("1 lies inside an integron", "1 lies within 5 kb", "1 IS element of 1 family", "1 on a plasmid contig",
+          "which gives it the CARD gene", "its identity to the CARD reference"):
+    assert x in t, (x, t)
+PYEOF
+queue "PDF templates: singular words for a count of 1" <<'PYEOF'
+import re, sys
+sys.path.insert(0, ".")
+from plural import wrong
+t = re.sub(r"\s+", " ", open("ones/report.txt", encoding="utf-8").read().replace("\u200b", ""))
+start = t.index("This summary covers")
+t = t[start:t.index("Reading this report", start)]
+bad = [w for w in wrong(t) if "ARG genes" not in w[:20]]
+assert not bad, "\n" + "\n".join(bad)
+for x in ("1 lies inside an integron", "1 lies within 5 kb", "1 IS element of 1 family", "1 on a plasmid contig"):
+    assert x in t, x
+PYEOF
+queue "PDF: no word is printed over another" <<'PYEOF'
+import re
+W = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>')
+for f in ("out/bbox.html", "names/bbox.html"):
+    n = 0
+    for no, block in enumerate(open(f, encoding="utf-8").read().split("<page ")[1:], 1):
+        ws = sorted(((*map(float, m[:4]), m[4]) for m in W.findall(block)), key=lambda w: w[1])
+        n += len(ws)
+        for i, a in enumerate(ws):
+            for b in ws[i + 1:]:
+                if b[1] > a[3]:
+                    break
+                dx, dy = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+                assert not (dx > 1 and dy > 0.5 * min(a[3] - a[1], b[3] - b[1])), (f, no, a[4], b[4])
+    assert n > 500, (f, n)
+PYEOF
+
+join
 
 echo
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="

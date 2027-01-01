@@ -35,6 +35,14 @@
   if items.len() > 0 [ (#items.join[, ])] else []
 }
 
+// the word that goes with a count: pl(n, "gene"), pl(n, "assembly", many: "assemblies"), pl(n, "is", many: "are").
+// Write every count of the run's results with it: a fixed plural reads "1 genes" in a small run
+#let pl(n, one, many: none) = if n == 1 { one } else if many != none { many } else { one + "s" }
+
+// a table cell or header with the places where a long name may wrap: after _ : / ; (a zero-width space). Without
+// them a name such as aminoglycoside:aminocoumarin runs into the next column
+#let wrappable(x) = x.replace(regex("[_:/;]"), m => m.text + "\u{200b}")
+
 #let isnum(x) = {
   let t = x.replace(",", "").replace("%", "").trim()
   t.len() > 0 and t.match(regex("^[-+]?[0-9]*\.?[0-9]+(e[-+]?[0-9]+)?$")) != none
@@ -61,9 +69,9 @@
       stroke: none, inset: (x: 3.5pt, y: 2.2pt),
       fill: (_, y) => if y > 0 and calc.even(y) { luma(245) },
       align: (x, y) => if y > 0 and isnum(p.rows.at(y - 1).at(x)) { right } else { left },
-      table.header(..p.header.map(h => text(weight: "bold", h.replace("_", "_\u{200b}")))),
+      table.header(..p.header.map(h => text(weight: "bold", wrappable(h)))),
       table.hline(stroke: 0.5pt),
-      ..p.rows.flatten().map(c => c.replace("_", "_\u{200b}"))
+      ..p.rows.flatten().map(wrappable)
     )
     if p.note != "" { block(above: 3pt, text(7pt, fill: muted, p.note)) }
   }
