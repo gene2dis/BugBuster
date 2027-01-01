@@ -115,7 +115,11 @@ process RESULTS_SUMMARY {
     # adds one case here and one mix() into ch_summary_reports in main.nf
     # coassembly_groups.tsv (--coassembly_group_by): sample -> co-assembly group, staged with the stage tables
     groups=in_reports/coassembly_groups.tsv
-    is_group() { [ -e "\$groups" ] && cut -f2 "\$groups" | tail -n +2 | grep -qxF -- "\$1"; }
+    # the groups in a variable and a here-string: in a pipe, grep -q exits at its match and the writer of a long
+    # list ends with SIGPIPE, which pipefail turns into "not a group"
+    group_names=
+    [ ! -e "\$groups" ] || group_names=\$(tail -n +2 "\$groups" | cut -f2)
+    is_group() { [ -n "\$1" ] && grep -qxF -- "\$1" <<< "\$group_names"; }
     group_of() { if [ -e "\$groups" ]; then awk -F '\t' -v s="\$1" 'NR > 1 && \$1 == s { print \$2 }' "\$groups"; fi; }
     # an assembly's folder: coassembly, coassembly/<group>, or per_sample/<sample>
     asm_dir() {

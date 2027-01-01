@@ -9,6 +9,8 @@
 #   - report text: "1 gene", not "1 genes", in the HTML and the PDF; no
 #     semicolon lost after a Typst expression; the PDF's contents on its first
 #     page and no table cell printed over the next one
+#   - the module's stage file layout: every co-assembly group is found in a
+#     long coassembly_groups.tsv
 #
 # Python runs inside the image pinned in modules/local/results_summary/main.nf.
 # BB_REPO=<checkout>: test that checkout's bin/ and assets/ instead of this
@@ -547,6 +549,32 @@ for f in ("out/bbox.html", "names/bbox.html"):
     assert n > 500, (f, n)
 PYEOF
 
+# ---- the module's layout of the stage files: a co-assembly group is found in a long coassembly_groups.tsv
+# (grep -q closed the pipe at its match, and pipefail made the writer's SIGPIPE "not found"). The lines are taken
+# from the module and run as its task runs them (conf/base.config: bash -euo pipefail)
+sed -n '/^    groups=in_reports\/coassembly_groups.tsv/,/^    id_dir()/p' \
+    "${CODE_DIR}/modules/local/results_summary/main.nf" | sed 's/\\\$/$/g' > layout.sh
+cat > layout_check.sh <<'SHEOF'
+set -euo pipefail
+source ./layout.sh
+[ "$(asm_dir coassembly)" = coassembly ]
+[ "$(asm_dir s1)" = per_sample/s1 ]      # no groups file
+mkdir -p in_reports
+awk 'BEGIN { print "sample\tgroup"; for (i = 1; i <= 50000; i++) printf "sample%05d\tlake%05d\n", i, int((i + 1) / 2) }' \
+    > in_reports/coassembly_groups.tsv
+source ./layout.sh
+missed=0
+for i in $(seq 200); do
+    [ "$(asm_dir lake00001)" = coassembly/lake00001 ] || missed=$((missed + 1))
+done
+echo "${missed} of 200 lookups missed"
+[ "${missed}" -eq 0 ]
+[ "$(id_dir lake25000)" = coassembly/lake25000 ]
+[ "$(asm_dir sample00001)" = per_sample/sample00001 ]    # a sample is not a group
+[ "$(asm_dir lake0000)" = per_sample/lake0000 ]          # nor is a part of a group's name
+[ "$(id_dir group)" = group ]                            # nor the header
+SHEOF
+start "RESULTS_SUMMARY: co-assembly groups are found in a groups file of 50,000 samples" bash layout_check.sh
 join
 
 echo
