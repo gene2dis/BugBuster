@@ -5,6 +5,8 @@ All notable changes to BugBuster will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [2.0.0] - 2026-12-30
 
 ### Upgrading from 1.1
@@ -2821,7 +2823,8 @@ startup instead of being silently ignored. Update existing command lines and
 - Quality assessment with CheckM2
 - Taxonomic classification with GTDB-TK
 
-[Unreleased]: https://github.com/gene2dis/BugBuster/compare/v1.1...HEAD
+[Unreleased]: https://github.com/gene2dis/BugBuster/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/gene2dis/BugBuster/releases/tag/v2.0.0
 [1.1]: https://github.com/gene2dis/BugBuster/releases/tag/v1.1
 [1.0.0]: https://github.com/gene2dis/BugBuster/releases/tag/v1.0.0
 [0.1.0]: https://github.com/gene2dis/BugBuster/tree/v0.1.0
