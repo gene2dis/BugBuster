@@ -915,11 +915,19 @@ def build(ctx, assets):
                 "assembly_coverage", "supporting_reads", "rpm", "rpkm", "kmer_blast_discordant"]
         keep += [c for c in ("candidate_hosts", "card_plasmid_associated", "rgi_kmer_hosts", "rgi_host_check")
                  if c in al.columns and al[c].astype(str).str.len().gt(0).any()]
-        # one row per sample and gene, its best-supported allele or ARO: arg_long has them all
+        # one row per sample and gene; arg_long has every allele / ARO. K-MARVEL's alleles share their reads, so the
+        # best-supported one stands for the gene; RGI gives a read to one ARO, so the gene's reads are their sum
         t2 = al[(al["tier"] == 2) & al["gene_representative"].astype(bool)]
+        reads, rpkm = "supporting_reads", "rpkm"
+        which = "its best-supported allele; the other alleles are in arg_long."
+        if primary == METHOD_LABELS["rgi"]:
+            reads, rpkm = "rgi_gene_read_pairs", "gene_rpkm"
+            which = ("its best-covered ARO term; rgi_gene_read_pairs and gene_rpkm are the sum over the gene's ARO "
+                     "terms, which are in arg_long.")
+            keep = [{"supporting_reads": reads, "rpkm": rpkm}.get(c, c) for c in keep if c != "rpm"]
         ar.table("tier2", t2[keep], "arg_long", f"Tier 2 (other acquired) genes of {primary}, one row per sample and "
-                 "gene, its best-supported allele; the other alleles are in arg_long.",
-                 html_rows=1500, pdf_columns=["sample", "gene", "category", "supporting_reads", "rpkm"])
+                 f"gene, {which}",
+                 html_rows=1500, pdf_columns=["sample", "gene", "category", reads, rpkm])
         secs.append(ar)
 
     comp = ctx.get("comparison")

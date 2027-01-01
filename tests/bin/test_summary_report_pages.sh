@@ -230,9 +230,9 @@ printf '%s\n' $'assembly\tbin\tgenome\trepresentative\tani_pct' \
 awk -F '\t' -v OFS='\t' '$1 == "TEM-117" { $1 = "TEM-1"; $2 = "ARO:3000873"; $9 = 20; print }' \
     "${REPO_DIR}/tests/data/kmarvel/sampleA_kmarvel.tsv" >> ${RES}/05_arg_prediction/read_level/kmarvel/sampleA/sampleA_kmarvel.tsv
 printf '%s\n' $'sample\tsubject\tvisit\tward' $'sampleA\tS1\tV1\tnorth' $'sampleB\tS1\tV2\tsouth' > metadata.tsv
-# model.json and ctx: the report model the documents are rendered from
+# <outdir>_model.json: the report model the documents are rendered from
 cat > summarise.py <<'PYEOF'
-import json, sys
+import json, os, sys
 import results_summary
 import summary_report
 build, kept = summary_report.build, {}
@@ -246,12 +246,31 @@ def keep(ctx, assets):
 summary_report.build = keep
 sys.argv = ["results_summary.py"] + sys.argv[1:]
 results_summary.main()
-json.dump(kept["model"], open("model.json", "w"), default=str)
+json.dump(kept["model"], open(os.path.basename(sys.argv[sys.argv.index("--outdir") + 1]) + "_model.json", "w"), default=str)
 PYEOF
 mkdir -p out
 start "summary of the fixture" \
     py summarise.py --results ${RES} --batch-labels run --outdir out --metadata metadata.tsv --group-by subject \
     --order-by visit --min-clean-pairs 10000 --no-excel --kmarvel-db "${FIX}/argnorm/card"
+
+# RGI as the primary method, with a second ARO term of sampleA's tier 2 gene that has more reads and less coverage
+mkdir -p rgi_out && cp -r ${RES} rgi_results
+python3 - rgi_results/05_arg_prediction/read_level/rgi/sampleA/sampleA_rgi_bwt.allele_mapping_data.txt <<'PYEOF'
+import sys
+lines = open(sys.argv[1]).read().splitlines()
+c = {n: i for i, n in enumerate(lines[0].split("\t"))}
+k = next(i for i, line in enumerate(lines) if "\tTEM-1\t" in line)
+row = lines[k].split("\t")
+row[c["Percent Coverage"]] = "100"
+lines[k] = "\t".join(row)
+row[c["Reference Sequence"]] = row[c["Reference Sequence"]].replace("TEM-1", "TEM-117")
+row[c["ARO Term"]], row[c["ARO Accession"]], row[c["Percent Coverage"]] = "TEM-117", "3000979", "96"
+row[c["Completely Mapped Reads"]] = row[c["All Mapped Reads"]] = "900"
+open(sys.argv[1], "w").write("\n".join(lines + ["\t".join(row)]) + "\n")
+PYEOF
+start "summary with RGI as the primary ARG method" \
+    py summarise.py --results rgi_results --batch-labels run --outdir rgi_out --arg-primary rgi \
+    --min-clean-pairs 10000 --no-excel --no-pdf --kmarvel-db "${FIX}/argnorm/card"
 
 # the same with one sample and one MAG: the cards, captions and sentences built in Python in the singular
 mkdir -p one one_out && cp -r ${RES} one/results
@@ -266,7 +285,7 @@ join
 
 queue "report tables: the sample metadata only as the --group-by and --order-by columns" <<'PYEOF'
 import csv, json
-m = json.load(open("model.json"))
+m = json.load(open("out_model.json"))
 seen = set()
 for s in m["sections"]:
     for slot, t in s["tables"].items():
@@ -285,7 +304,7 @@ assert {"samples_qc", "sequencing_depth", "assembly_read_use", "mag_abundance", 
 PYEOF
 queue "report: the tier 2 table has one row per sample and gene, its best-supported allele" <<'PYEOF'
 import csv, json
-m = json.load(open("model.json"))
+m = json.load(open("out_model.json"))
 t = next(s for s in m["sections"] if s["id"] == "args")["tables"]["tier2"]
 i, g, a = (t["header"].index(c) for c in ("sample", "gene", "aro_full_name"))
 pairs = [(r[i], r[g]) for r in t["rows"]]
@@ -295,10 +314,24 @@ assert [r[a] for r in t["rows"] if r[g] == "TEM"] == ["TEM-117"], t["rows"]
 rows = list(csv.DictReader(open("out/tables/arg_long.tsv"), delimiter="\t"))
 assert {r["aro_full_name"] for r in rows if r["gene"] == "TEM" and r["method"] == "kmarvel"} == {"TEM-117", "TEM-1"}
 PYEOF
+queue "report: RGI's tier 2 table gives the gene's reads and RPKM, summed over its ARO terms" <<'PYEOF'
+import csv, json
+m = json.load(open("rgi_out_model.json"))
+t = next(s for s in m["sections"] if s["id"] == "args")["tables"]["tier2"]
+tem = [dict(zip(t["header"], r)) for r in t["rows"] if r[t["header"].index("gene")] == "TEM"]
+aros = [r for r in csv.DictReader(open("rgi_out/tables/arg_long.tsv"), delimiter="\t")
+        if (r["sample"], r["gene"], r["method"]) == ("sampleA", "TEM", "rgi")]
+assert len(tem) == 1 and len(aros) == 2, (tem, aros)
+assert tem[0]["aro_full_name"] == "TEM-1", tem    # the best-covered term, with fewer reads of its own
+assert float(tem[0]["rgi_gene_read_pairs"]) == sum(float(r["supporting_reads"]) for r in aros) > 400, (tem, aros)
+assert abs(float(tem[0]["gene_rpkm"].replace(",", "")) / sum(float(r["rpkm"]) for r in aros) - 1) < 0.01, (tem, aros)
+assert not {"supporting_reads", "rpm", "rpkm"} & set(t["header"]), t["header"]
+assert {"rgi_gene_read_pairs", "gene_rpkm"} <= set(t["pdf"]["header"]) and "sum over" in t["caption"], t["caption"]
+PYEOF
 queue "PDF: the sequencing depth table keeps every method's genes and half-depth ratio" <<'PYEOF'
 import json
 from summary_report import PDF_MAX_COLS
-m = json.load(open("model.json"))
+m = json.load(open("out_model.json"))
 t = next(s for s in m["sections"] if s["id"] == "depth")["tables"]["depth"]
 pdf = t["pdf"]["header"]
 assert len(t["header"]) > PDF_MAX_COLS >= len(pdf), (len(t["header"]), len(pdf))
@@ -316,7 +349,7 @@ import copy, json, os, re
 from pathlib import Path
 import summary_pdf
 import summary_site
-m = json.load(open("model.json"))
+m = json.load(open("out_model.json"))
 OPTIONAL = {
     "overview": {"n_low": 1},
     "args": {"n_tier1_samples": 1, "n_tier1_genes": 1, "n_tier1_other": 1, "tier1_other_methods": "RGI"},
@@ -358,7 +391,7 @@ for s in m["sections"]:
         if key in s["lists"]:
             s["lists"][key] = []
     for f in s["figures"].values():
-        f["interactive"] = None  # the specs are not in model.json
+        f["interactive"] = None  # the specs are not in the JSON file
 out = Path("ones")
 out.mkdir(exist_ok=True)
 assets = Path(os.environ["CODE_DIR"]) / "assets" / "report"
@@ -494,7 +527,7 @@ queue "PDF: a table of long names" <<'PYEOF'
 import json, os
 from pathlib import Path
 import summary_pdf
-m = json.load(open("model.json"))
+m = json.load(open("out_model.json"))
 t = next(s for s in m["sections"] if s["id"] == "assembly")["tables"]["stats"]
 long = ["aminoglycoside:aminocoumarin:fluoroquinolone", "bacitracin/polymyxin/macrolide/lincosamide",
         "penicillin;cephalosporin;monobactam;carbapenem", "glycopeptide_cluster_accessory_protein"]
