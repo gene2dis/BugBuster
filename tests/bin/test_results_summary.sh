@@ -777,10 +777,10 @@ assert "| ran |" in row, row
 assert "Strict hits by each model's bit-score cutoff" in md
 assert "Contig ARGs with RGI: rgi main in protein mode" in open("rgic_out/report/methods.html").read()
 page = open("rgic_out/report/contig_args.html").read()
-assert "reported 4 genes on the contigs of 1 assembly, 1 as Perfect hits" in page, "RGI sentence"
-assert "1 of them are called by no other contig ARG tool; their median identity to the CARD reference is 33 %" in page
+assert "reported 4 genes on the contigs of 1 assembly, 1 as a Perfect hit " in page, "RGI sentence"
+assert "1 of them is called by no other contig ARG tool; its identity to the CARD reference is 33 %" in page
 # DeepARG against AMRFinderPlus is counted as without RGI, and not worded "only" (RGI also calls tet(W))
-assert ("Gene by gene, 1 are called by both tools, 1 by AMRFinderPlus and not DeepARG, and 3 by DeepARG and not "
+assert ("Gene by gene, 1 is called by both tools, 1 by AMRFinderPlus and not DeepARG, and 3 by DeepARG and not "
         "AMRFinderPlus (RGI's calls aside; DeepARG's database") in page
 PYEOF
 # RGI ran and reported nothing (rgi_* columns present, all empty): no table, and the report says so
@@ -874,7 +874,7 @@ assert "found_by_amrfinderplus" not in r.columns, list(r.columns)
 a = pd.read_csv("rgic_split_out/tables/arg_contig_amrfinderplus.tsv", sep="\t", dtype=str, keep_default_na=False)
 assert "found_by_rgi" not in a.columns, list(a.columns)
 page = open("rgic_split_out/report/contig_args.html").read()
-assert "Gene by gene, 1 are called by both tools, 1 by AMRFinderPlus only and 3 by DeepARG only" in page, "counts"
+assert "Gene by gene, 1 is called by both tools, 1 by AMRFinderPlus only and 3 by DeepARG only" in page, "counts"
 PYEOF
 
 # IntegronFinder (--integronfinder_prediction, roadmap Phase 32b, CT2): its .summary files give contig_integrons, and
@@ -925,7 +925,7 @@ row = next(l for l in open("int_out/README.md").read().splitlines() if l.startsw
 assert "| ran |" in row, row
 page = open("int_out/report/contig_args.html").read()
 assert "IntegronFinder found 1 complete integron, 0 In0 (" in page and "and 0 CALIN (" in page
-assert "of them lie inside an integron" not in page and " 1 lie inside an integron" in page
+assert "of them lie inside an integron" not in page and " 1 lies inside an integron" in page
 PYEOF
 # a co-assembly batch with IntegronFinder merged with one without: the latter's integron counts are blank
 cp -r co1 co1_int
@@ -954,11 +954,12 @@ PYEOF
 check "IntegronFinder without geNomad: every column documented" \
     documented int_ng_out --results run1_int_ng/results --batch-labels run1 --min-clean-pairs 10000
 check "IntegronFinder without geNomad: arg_contig_mobile holds the integron count only" py - <<'PYEOF'
+import re
 import pandas as pd
 m = pd.read_csv("int_ng_out/tables/arg_contig_mobile.tsv", sep="\t")
 assert list(m.columns) == ["assembly", "batch", "arg_class", "arg_genes", "arg_genes_in_integron"], m.columns
 page = open("int_ng_out/report/contig_args.html").read()
-assert "geNomad places" not in page and "lie inside an integron" in page
+assert "geNomad places" not in page and re.search(r" lies? inside an integron", page)
 PYEOF
 
 # ISEScan (--isescan_prediction, roadmap Phase 32b, CT3): its tables give arg_contig_is_elements, and the contig
@@ -1013,7 +1014,7 @@ assert extra == ["arg_contig_is_elements.tsv"], extra
 row = next(l for l in open("is_out/README.md").read().splitlines() if l.startswith("| IS elements on the ARG-bearing contigs"))
 assert "| ran |" in row, row
 page = open("is_out/report/contig_args.html").read()
-assert "found 2 IS elements of 2 families on them, 1 complete" in page and " 1 lie within 5 kb of an IS element" in page
+assert "found 2 IS elements of 2 families on them, 1 complete" in page and " 1 lies within 5 kb of an IS element" in page
 assert "IS elements: ISEScan on the contigs that carry an ARG gene" in open("is_out/report/methods.html").read()
 PYEOF
 # a co-assembly batch with ISEScan merged with one without: the latter's near-IS counts are blank
@@ -2708,7 +2709,7 @@ for out, label in (("dj_out", "disjoint"), ("pt_out", "partial")):
     att = readme[readme.index("## Attention"):].split("\n## ")[0]
     assert re.search(r"KPC: 1 sample \(sampleA\)[^\n]* - found by RGI", att), (label, att)
     index = open(f"{out}/report/index.html").read()
-    assert "samples with a tier 1 ARG (RGI, where K-MARVEL did not run)" in index, label
+    assert re.search(r"samples? with a tier 1 ARG \(RGI, where K-MARVEL did not run\)", index), label
     args = open(f"{out}/report/args.html").read()
     assert "1 more sample, where K-MARVEL did not run, carries a tier 1 gene found by RGI" in args, label
     assert "KPC" in args and "RGI (not every method ran)" in args, label
@@ -3156,11 +3157,11 @@ assert ms not in page("st_asm_out", "mags.html") and not in_pdf(ms, "st_asm_out"
 # GUNC: bin10 passes, bin2 fails; the other MAGs have no GUNC row
 g = page("st_asm_gunc_out", "mags.html")
 # every MAG of the GUNC batch is scored; merged with the co-assembly batch (no GUNC), its MAGs have no result
-assert re.search(r"GUNC flags 1 of 2 MAGs as likely chimeras .*?; 1 pass\. A fail", g), g[:600]
+assert re.search(r"GUNC flags 1 of 2 MAGs as a likely chimera .*?; 1 passes\. A fail", g), g[:600]
 gm = page("gunc_merge_out", "mags.html")
 n = len(open("gunc_merge_out/tables/mags.tsv").read().splitlines()) - 1
-assert f"GUNC flags 1 of {n} MAGs" in gm and f"1 pass, and {n - 2} have no GUNC result" in gm, gm[:600]
-assert in_pdf(f"1 pass, and {n - 2} have no GUNC result", "gunc_merge_out")
+assert f"GUNC flags 1 of {n} MAGs" in gm and f"1 passes, and {n - 2} {'has' if n == 3 else 'have'} no GUNC result" in gm, gm[:600]
+assert in_pdf(f"1 passes, and {n - 2} {'has' if n == 3 else 'have'} no GUNC result", "gunc_merge_out")
 # no fail: no circles and no "circled in"
 g0 = page("st_asm_gunc0_out", "mags.html")
 assert "GUNC flags 0 of 2 MAGs" in g0 and "circled in" not in g0 and "No MAG failed GUNC." in g0, g0[:600]
@@ -3179,7 +3180,7 @@ assert src[0].endswith(",gunc_pass") and sum(1 for line in src[1:] if line.endsw
 
 # geNomad and CheckV on the contig ARG page: tetracycline 2 genes (1 on a plasmid), bacitracin 1 (virus, CheckV
 # high quality), multidrug 1 (provirus, medium)
-genomad = "Of the 4 ARG genes, geNomad places 1 on plasmid contigs, 1 on virus contigs and 1 in proviruses"
+genomad = "Of the 4 ARG genes, geNomad places 1 on a plasmid contig, 1 on a virus contig and 1 in a provirus"
 checkv = ("Of the ARG genes on virus contigs or in proviruses (2), CheckV rates the virus complete or high quality "
           "for 1, medium for 1, low for 0 and not determined for 0")
 for d, with_checkv in (("run1_cv_out", True), ("docs_plain_out", False)):
