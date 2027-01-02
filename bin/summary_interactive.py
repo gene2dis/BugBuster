@@ -156,9 +156,10 @@ def read_fate(d):
         tooltip=[alt.Tooltip("sample:N")] + tip_g + [alt.Tooltip("fate:N"), alt.Tooltip("pct:Q", format=".2f")]
     ).properties(width=300, height=alt.Step(step))
     pairs = f["clean_pairs"].astype(float)
-    lo = 10 ** np.floor(np.log10(max(1.0, min(pairs[pairs > 0].min() if (pairs > 0).any() else 1,
-                                              d["min_pairs"] or np.inf) / 1.5)))
-    hi = 10 ** np.ceil(np.log10(max(pairs.max() if pairs.notna().any() else 10, 10)))
+    marks = list(d.get("depth_marks") or [])
+    lo = 10 ** np.floor(np.log10(max(1.0, min([pairs[pairs > 0].min() if (pairs > 0).any() else 1,
+                                               d["min_pairs"] or np.inf] + marks) / 1.5)))
+    hi = 10 ** np.ceil(np.log10(max([pairs.max() if pairs.notna().any() else 10, 10] + marks)))
     zoom = alt.selection_interval(bind="scales", encodings=["x"])
     bars = alt.Chart(f).mark_bar().encode(
         x=alt.X("clean_pairs:Q", scale=alt.Scale(type="log", domain=[lo, hi]), title="clean read pairs (log scale)",
@@ -173,8 +174,13 @@ def read_fate(d):
         layers.append(alt.Chart(f).mark_rule(color=fs.LOW_DEPTH, strokeDash=[4, 3], strokeWidth=1)
                       .encode(x=alt.datum(d["min_pairs"])))
     if sel is not None:
-        left = left.add_params(sel).transform_filter(sel)
         layers = [x.transform_filter(sel) for x in layers]
+    if marks:  # the caption's dotted lines; one row per mark, outside the group menu's filter
+        layers.append(alt.Chart(pd.DataFrame({"mark": marks, "label": [fs.short_count(m) for m in marks]}))
+                      .mark_rule(color="#555555", strokeDash=[2, 2], strokeWidth=1)
+                      .encode(x="mark:Q", tooltip=[alt.Tooltip("label:N", title="clean read pairs")]))
+    if sel is not None:
+        left = left.add_params(sel).transform_filter(sel)
     panels = [left, alt.layer(*layers).properties(width=260, height=alt.Step(step))]
     if d.get("classified"):
         cls = alt.Chart(f).mark_bar(color=fs.CATEGORY[2]).encode(

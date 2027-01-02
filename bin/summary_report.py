@@ -460,7 +460,7 @@ def metal_biocide_section(ctx, nums, records):
         status = qc[READ_STATUS_COLUMN].fillna("").astype(str)
         n_ran, n_ok = int((status != "").sum()), int((status == "ok").sum())
         n_none, n_nn = int((status == "no_hit").sum()), int((status == NOT_NORMALISED).sum())
-        first = (f"The stage ran on {n_ran:,} of {len(qc):,} samples. {_n(n_ok, 'sample')} "
+        first = (f"The stage ran on {n_ran:,} of {_n(len(qc), 'sample')}. {_n(n_ok, 'sample')} "
                  f"{'has' if n_ok == 1 else 'have'} reads on these proteins and a cell estimate"
                  + (f"; {_n(n_none, 'sample')} {'has' if n_none == 1 else 'have'} no read on them" if n_none else "")
                  + (f"; {_n(n_nn, 'sample')} could not be normalised by ARGs-OAP (no 16S or no cell estimate), so "
@@ -545,14 +545,15 @@ def metal_biocide_section(ctx, nums, records):
                     f"{'is' if k == 1 else 'are'} not counted here.")
         mobile = []
         if "bin" in contig.columns:
-            mobile.append(f"Bins: {int(has('bin').sum()):,} of the {int((~not_run('bin')).sum()):,} genes are on a "
+            mobile.append(f"Bins: {int(has('bin').sum()):,} of the {_n(int((~not_run('bin')).sum()), 'gene')} "
+                          f"{'is' if int(has('bin').sum()) == 1 else 'are'} on a "
                           "contig of a refined bin." + not_run_note("bin", "Bin labelling"))
         else:
             mobile.append("Bins: no bin labels in this run, so the table has no bin column.")
         if "mobile_class" in contig.columns:
             mc = contig["mobile_class"].astype(str)
             prov = int(has("provirus").sum()) if "provirus" in contig.columns else 0
-            mobile.append(f"Plasmids and viruses (geNomad): {int((mc == 'plasmid').sum()):,} genes on a plasmid "
+            mobile.append(f"Plasmids and viruses (geNomad): {_n(int((mc == 'plasmid').sum()), 'gene')} on a plasmid "
                           f"contig, {int((mc == 'virus').sum()):,} on a virus contig"
                           + (f", {prov:,} in a provirus" if prov else "")
                           + f", {int((mc == 'chromosome').sum()):,} on a chromosome contig"
@@ -631,7 +632,7 @@ def metal_biocide_section(ctx, nums, records):
         all_mags = t["mags"][0] if "mags" in t else None
         total = int(pd.to_numeric(all_mags["n_metal_genes"], errors="coerce").notna().sum()) \
             if all_mags is not None and "n_metal_genes" in all_mags.columns else None
-        first = (f"{_n(n, 'gene')} in {n_mags:,}" + (f" of the {total:,} MAGs of the assemblies where the stage ran"
+        first = (f"{_n(n, 'gene')} in {n_mags:,}" + (f" of the {_n(total, 'MAG')} of the assemblies where the stage ran"
                                                       if total else (" MAG" if n_mags == 1 else " MAGs"))) if n else \
             "The stage ran and no metal or biocide resistance gene is on a binned contig"
         text = [first,
@@ -658,6 +659,24 @@ def metal_biocide_section(ctx, nums, records):
 
 # ---- the model
 
+def report_columns(df, ctx):
+    """The columns the report shows of a table that carries the whole sample metadata (the tables joined by
+    results_summary.with_meta): the metadata only as the --group-by and --order-by columns. The file keeps all."""
+    return [c for c in df.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
+
+
+def depth_pdf_columns(columns):
+    """The columns of the sequencing depth table that fit the PDF. With several ARG methods they are too many, and
+    cutting the last ones would lose a method's half-depth ratio: the reads a gene needs (one value per method is in
+    the text) and then the batch (the run's, unless directories are merged) are left to the HTML."""
+    out = list(columns)
+    for drop in (lambda c: c.startswith("arg_detection_reads_"), lambda c: c == "batch",
+                 lambda c: c == "nonpareil_diversity"):
+        if len(out) > PDF_MAX_COLS:
+            out = [c for c in out if not drop(c)]
+    return out
+
+
 def build(ctx, assets):
     """The report model (a JSON-ready dict) from results_summary.py's context."""
     t, s = ctx["tables"], ctx["summary"]
@@ -675,23 +694,27 @@ def build(ctx, assets):
                 "batches": ", ".join(b["label"] for b in ctx["batches"])}
     if "clean_pairs" in qc and qc["clean_pairs"].notna().any():
         ov.facts["median_clean"] = f"{int(qc['clean_pairs'].median()):,}"
-    cards = [(s["n_samples"], "samples", False),
-             (s["n_batches"], "results directories", False),
-             (s["n_low_depth"], f"low-depth samples (< {short_count(ctx['min_pairs'])} clean pairs)",
+    def word(n, one, many=None):
+        return one if n == 1 else (many or one + "s")
+    cards = [(s["n_samples"], word(s["n_samples"], "sample"), False),
+             (s["n_batches"], word(s["n_batches"], "results directory", "results directories"), False),
+             (s["n_low_depth"], f"low-depth {word(s['n_low_depth'], 'sample')} (< {short_count(ctx['min_pairs'])} clean pairs)",
               s["n_low_depth"] > 0)]
     if s.get("nonpareil"):
-        cards.append((s["n_low_coverage"], f"samples with Nonpareil coverage < {s['min_nonpareil_coverage']:g}",
+        cards.append((s["n_low_coverage"], f"{word(s['n_low_coverage'], 'sample')} with Nonpareil coverage < {s['min_nonpareil_coverage']:g}",
                       s["n_low_coverage"] > 0))
     for mark, n in s.get("depth_marks", []):
-        cards.append((n, f"sample{'' if n == 1 else 's'} with >= {short_count(mark)} clean pairs", False))
+        cards.append((n, f"{word(n, 'sample')} with >= {short_count(mark)} clean pairs", False))
     if s.get("n_tier1") is not None:
-        cards += [(s["n_tier1"], f"samples with a tier 1 ARG ({s.get('arg_primary', '')})", s["n_tier1"] > 0),
-                  (s["n_tier1_genes"], f"distinct tier 1 genes ({s.get('arg_primary', '')})", False)]
+        cards += [(s["n_tier1"], f"{word(s['n_tier1'], 'sample')} with a tier 1 ARG ({s.get('arg_primary', '')})", s["n_tier1"] > 0),
+                  (s["n_tier1_genes"], f"distinct tier 1 {word(s['n_tier1_genes'], 'gene')} ({s.get('arg_primary', '')})", False)]
     if s.get("n_tier1_other"):
-        cards.append((s["n_tier1_other"], f"samples with a tier 1 ARG ({s['tier1_other_methods']}, where "
-                                          f"{s.get('arg_primary', '')} did not run)", True))
+        cards.append((s["n_tier1_other"], f"{word(s['n_tier1_other'], 'sample')} with a tier 1 ARG "
+                                          f"({s['tier1_other_methods']}, where {s.get('arg_primary', '')} did not "
+                                          "run)", True))
     if s.get("n_tier1_genes_all_methods") is not None:
-        cards.append((s["n_tier1_genes_all_methods"], "tier 1 genes found by every ARG method", False))
+        n = s["n_tier1_genes_all_methods"]
+        cards.append((n, f"tier 1 {word(n, 'gene')} found by every ARG method", False))
     if s.get("taxonomy_profilers"):
         # several profilers: one card each, never a combined count
         cards += [(e["n_species"], f"species detected (any sample; {e['profiler']})", False)
@@ -717,7 +740,7 @@ def build(ctx, assets):
              "Pipeline stages: whether each ran in each results directory (from software_versions.yml) and what "
              "this summary takes from it.", tsv="")
     ov.fig("qc_read_fate")
-    qc_cols = [c for c in qc.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
+    qc_cols = report_columns(qc, ctx)
     pdf_qc = [c for c in ["sample", "batch"] + ctx["key_meta"] + ["raw_pairs", "clean_pairs", "pct_clean",
                                                                   "low_depth", "depth_class", "classified_fraction",
                                                                   "n_species", "shannon", "acquired_genes"]
@@ -790,16 +813,16 @@ def build(ctx, assets):
                              "curves": any(r["key"] == "arg_rarefaction_curves" for r in records),
                              "method_names": ", ".join(METHOD_LABELS[m] for m in ad["methods"])})
             dp.fig("arg_rarefaction_curves")
-        dcols = [c for c in sd.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
+        dcols = report_columns(sd, ctx)
         dp.table("depth", sd[dcols], "sequencing_depth", "Sequencing depth per sample: clean read pairs"
                  + (", Nonpareil's coverage, diversity index and read pairs for 95 % coverage" if s.get("nonpareil")
                     else "")
                  + (", and per read-level ARG method the genes counted, the half-depth ratio and the reads a "
                     "gene needs (sequencing_depth; every column is described in the data dictionary)." if ad
-                    else " (sequencing_depth)."))
+                    else " (sequencing_depth)."), pdf_columns=depth_pdf_columns(dcols))
         if "diversity" in t:
             dv = t["diversity"][0]
-            vcols = [c for c in dv.columns if c not in ctx["meta_cols"] or c in ctx["key_meta"]]
+            vcols = report_columns(dv, ctx)
             dp.table("diversity", dv[vcols], "diversity", "Alpha diversity per sample: each profiler's species and "
                      "each read-level ARG method's genes (richness, Shannon, Gini-Simpson, Hill numbers of order 1 "
                      "and 2, Pielou's evenness). Methods are never combined.",
@@ -892,8 +915,19 @@ def build(ctx, assets):
                 "assembly_coverage", "supporting_reads", "rpm", "rpkm", "kmer_blast_discordant"]
         keep += [c for c in ("candidate_hosts", "card_plasmid_associated", "rgi_kmer_hosts", "rgi_host_check")
                  if c in al.columns and al[c].astype(str).str.len().gt(0).any()]
-        ar.table("tier2", al[al["tier"] == 2][keep], "arg_long", f"Tier 2 (other acquired) calls of {primary}.",
-                 html_rows=1500, pdf_columns=["sample", "gene", "category", "supporting_reads", "rpkm"])
+        # one row per sample and gene; arg_long has every allele / ARO. K-MARVEL's alleles share their reads, so the
+        # best-supported one stands for the gene; RGI gives a read to one ARO, so the gene's reads are their sum
+        t2 = al[(al["tier"] == 2) & al["gene_representative"].astype(bool)]
+        reads, rpkm = "supporting_reads", "rpkm"
+        which = "its best-supported allele; the other alleles are in arg_long."
+        if primary == METHOD_LABELS["rgi"]:
+            reads, rpkm = "rgi_gene_read_pairs", "gene_rpkm"
+            which = ("its best-covered ARO term; rgi_gene_read_pairs and gene_rpkm are the sum over the gene's ARO "
+                     "terms, which are in arg_long.")
+            keep = [{"supporting_reads": reads, "rpkm": rpkm}.get(c, c) for c in keep if c != "rpm"]
+        ar.table("tier2", t2[keep], "arg_long", f"Tier 2 (other acquired) genes of {primary}, one row per sample and "
+                 f"gene, {which}",
+                 html_rows=1500, pdf_columns=["sample", "gene", "category", reads, rpkm])
         secs.append(ar)
 
     comp = ctx.get("comparison")
@@ -931,7 +965,7 @@ def build(ctx, assets):
                              "tier1_genes": ", ".join(sorted(set(t1["gene"]), key=str.lower)),
                              "min_hits": ctx.get("args_oap_min_hits", 3),
                              "n_loose": int((sc["cut_off"] == "Loose").sum())})
-            sg.table("card", det, "arg_sarg_card", "SARG subtypes and the CARD genes their hits map to (argNorm), "
+            sg.table("card", det[report_columns(det, ctx)], "arg_sarg_card", "SARG subtypes and the CARD genes their hits map to (argNorm), "
                      "for the sample x gene pairs ARGs-OAP detects.", html_rows=1000,
                      pdf_columns=["sample", "sarg_subtype", "gene", "tier", "category", "cut_off", "read_hits"])
         secs.append(sg)
@@ -966,7 +1000,8 @@ def build(ctx, assets):
                   "contigs, and of those kept by the length filter that binning, contig taxonomy, ARGs and functions "
                   "use.")
         if "assembly_read_use" in t:
-            asm.table("read_use", t["assembly_read_use"][0], "assembly_read_use", "Reads on the assembly: the share "
+            use = t["assembly_read_use"][0]
+            asm.table("read_use", use[report_columns(use, ctx)], "assembly_read_use", "Reads on the assembly: the share "
                       "of each sample's reads on the contigs and on predicted genes; reads not on contigs are "
                       "outside every contig-based table.")
         secs.append(asm)
@@ -993,7 +1028,8 @@ def build(ctx, assets):
                                           "gunc_pass", "genome_size_mb", "contigs", "phylum", "genus", "species")
                               if c in m.columns])
         if "mag_abundance" in t:
-            mg.table("abundance", t["mag_abundance"][0], "mag_abundance", "MAG depth per sample; pct_sample_bases "
+            ab = t["mag_abundance"][0]
+            mg.table("abundance", ab[report_columns(ab, ctx)], "mag_abundance", "MAG depth per sample; pct_sample_bases "
                      "compares samples of one assembly mode, raw depth does not.", html_rows=1000)
         if "mag_clusters" in t and len(t["mag_clusters"][0]) == 0:
             # galah's quality filter kept no MAG: no clusters, no CoverM table
@@ -1005,7 +1041,8 @@ def build(ctx, assets):
             mg.table("clusters", mc_, "mag_clusters", "Run-level MAG clusters (galah): each MAG's cluster and "
                      "representative; this run's samples only.", html_rows=1000)
         if "mag_cluster_abundance" in t:
-            mg.table("cluster_abundance", t["mag_cluster_abundance"][0], "mag_cluster_abundance", "Each cluster "
+            cab = t["mag_cluster_abundance"][0]
+            mg.table("cluster_abundance", cab[report_columns(cab, ctx)], "mag_cluster_abundance", "Each cluster "
                      "representative's share of every sample's reads (CoverM); this run's samples only, not "
                      "comparable with mag_abundance's depths.", html_rows=1000)
         secs.append(mg)

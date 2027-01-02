@@ -5,6 +5,17 @@ All notable changes to BugBuster will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+No table of `00_summary/tables/` changes. On `-resume` only `RESULTS_SUMMARY` runs again.
+
+### Fixed
+
+- **Results summary, report text**: the PDF no longer starts with an almost blank page (its contents are on the title page); two semicolons missing from the PDF's SARG and Methods text are back; long names in PDF tables also wrap after ":", "/" and ";", so "aminoglycoside:aminocoumarin" is no longer printed over the next column; counts of one are written in the singular in the HTML and the PDF ("1 lies inside an integron").
+- **Results summary, figures**: the method UpSet figure shows the number of genes per method (the counts were white on white) and its axis label is no longer cut; the depth labels of the read-fate figure do not overlap, and its interactive version draws the depth lines its caption describes; the method agreement figure writes categories without underscores ("T4 mutation dependent") and draws no outline for an empty part. The figures' source CSV files keep the codes of the tables.
+- **Results summary, report tables**: the tier 2 table has one row per sample and gene (a gene with two alleles was listed twice; with RGI as the primary method the row has the gene's reads and RPKM summed over its ARO terms); the tables of reads on the assembly, MAG abundance, MAG clusters and SARG hits mapped to CARD show the sample metadata only as the `--group-by` and `--order-by` columns, as the other tables do; the PDF's sequencing depth table no longer loses ARGs-OAP's half-depth ratio when there are grouping columns (it leaves out the reads a gene needs, which the HTML shows). The files in `tables/` keep every row and column.
+- **Results summary, co-assembly groups**: with thousands of samples in `--coassembly_group_by`, a group could read as not found, and its files were then laid out as a per-sample assembly's.
+
 ## [2.0.0] - 2026-12-30
 
 ### Upgrading from 1.1
@@ -2821,7 +2832,8 @@ startup instead of being silently ignored. Update existing command lines and
 - Quality assessment with CheckM2
 - Taxonomic classification with GTDB-TK
 
-[Unreleased]: https://github.com/gene2dis/BugBuster/compare/v1.1...HEAD
+[Unreleased]: https://github.com/gene2dis/BugBuster/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/gene2dis/BugBuster/releases/tag/v2.0.0
 [1.1]: https://github.com/gene2dis/BugBuster/releases/tag/v1.1
 [1.0.0]: https://github.com/gene2dis/BugBuster/releases/tag/v1.0.0
 [0.1.0]: https://github.com/gene2dis/BugBuster/tree/v0.1.0

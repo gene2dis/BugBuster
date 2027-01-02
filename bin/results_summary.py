@@ -479,7 +479,7 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
             elif multi and n_all == 0:
                 kind, note = "single", f"found by {' / '.join(single)}"
             elif multi:
-                kind, note = "tier1", f"found by every method in {n_all} of {n} samples"
+                kind, note = "tier1", f"found by every method in {n_all} of {n} sample{'s' if n > 1 else ''}"
             else:
                 kind, note = "tier1", ""
             flags.append((kind, text + (f" - {note}" if note else ""), "compare" if kind != "tier1" and

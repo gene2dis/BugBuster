@@ -7,7 +7,7 @@ Whether a sample was sequenced deeply enough depends on the question: its commun
 
 #if f.nonpareil [
   == Coverage of the community (Nonpareil)
-  Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads#refs(s, figs: ("nonpareil_curves",)): #f.n_low_cov of #f.n_samples samples are below #f.min_cov#if f.n_low_cov > 0 [ (#f.low_cov_samples)]. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage (nonpareil_depth_95pct).
+  Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads#refs(s, figs: ("nonpareil_curves",)): #f.n_low_cov of #f.n_samples #pl(f.n_samples, "sample") #pl(f.n_low_cov, "is", many: "are") below #f.min_cov#if f.n_low_cov > 0 [ (#f.low_cov_samples)]. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage (nonpareil_depth_95pct).
 
   #fig(s, "nonpareil_curves")
 ]

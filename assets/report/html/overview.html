@@ -2,7 +2,7 @@
 {% set f = s.facts %}
 {% block body %}
 <h1>{{ run.title }}</h1>
-<p class="lede">{{ f.n_samples }} samples from {{ f.n_batches }} results director{{ "y" if f.n_batches == 1 else "ies" }} ({{ f.batches }}){% if f.median_clean is defined %}, median {{ f.median_clean }} clean read pairs{% endif %}. {{ f.stages_ran }} of {{ f.stages_total }} pipeline stages ran.</p>
+<p class="lede">{{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }} from {{ f.n_batches }} results director{{ "y" if f.n_batches == 1 else "ies" }} ({{ f.batches }}){% if f.median_clean is defined %}, median {{ f.median_clean }} clean read pairs{% endif %}. {{ f.stages_ran }} of {{ f.stages_total }} pipeline stages ran.</p>
 <div class="cards">{% for c in s.lists.cards %}<div class="card{% if c.warn %} warn{% endif %}"><b>{{ c.value }}</b><span>{{ c.label }}</span></div>{% endfor %}</div>
 {% if s.lists.attention %}
 <details class="attention" open><summary>Attention</summary>
@@ -14,7 +14,7 @@
 {% if s.tables.get("stages") %}<p>{{ m.tabref(s, "stages") }} lists every stage, whether it ran and what this summary takes from it; a section of this report appears only when its stage ran.</p>{% endif %}
 {{ m.table(s, "stages", sample_links) }}
 <h2 id="qc">Samples and sequencing depth</h2>
-<p>{{ f.n_low }} of {{ f.n_samples }} samples have fewer than {{ f.min_pairs }} clean read pairs{% if f.n_low %} ({{ f.low_samples }}){% endif %}; a gene or taxon missing from a low-depth sample is unknown, not absent{{ m.refs(s, figs=["qc_read_fate"], tabs=["samples"]) }}. Each sample has a page of its own, listed in <a href="samples.html">Samples</a>; a sample name in a table links to it.</p>
+<p>{{ f.n_low }} of {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }} {{ m.pl(f.n_low, "has", "have") }} fewer than {{ f.min_pairs }} clean read pairs{% if f.n_low %} ({{ f.low_samples }}){% endif %}; a gene or taxon missing from a low-depth sample is unknown, not absent{{ m.refs(s, figs=["qc_read_fate"], tabs=["samples"]) }}. Each sample has a page of its own, listed in <a href="samples.html">Samples</a>; a sample name in a table links to it.</p>
 {{ m.figure(s, "qc_read_fate", specs) }}
 {{ m.table(s, "samples", sample_links) }}
 {% endblock %}
