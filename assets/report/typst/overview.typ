@@ -12,6 +12,7 @@ This summary covers #f.n_samples #pl(f.n_samples, "sample") from #f.n_batches re
     #bullets(a.items.map(i => i.text))
   ]
 ]
+#tier-legend(s)
 
 // stage, one column per results directory (sharing at most 48 %), what the summary takes; capped tables lose the last
 #let sh = s.tables.stages.pdf.header
@@ -24,6 +25,8 @@ This summary covers #f.n_samples #pl(f.n_samples, "sample") from #f.n_batches re
 
 == Samples and sequencing depth
 #f.n_low of #f.n_samples #pl(f.n_samples, "sample") #pl(f.n_low, "has", many: "have") fewer than #f.min_pairs clean read pairs#if f.n_low > 0 [ (#f.low_samples)]#[;] a gene or taxon missing from a low-depth sample is unknown, not absent#refs(s, figs: ("qc_read_fate",), tabs: ("samples",)). The HTML report has one page per sample, listed in #raw("report/samples.html").
+
+#interpret(s)
 
 #fig(s, "qc_read_fate")
 #datatable(s, "samples")

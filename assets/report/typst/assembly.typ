@@ -16,5 +16,7 @@
   BBNorm normalised the reads given to MEGAHIT#if s.facts.bbnorm_partial [ in the results directories where it ran]. Only the assembler input was reduced: every alignment, depth and count uses the full clean reads.
 ]
 
+#interpret(s)
+
 #datatable(s, "stats")
 #datatable(s, "read_use")

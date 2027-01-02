@@ -17,12 +17,14 @@ Community composition from #s.facts.db#if s.facts.n_species != none [; #s.facts.
   mOTUs profiles the reads that fall on its marker genes, a small share of a sample. Abundance is the share among the mOTUs it assigned, and one row is a mOTU: two mOTUs can share a species name, and the species tables sum them. Its taxonomy is GTDB#if mo.gtdb != "" [ #mo.gtdb] (the release of the mOTUs database), which can differ from the release another profiler's database uses.#if mo.inserts_text != "" [ #mo.inserts_text] A profile resting on few marker inserts is low-confidence: mOTUs then calls few species and leaves a large unassigned share.
 ]
 
+#interpret(s)
+
 #fig(s, k.species)
 #fig(s, k.genus)
 #fig(s, k.bars)
 #if has(s, "figures", k.watchlist) [
   == Watchlist
-  Priority pathogens and other watchlist taxa found in the samples#refs(s, figs: (k.watchlist,), tabs: ("watchlist",)). Detection is not culture.
+  Priority pathogens and other watchlist taxa found in the samples#refs(s, figs: (k.watchlist,), tabs: ("watchlist",)).
 ]
 #fig(s, k.watchlist)
 #datatable(s, "watchlist")

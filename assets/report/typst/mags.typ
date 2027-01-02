@@ -13,6 +13,8 @@
   Multi-sample binning#if f.multisample_partial [ (in the results directories where it ran)]: MetaBAT2 binned each assembly of a group of two or more samples with the depths of every sample of the group. The MAG depth#if has(s, "tables", "abundance") [#refs(s, tabs: ("abundance",))] still comes from each sample's own alignment.
 ]
 
+#interpret(s)
+
 #fig(s, "mag_quality")
 #fig(s, "mag_abundance_heatmap")
 #datatable(s, "mags")

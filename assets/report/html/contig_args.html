@@ -21,8 +21,9 @@
 {% if f.rgi_genes is defined and f.rgi_genes == 0 %}
 <p>RGI{% if f.rgi_partial %}, in the results directories where it ran,{% endif %} searched the predicted proteins against CARD and reported no Perfect or Strict hit on the genes of the contigs.</p>
 {% elif f.rgi_genes is defined %}
-<p>RGI{% if f.rgi_partial %}, in the results directories where it ran,{% endif %} searched the predicted proteins against CARD and reported {{ f.rgi_genes }} gene{{ "" if f.rgi_genes == 1 else "s" }} on the contigs of {{ f.rgi_assemblies }} assembl{{ "y" if f.rgi_assemblies == 1 else "ies" }}, {{ f.rgi_perfect }} as {{ m.pl(f.rgi_perfect, "a Perfect hit", "Perfect hits") }} and the rest as Strict hits{{ m.refs(s, tabs=["rgi"]) }}.{% if f.rgi_alone %} {{ f.rgi_alone }} of them {{ m.pl(f.rgi_alone, "is", "are") }} called by no other contig ARG tool{% if f.rgi_alone_identity %}; {{ m.pl(f.rgi_alone, "its", "their median") }} identity to the CARD reference is {{ f.rgi_alone_identity }} %{% endif %}{{ m.refs(s, tabs=["overlap"]) }}.{% endif %} A Strict hit passes the model's bit-score cutoff whatever its identity, so a low-identity hit is a distant homolog of the named gene. For counts, prefer the genes that two tools agree on.</p>
+<p>RGI{% if f.rgi_partial %}, in the results directories where it ran,{% endif %} searched the predicted proteins against CARD and reported {{ f.rgi_genes }} gene{{ "" if f.rgi_genes == 1 else "s" }} on the contigs of {{ f.rgi_assemblies }} assembl{{ "y" if f.rgi_assemblies == 1 else "ies" }}, {{ f.rgi_perfect }} as {{ m.pl(f.rgi_perfect, "a Perfect hit", "Perfect hits") }} and the rest as Strict hits{{ m.refs(s, tabs=["rgi"]) }}.{% if f.rgi_alone %} {{ f.rgi_alone }} of them {{ m.pl(f.rgi_alone, "is", "are") }} called by no other contig ARG tool{% if f.rgi_alone_identity %}; {{ m.pl(f.rgi_alone, "its", "their median") }} identity to the CARD reference is {{ f.rgi_alone_identity }} %{% endif %}{{ m.refs(s, tabs=["overlap"]) }}.{% endif %}</p>
 {% endif %}
+{{ m.box(s) }}
 {{ m.figure(s, "arg_contig_hosts", specs) }}
 {{ m.table(s, "hosts", sample_links) }}
 {{ m.table(s, "mobile", sample_links) }}

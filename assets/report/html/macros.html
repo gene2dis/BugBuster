@@ -46,3 +46,17 @@
 {%- for k in tabs if s.tables.get(k) %}{% set ns.out = ns.out + [tabref(s, k)] %}{% endfor -%}
 {%- if ns.out %} ({{ ns.out | join(", ") }}){% endif -%}
 {%- endmacro %}
+
+{# a "How to interpret" box (bin/summary_interpret.py) #}
+{% macro box(s, slot="box") -%}
+{% if s.boxes.get(slot) %}
+<aside class="guide"><p class="gt">How to interpret</p>
+<dl>{% for line in s.boxes[slot] %}<dt>{{ line.label }}</dt><dd>{% for p in line.parts %}{{ p.text }}{% if p.refs %} [{% for r in p.refs %}<a href="methods.html#ref-{{ r.no }}">{{ r.no }}</a>{{ ", " if not loop.last }}{% endfor %}]{% endif %}{% endfor %}</dd>{% endfor %}</dl></aside>
+{% endif %}
+{%- endmacro %}
+{% macro tier_legend(s) -%}
+{% if s.lists.tier_legend %}
+<aside class="guide"><p class="gt">ARG tiers (this pipeline's own groups, not a published ranking; the rules are in <a href="methods.html">Methods</a>)</p>
+<dl>{% for tier, text in s.lists.tier_legend %}<dt>{{ tier }}</dt><dd>{{ text }}</dd>{% endfor %}</dl></aside>
+{% endif %}
+{%- endmacro %}

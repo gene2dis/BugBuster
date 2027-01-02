@@ -11,6 +11,7 @@ Two tables of `00_summary/tables/` change: the KO names of `function_contig_ko` 
 
 ### Added
 
+- **Results summary, how to interpret**: each section of the HTML report and the PDF has a "How to interpret" box (what the value means, what makes it high or low, what not to conclude), and the overview has a short key to the four ARG tiers. Sentences of the reports that the boxes now say were removed.
 - **Results summary, KO names**: the KOs of the contig function tables (`description` of `function_contig_ko`, `term_description` of `function_contig_long`) have names, from KEGG's list as KofamKOALA gives it (2026-12-31), shipped as `assets/report/ko_names.tsv.gz` with its source and terms. A KO the list lacks stays blank. EC and Pfam terms, the read-level tables and `07_functional_annotation/` are unchanged.
 
 ### Changed

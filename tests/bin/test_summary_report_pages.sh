@@ -376,7 +376,7 @@ for s in m["sections"]:
         if type(v) is int:
             s["facts"][k] = 1
 # a read functional profile and a taxonomy section: their templates on the facts alone
-base = {"figures": {}, "tables": {}, "lists": {}}
+base = {"figures": {}, "tables": {}, "lists": {}, "boxes": {}, "takeaway": ""}
 more = [("functional", {"backend": "woltka", "n_samples": 1, "ontologies": "COG", "unit": "CPGE",
                          "contig_too": False}),
         ("taxonomy", {"db": "gtdb", "n_species": 1, "several": False, "primary": True, "profiler": "",

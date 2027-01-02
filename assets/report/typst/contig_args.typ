@@ -29,8 +29,10 @@
   RGI#if f.rgi_partial [, in the results directories where it ran,] searched the predicted proteins against CARD and reported no Perfect or Strict hit on the genes of the contigs.
 ]
 #if "rgi_genes" in f and f.rgi_genes > 0 [
-  RGI#if f.rgi_partial [, in the results directories where it ran,] searched the predicted proteins against CARD and reported #f.rgi_genes gene#if f.rgi_genes != 1 [s] on the contigs of #f.rgi_assemblies assembl#if f.rgi_assemblies == 1 [y] else [ies], #f.rgi_perfect as #pl(f.rgi_perfect, "a Perfect hit", many: "Perfect hits") and the rest as Strict hits#refs(s, tabs: ("rgi",)).#if f.rgi_alone > 0 [ #f.rgi_alone of them #pl(f.rgi_alone, "is", many: "are") called by no other contig ARG tool#if f.rgi_alone_identity != "" [; #pl(f.rgi_alone, "its", many: "their median") identity to the CARD reference is #f.rgi_alone_identity %]#refs(s, tabs: ("overlap",)).] A Strict hit passes the model's bit-score cutoff whatever its identity, so a low-identity hit is a distant homolog of the named gene. For counts, prefer the genes that two tools agree on.
+  RGI#if f.rgi_partial [, in the results directories where it ran,] searched the predicted proteins against CARD and reported #f.rgi_genes gene#if f.rgi_genes != 1 [s] on the contigs of #f.rgi_assemblies assembl#if f.rgi_assemblies == 1 [y] else [ies], #f.rgi_perfect as #pl(f.rgi_perfect, "a Perfect hit", many: "Perfect hits") and the rest as Strict hits#refs(s, tabs: ("rgi",)).#if f.rgi_alone > 0 [ #f.rgi_alone of them #pl(f.rgi_alone, "is", many: "are") called by no other contig ARG tool#if f.rgi_alone_identity != "" [; #pl(f.rgi_alone, "its", many: "their median") identity to the CARD reference is #f.rgi_alone_identity %]#refs(s, tabs: ("overlap",)).]
 ]
+
+#interpret(s)
 
 #fig(s, "arg_contig_hosts")
 #datatable(s, "hosts")

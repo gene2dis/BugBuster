@@ -94,3 +94,26 @@
 }
 
 #let bullets(items) = list(..items.map(x => [#x]))
+
+// the section's "How to interpret" box and the ARG tier legend (texts from
+// bin/summary_interpret.py)
+#let guide(title, rows) = block(breakable: false, above: 10pt, below: 12pt, width: 100%, fill: luma(245), radius: 3pt,
+  inset: (x: 9pt, y: 8pt), {
+    set text(8pt)
+    set par(justify: false)
+    text(weight: "semibold", title)
+    v(2pt)
+    grid(columns: (27mm, 1fr), column-gutter: 8pt, row-gutter: 6pt,
+      ..rows.map(((term, body)) => (text(weight: "semibold", term), body)).flatten())
+  })
+#let interpret(s, slot: "box") = {
+  let lines = s.boxes.at(slot, default: ())
+  if lines.len() == 0 { return }
+  guide("How to interpret", lines.map(l => (l.label, {
+    for p in l.parts { p.text; p.refs.map(r => cite(label(r.key))).join() }
+  })))
+}
+#let tier-legend(s) = {
+  if s.lists.tier_legend.len() == 0 { return }
+  guide("ARG tiers (this pipeline's own groups, not a published ranking; the rules are in Methods)", s.lists.tier_legend)
+}

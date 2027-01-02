@@ -30,26 +30,27 @@ def set_run(ran, values):
     RUN.update(ran=None if ran is None else set(ran), values=dict(values))
 
 
-def holds(condition):
-    """Whether a condition holds for this summary; '' always does."""
+def holds(condition, here=()):
+    """Whether a condition holds for this summary; '' always does. here: more keys that hold, for a text of one
+    section (summary_interpret.py)."""
     if not condition:
         return True
     while "(" in condition:  # an inner group becomes a key that is always, or never, there
-        condition = re.sub(r"\(([^()]*)\)", lambda m: "+" if holds(m[1]) else "-", condition)
+        condition = re.sub(r"\(([^()]*)\)", lambda m: "+" if holds(m[1], here) else "-", condition)
 
     def one(key):
         if key in "+-":
             return key == "+"
         if key.startswith("!"):
-            return RUN["ran"] is not None and key[1:] not in RUN["ran"]
-        return RUN["ran"] is None or key in RUN["ran"]
+            return RUN["ran"] is not None and key[1:] not in RUN["ran"] and key[1:] not in here
+        return RUN["ran"] is None or key in RUN["ran"] or key in here
     return any(all(one(k.strip()) for k in part.split("&")) for part in condition.split(","))
 
 
-def resolve(text):
-    """text with its clauses and values filled in for this summary."""
+def resolve(text, here=()):
+    """text with its clauses and values filled in for this summary (here: as in holds())."""
     while _CLAUSE.search(text):
-        text = _CLAUSE.sub(lambda m: m[2] if holds(m[1]) else "", text)
+        text = _CLAUSE.sub(lambda m: m[2] if holds(m[1], here) else "", text)
     text = _VALUE.sub(lambda m: str(RUN["values"].get(m[1], f"the run's {m[1].replace('_', ' ')}")), text)
     return re.sub(r"  +", " ", re.sub(r"[;,] ?\)", ")", text)).strip()
 
@@ -1555,7 +1556,7 @@ def arg_depth_pitfall(methods):
 
 # the stages whose section of the report states their caveat itself: the report's Methods does not repeat it
 IN_SECTION = {"rgi_contig", "metal_biocide_contigs", "metal_biocide_reads", "multisample", "dereplication", "checkv",
-              "integronfinder", "arg_depth"}
+              "integronfinder", "arg_depth", "nonpareil", "gunc"}
 
 
 def stage_pitfalls(ctx, skip=()):
