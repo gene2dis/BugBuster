@@ -2220,6 +2220,38 @@ fl = t("st_asm_out", "function_contig_long")
 assert len(fl) == len(fa) and "abundance_native" not in fl.columns
 assert set(fl.loc[fl["backend"] == "run_dbcan", "ontology"]) == {"cazy_dbcan"}
 PYEOF
+# KO names of the contig function tables (roadmap Phase 45c, RX43): from assets/report/ko_names.tsv.gz. A KO the list
+# lacks (K03827) stays blank, EC and Pfam have no names, and the read branch keeps the names of its own backend
+cp -r st_asm st_asm_ko
+sed -i 's/\tK00002\t/\tK03827\t/' st_asm_ko/results/07_functional_annotation/summary/function_abundance.tsv
+check "contig functions, one KO missing from the list" \
+    documented st_asm_ko_out --results st_asm_ko/results --min-clean-pairs 10000
+check "KOs of the contig function tables are named, a KO the list lacks is blank" py - "${REPO_DIR}" <<'PYEOF'
+import csv, gzip, hashlib, re, sys
+import pandas as pd
+repo = sys.argv[1]
+names = dict(csv.reader(gzip.open(f"{repo}/assets/report/ko_names.tsv.gz", "rt"), delimiter="\t", quoting=csv.QUOTE_NONE))
+assert names.pop("ko") == "name" and len(names) > 25000 and "K03827" not in names
+def t(out, name):
+    return pd.read_csv(f"{out}/tables/{name}.tsv", sep="\t", keep_default_na=False, quoting=csv.QUOTE_MINIMAL)
+for out, blank in (("st_asm_out", set()), ("st_asm_ko_out", {"K03827"})):
+    ko = t(out, "function_contig_ko").set_index("accession")["description"]
+    assert set(ko.index[ko == ""]) == blank and "K00001" in ko.index, ko
+    assert all(ko[k] == names[k] for k in ko.index if k not in blank), ko
+    fl = t(out, "function_contig_long")
+    got = fl[fl["ontology"] == "ko"].drop_duplicates("accession").set_index("accession")["term_description"]
+    assert got.to_dict() == ko.to_dict(), got
+    for ont in ("ec", "pfam"):
+        rows = fl[fl["ontology"] == ont]
+        assert len(rows) and (rows["term_description"] == "").all(), ont
+    assert names["K00001"] in open(f"{out}/report/contig_functional.html").read().replace("&#39;", "'")
+# the read branch: its own names
+assert t("out", "function_read_ko").set_index("accession").at["K00002", "description"] == "fixture enzyme two"
+# the date the documents give is the notice's
+notice = open(f"{repo}/assets/report/ko_names.NOTICE.md").read()
+date = re.search(r"file date (\d{4}-\d\d-\d\d)", notice)[1]
+assert date in open("st_asm_out/README.md").read() + open("st_asm_out/report/dictionary.html").read(), date
+PYEOF
 # A run with one binner and no bin (roadmap Phase 41a, RX2): CHECKM2_BATCH's own report has a header row only, taken
 # from the module here. It had the 12 columns of an older CheckM2 and the summary stopped on the missing
 # Total_Contigs. The stub's rows have as many fields as its header

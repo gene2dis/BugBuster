@@ -108,8 +108,8 @@ from summary_args import (METHOD_LABELS, annotate_args, annotate_rgi, arg_tables
                           load_snps, rpkg_tables, unify_gene_tiers)
 from summary_functional import (cog_matrix, contig_function_long, contig_function_sample_columns,  # noqa: E402
                                 contig_function_tables, function_long, function_sample_columns,
-                                function_tables, load_contig_functional, load_microbecensus, load_read_functional,
-                                merge_contig_functional, merge_read_functional)
+                                function_tables, load_contig_functional, load_ko_names, load_microbecensus,
+                                load_read_functional, merge_contig_functional, merge_read_functional)
 from summary_assembly import assembly_stats_table, load_assembly, read_use_frame  # noqa: E402
 from summary_mags import (load_dereplication, load_mags, mag_abundance_frame, mag_cluster_abundance_frame,  # noqa: E402
                           mag_clusters_table, mags_table)
@@ -1496,9 +1496,10 @@ def main(argv=None):
     cfunc_ctx = None
     if cfunc is not None:
         cstatus = sample_status(order, cfunc["ran"], low)
-        tables["function_contig_long"] = (with_meta(contig_function_long(cfunc), samples, meta_cols, order,
+        ko_names = load_ko_names(args.report_assets)
+        tables["function_contig_long"] = (with_meta(contig_function_long(cfunc, ko_names), samples, meta_cols, order,
                                                     ["backend", "ontology", "accession"]), False)
-        ctables = contig_function_tables(cfunc, order, cstatus)
+        ctables = contig_function_tables(cfunc, order, cstatus, ko_names)
         for ont, (mat, unit) in ctables.items():
             tables[f"function_contig_{ont}"] = (mat, True)
             table_units[f"function_contig_{ont}"] = unit

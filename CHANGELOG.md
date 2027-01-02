@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-No table of `00_summary/tables/` changes. On `-resume` only `RESULTS_SUMMARY` runs again.
+Two tables of `00_summary/tables/` change: the KO names of `function_contig_ko` and `function_contig_long` are filled in. On `-resume` only `RESULTS_SUMMARY` runs again.
+
+### Added
+
+- **Results summary, KO names**: the KOs of the contig function tables (`description` of `function_contig_ko`, `term_description` of `function_contig_long`) have names, from KEGG's list as KofamKOALA gives it (2026-12-31), shipped as `assets/report/ko_names.tsv.gz` with its source and terms. A KO the list lacks stays blank. EC and Pfam terms, the read-level tables and `07_functional_annotation/` are unchanged.
 
 ### Changed
 

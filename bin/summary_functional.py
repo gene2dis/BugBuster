@@ -13,6 +13,9 @@ A read's ORF can carry several terms of one ontology, so the terms of an ontolog
 annotated reads: the tables are not compositional.
 """
 
+import csv
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -220,10 +223,21 @@ def merge_contig_functional(parts):
             "ran": set().union(*[p["ran"] for p in parts])}
 
 
-def contig_terms(cf):
+def load_ko_names(assets):
+    """{KO number: name} of assets/report/ko_names.tsv.gz (source and terms: ko_names.NOTICE.md beside it)."""
+    path = Path(assets) / "ko_names.tsv.gz"
+    if not path.exists():
+        warn(f"{path} not found: the KOs of the contig function tables have no names")
+        return {}
+    d = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, quoting=csv.QUOTE_NONE)
+    return dict(zip(d["ko"], d["name"]))
+
+
+def contig_terms(cf, ko_names):
     """function_abundance.tsv rows with the summary's ontology names (dbCAN's CAZy calls as cazy_dbcan, kept apart
     from eggNOG's, as AGGREGATE_FUNCTIONS' wide tables do), eggNOG CAZy accessions split into family and name
-    ('AA10|Auxiliary Activities 10.' -> AA10, Auxiliary Activities 10) and COG categories named."""
+    ('AA10|Auxiliary Activities 10.' -> AA10, Auxiliary Activities 10), COG categories named and KOs named from
+    ko_names (load_ko_names; a KO the list lacks stays blank)."""
     ab = cf["abundance"].copy()
     ab.loc[(ab["ontology"] == "cazy") & (ab["backend"] == "run_dbcan"), "ontology"] = "cazy_dbcan"
     caz = (ab["ontology"] == "cazy") & ab["accession"].str.contains("|", regex=False)
@@ -233,19 +247,21 @@ def contig_terms(cf):
         ab.loc[caz, "description"] = split[1].str.rstrip(".").str.strip()
     cog = (ab["ontology"] == "cog") & (ab["description"] == "")
     ab.loc[cog, "description"] = ab.loc[cog, "accession"].map(COG_CATEGORIES).fillna("")
+    ko = (ab["ontology"] == "ko") & (ab["description"] == "")
+    ab.loc[ko, "description"] = ab.loc[ko, "accession"].map(ko_names).fillna("")
     return ab
 
 
-def contig_function_tables(cf, order, status):
+def contig_function_tables(cf, order, status, ko_names):
     """{ontology: (wide table, unit)} of the contig branch, in CPGE when MicrobeCensus ran (a sample without it is
     NA_no_ags), else in TPM. Built by function_tables with TPM in the place of the read branch's native unit."""
-    ab = contig_terms(cf).assign(abundance_native=lambda d: d["abundance_tpm"], native_unit="tpm")
+    ab = contig_terms(cf, ko_names).assign(abundance_native=lambda d: d["abundance_tpm"], native_unit="tpm")
     return function_tables({"abundance": ab}, order, status)
 
 
-def contig_function_long(cf):
+def contig_function_long(cf, ko_names):
     """function_abundance.tsv of every batch (contig branch), sample renamed, without the read-only columns."""
-    ab = contig_terms(cf).rename(columns={"sample_id": "sample", "description": "term_description"})
+    ab = contig_terms(cf, ko_names).rename(columns={"sample_id": "sample", "description": "term_description"})
     return ab.drop(columns=[c for c in ("source", "abundance_native", "native_unit") if c in ab.columns])
 
 

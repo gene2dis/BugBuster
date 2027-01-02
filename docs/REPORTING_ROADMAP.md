@@ -208,8 +208,9 @@ The binning reports are `bin/bin_quality_report.py`, `bin/bin_tax_report.py` and
 The tables in `07_functional_annotation/summary/` follow the design doc. There are no figures.
 
 - **Contig-branch descriptions are blank: verified.** **Fixed in the summary:** COG categories and eggNOG CAZy
-  families are named (`AA10|Auxiliary Activities 10.` is split into family and name); KO, EC and Pfam stay without
-  names (no name list ships with the pipeline; owner decision). dbCAN's calls are a separate `cazy_dbcan` table.
+  families are named (`AA10|Auxiliary Activities 10.` is split into family and name). KOs are named from KEGG's list
+  as KofamKOALA gives it (`assets/report/ko_names.tsv.gz`, source and terms in `ko_names.NOTICE.md` beside it; roadmap
+  Phase 45c); a KO the list lacks stays blank. EC and Pfam stay without names (owner decision). dbCAN's calls are a separate `cazy_dbcan` table.
 - **TPM is relative to assembled genes only: verified, and large** (14-84 % of a sample's reads were on predicted
   genes). **Fixed:** the summary reports `pct_reads_on_genes` (`assembly_read_use`, `samples_qc`) and states the
   TPM and CPGE definitions.

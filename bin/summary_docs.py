@@ -20,6 +20,7 @@ from summary_common import IS_NEAR_KB, generated_date
 # ---------------------------------------------------------------------------------------------------------------
 
 RUN = {"ran": None, "values": {}}
+KO_LIST_DATE = "2026-12-31"  # of assets/report/ko_names.tsv.gz (ko_names.NOTICE.md)
 _CLAUSE = re.compile(r"\[\[([^\[\]|]+)\|((?:(?!\[\[|\]\]).)*)\]\]", re.S)
 _VALUE = re.compile(r"<<(\w+)>>")
 
@@ -1017,8 +1018,9 @@ TABLE_DOCS = {
             ("backend", "the tool the term comes from"),
             ("ontology", "ko, cog (COG category letters), ec, pfam (Pfam names), cazy (from eggNOG), cazy_dbcan "
                          "(from dbCAN)"),
-            ("accession, term_description", "term and its name: COG categories from NCBI COG, eggNOG CAZy families "
-                                             "from eggNOG; blank for KO, EC, Pfam and dbCAN"),
+            ("accession, term_description", "term and its name: KO from KEGG (the KofamKOALA list of " + KO_LIST_DATE + "; "
+                                             "blank for a KO the list lacks), COG categories from NCBI COG, eggNOG "
+                                             "CAZy families from eggNOG; blank for EC, Pfam and dbCAN"),
             ("abundance_tpm", "TPM: RPK_i = count_i / (length_i / 1000); TPM_i = RPK_i / (sum over all j of RPK_j) * "
                               "1e6, summed over the term's genes. The share of the sample's functional pool, relative "
                               "to reads on predicted genes (pct_reads_on_genes); compositional"),
@@ -1031,8 +1033,9 @@ TABLE_DOCS = {
         "description": "One row per term, one column per sample, in the unit named in the table's title. Rows "
                        "sorted by mean abundance.[[read_functional| Not comparable row by row with "
                        "function_read_<ontology>: other genes, other reads, other units.]]",
-        "columns": [("accession", "term"), ("description", "term name (COG categories, eggNOG CAZy families; blank "
-                                                            "for KO, EC, Pfam and dbCAN)"),
+        "columns": [("accession", "term"), ("description", "term name (KO, from KEGG's list of " + KO_LIST_DATE + "; COG "
+                                                            "categories; eggNOG CAZy families; blank for EC, Pfam "
+                                                            "and dbCAN, and for a KO the list lacks)"),
                     ("<sample>", "abundance; 0 = term not found; NA_no_ags = no genome-equivalent estimate for the "
                                  "sample, so no CPGE; NA_low_depth / NA_not_run as in the other wide tables")],
     },
