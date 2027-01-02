@@ -2751,8 +2751,8 @@ label = "a</script><b>&"
 f = pd.DataFrame({"feature": [label], "sample": ["s1"], "group": [""], "low_depth": [False], "hatched": [False],
                   "value": [1.0]})
 spec = si.spec_json("k", {"kind": "heatmap", "frame": f, "feature": "feature", "value": "value", "features": [label],
-                          "samples": ["s1"], "groups": [""], "low": [], "domain": [-1, 1], "legend": "x",
-                          "row_group": None})
+                          "samples": ["s1"], "groups": [""], "low": [], "domain": [0.1, 10], "legend": "x",
+                          "ramp": "arg", "row_group": None})
 assert spec and not set("<>&") & set(spec), spec[:200]
 assert label in json.dumps(json.loads(spec))
 PYEOF
@@ -2994,7 +2994,10 @@ hosts = [h for h in src["host"].unique() if h != "unclassified"]
 cap = re.sub(r"\s+", " ", html.unescape(open("st_asm_out/report/contig_args.html").read()))
 word = "host" if len(hosts) == 1 else "hosts"
 assert f"the {len(hosts)} {word} with the most genes" in cap, (len(hosts), cap[:2000])
-assert ("plus contigs without a classification" in cap) == ("unclassified" in set(src["host"]))
+# contigs without a host are counted in the caption, not drawn beside the hosts
+no_host = src.loc[src["host"] == "unclassified", "arg_genes"].sum()
+said = f" {no_host:.0f} more genes are on contigs without a classification (not drawn)" in cap
+assert hosts and said == (no_host > 0), (no_host, cap[:2000])
 PYEOF
 
 check "README.md and LLM_GUIDE.md: no bare <placeholder> a Markdown viewer would hide (R5-12)" py - <<'PYEOF'
@@ -3790,7 +3793,8 @@ o = page("out", "sampleA")
 assert top in o and "most abundant taxa" in o
 # the two graphics are inline: no file per sample in figures/
 raw = open("an_out/report/samples/sampleA.html").read()
-assert raw.count("<svg") == 2 and "<img" not in raw and "<script" not in raw.split("<main>")[1].split("</main>")[0]
+assert raw.count('role="img"') == 2 and raw.count("<svg") == 2 + raw.count('<svg class="key"')  # the legend's markers
+assert "<img" not in raw and "<script" not in raw.split("<main>")[1].split("</main>")[0]
 import os
 assert not [f for f in os.listdir("an_out/figures") if "sampleA" in f]
 PYEOF
