@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-No table of `00_summary/tables/` changes. On `-resume` only `RESULTS_SUMMARY` runs again.
+Two tables of `00_summary/tables/` change: the KO names of `function_contig_ko` and `function_contig_long` are filled in. On `-resume` only `RESULTS_SUMMARY` runs again.
+
+### Added
+
+- **Results summary, how to interpret**: each section of the HTML report and the PDF has a "How to interpret" box (what the value means, what makes it high or low, what not to conclude), and the overview has a short key to the four ARG tiers. Sentences of the reports that the boxes now say were removed.
+- **Results summary, takeaway**: a section starts with one sentence made by a fixed rule from the tables, such as the range of the samples' acquired ARG load or how many samples reach the report's depth limits. It makes no claim about health or cause, and is left out when the values are missing.
+- **Results summary, KO names**: the KOs of the contig function tables (`description` of `function_contig_ko`, `term_description` of `function_contig_long`) have names, from KEGG's list as KofamKOALA gives it (2026-12-31), shipped as `assets/report/ko_names.tsv.gz` with its source and terms. A KO the list lacks stays blank. EC and Pfam terms, the read-level tables and `07_functional_annotation/` are unchanged.
 
 ### Changed
 

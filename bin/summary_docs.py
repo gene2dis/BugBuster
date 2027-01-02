@@ -20,6 +20,7 @@ from summary_common import IS_NEAR_KB, generated_date
 # ---------------------------------------------------------------------------------------------------------------
 
 RUN = {"ran": None, "values": {}}
+KO_LIST_DATE = "2026-12-31"  # of assets/report/ko_names.tsv.gz (ko_names.NOTICE.md)
 _CLAUSE = re.compile(r"\[\[([^\[\]|]+)\|((?:(?!\[\[|\]\]).)*)\]\]", re.S)
 _VALUE = re.compile(r"<<(\w+)>>")
 
@@ -29,26 +30,27 @@ def set_run(ran, values):
     RUN.update(ran=None if ran is None else set(ran), values=dict(values))
 
 
-def holds(condition):
-    """Whether a condition holds for this summary; '' always does."""
+def holds(condition, here=()):
+    """Whether a condition holds for this summary; '' always does. here: more keys that hold, for a text of one
+    section (summary_interpret.py)."""
     if not condition:
         return True
     while "(" in condition:  # an inner group becomes a key that is always, or never, there
-        condition = re.sub(r"\(([^()]*)\)", lambda m: "+" if holds(m[1]) else "-", condition)
+        condition = re.sub(r"\(([^()]*)\)", lambda m: "+" if holds(m[1], here) else "-", condition)
 
     def one(key):
         if key in "+-":
             return key == "+"
         if key.startswith("!"):
-            return RUN["ran"] is not None and key[1:] not in RUN["ran"]
-        return RUN["ran"] is None or key in RUN["ran"]
+            return RUN["ran"] is not None and key[1:] not in RUN["ran"] and key[1:] not in here
+        return RUN["ran"] is None or key in RUN["ran"] or key in here
     return any(all(one(k.strip()) for k in part.split("&")) for part in condition.split(","))
 
 
-def resolve(text):
-    """text with its clauses and values filled in for this summary."""
+def resolve(text, here=()):
+    """text with its clauses and values filled in for this summary (here: as in holds())."""
     while _CLAUSE.search(text):
-        text = _CLAUSE.sub(lambda m: m[2] if holds(m[1]) else "", text)
+        text = _CLAUSE.sub(lambda m: m[2] if holds(m[1], here) else "", text)
     text = _VALUE.sub(lambda m: str(RUN["values"].get(m[1], f"the run's {m[1].replace('_', ' ')}")), text)
     return re.sub(r"  +", " ", re.sub(r"[;,] ?\)", ")", text)).strip()
 
@@ -1017,8 +1019,9 @@ TABLE_DOCS = {
             ("backend", "the tool the term comes from"),
             ("ontology", "ko, cog (COG category letters), ec, pfam (Pfam names), cazy (from eggNOG), cazy_dbcan "
                          "(from dbCAN)"),
-            ("accession, term_description", "term and its name: COG categories from NCBI COG, eggNOG CAZy families "
-                                             "from eggNOG; blank for KO, EC, Pfam and dbCAN"),
+            ("accession, term_description", "term and its name: KO from KEGG (the KofamKOALA list of " + KO_LIST_DATE + "; "
+                                             "blank for a KO the list lacks), COG categories from NCBI COG, eggNOG "
+                                             "CAZy families from eggNOG; blank for EC, Pfam and dbCAN"),
             ("abundance_tpm", "TPM: RPK_i = count_i / (length_i / 1000); TPM_i = RPK_i / (sum over all j of RPK_j) * "
                               "1e6, summed over the term's genes. The share of the sample's functional pool, relative "
                               "to reads on predicted genes (pct_reads_on_genes); compositional"),
@@ -1031,8 +1034,9 @@ TABLE_DOCS = {
         "description": "One row per term, one column per sample, in the unit named in the table's title. Rows "
                        "sorted by mean abundance.[[read_functional| Not comparable row by row with "
                        "function_read_<ontology>: other genes, other reads, other units.]]",
-        "columns": [("accession", "term"), ("description", "term name (COG categories, eggNOG CAZy families; blank "
-                                                            "for KO, EC, Pfam and dbCAN)"),
+        "columns": [("accession", "term"), ("description", "term name (KO, from KEGG's list of " + KO_LIST_DATE + "; COG "
+                                                            "categories; eggNOG CAZy families; blank for EC, Pfam "
+                                                            "and dbCAN, and for a KO the list lacks)"),
                     ("<sample>", "abundance; 0 = term not found; NA_no_ags = no genome-equivalent estimate for the "
                                  "sample, so no CPGE; NA_low_depth / NA_not_run as in the other wide tables")],
     },
@@ -1448,9 +1452,11 @@ PITFALLS = {
     "low_depth": ("", "A gene or taxon not found in a low-depth sample is reported as unknown (NA_low_depth), not as "
                       "0."),
     "abundance": ("taxonomy", "Taxonomic abundance is relative to the classified community, not to all reads."),
+    "watchlist": ("watchlist", "Detection of a watchlist taxon is not culture: low abundance can be index hopping or a "
+                               "related strain."),
     "arg_units": ("(kmarvel,rgi)&args_oap",
                   "ARG units are not interchangeable: RPKM (<<kmarvel_rgi>>) and copies per cell (ARGs-OAP) measure "
-                  "different things. Compare samples within one unit."),
+                  "different things, and SARG types are not CARD drug classes. Compare samples within one unit."),
     "alleles": ("kmarvel,rgi", "Close alleles (TEM-1 and TEM-117) share reads, so an allele call from reads is "
                                "unstable. Genes are summarised with the allele number removed, allele rows must not "
                                "be summed, and the ESBL status of TEM and SHV is not called."),
@@ -1552,7 +1558,7 @@ def arg_depth_pitfall(methods):
 
 # the stages whose section of the report states their caveat itself: the report's Methods does not repeat it
 IN_SECTION = {"rgi_contig", "metal_biocide_contigs", "metal_biocide_reads", "multisample", "dereplication", "checkv",
-              "integronfinder", "arg_depth"}
+              "integronfinder", "arg_depth", "nonpareil", "gunc"}
 
 
 def stage_pitfalls(ctx, skip=()):

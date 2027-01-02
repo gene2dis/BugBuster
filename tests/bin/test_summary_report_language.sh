@@ -6,6 +6,9 @@
 #   - a command-line flag (--word) or a column name (snake_case) in a sentence,
 #   - a remark on an older version or on how the pipeline was developed,
 #   - the name of a tool that did not run.
+# and on the help text (roadmap Phase 45c): the "How to interpret" boxes, the
+# takeaway sentences and the ARG tier legend are the same in both documents, and
+# no sentence is said twice (tests/bin/report_interpret.py).
 # The rules, their word lists and the allowed exceptions are in
 # tests/bin/report_language.py. The summaries: a full run (every stage, two
 # profilers), a full run merged with a smaller one, a minimal run (read QC and
@@ -100,6 +103,10 @@ for m in kmarvel rgi args_oap; do
     mkdir -p "only_${m}" && cp -r minimal/results "only_${m}/results"
     mkdir -p "only_${m}/results/05_arg_prediction/read_level"
 done
+# an assembly run without the contig functional branch, so no read of a sample is counted on its contigs
+mkdir -p no_functional && cp -r "${FIX}/stages/assembly" no_functional/results
+cp -r minimal/results/01_quality_control no_functional/results/
+rm -rf no_functional/results/07_functional_annotation
 READS=reads/results/05_arg_prediction/read_level
 cp -r "${READS}/kmarvel" only_kmarvel/results/05_arg_prediction/read_level/
 cp -r "${READS}"/rgi* only_rgi/results/05_arg_prediction/read_level/
@@ -142,14 +149,16 @@ BINS=checkm2,mimag,gtdbtk,gunc,bakta,galah,coverm,metabat2
 FULL=fastp,sylph,motus,nonpareil,kmarvel,rgi,args_oap,sarg,argnorm,panres,woltka,microbecensus,cpge,tpm
 declare -A RESULTS=(
     [full]="full/results" [merge]="full/results groups/results" [minimal]="minimal/results"
+    [no_functional]="no_functional/results"
     [only_kmarvel]="only_kmarvel/results" [only_rgi]="only_rgi/results" [only_args_oap]="only_args_oap/results"
 )
 declare -A RAN=(
     [full]="${FULL},${READ_ARGS},${CONTIGS},${BINS}" [merge]="${FULL},${READ_ARGS},${CONTIGS},${BINS}"
+    [no_functional]="fastp,megahit,${BINS},deeparg,sarg,metabuli,genomad"
     [minimal]="fastp,sylph" [only_kmarvel]="fastp,sylph,kmarvel,${READ_ARGS}"
     [only_rgi]="fastp,sylph,rgi,${READ_ARGS}" [only_args_oap]="fastp,sylph,args_oap,sarg,argnorm,card"
 )
-RUNS=(full merge minimal only_kmarvel only_rgi only_args_oap)
+RUNS=(full merge minimal no_functional only_kmarvel only_rgi only_args_oap)
 
 one() {
     # one <run>: its summary and the text of its two PDFs
@@ -184,6 +193,19 @@ for r in "${RUNS[@]}"; do
         head -60 "${r}.found" | cut -c1-240 | sed 's/^/  | /'
         tail -1 "${r}.found" | sed 's/^/  | /'
         echo "✗ ${r}: a word the documents may not use"
+        FAIL=$((FAIL + 1))
+    fi
+done
+
+# the help text (roadmap Phase 45c): boxes, takeaways and tier legend, in both documents and said once
+for r in "${RUNS[@]}"; do
+    [ -s "${r}_out/report.txt" ] || continue  # counted above
+    if python3 -I "${SCRIPT_DIR}/report_interpret.py" "${r}_out" "${r}" "${r}_out/report.txt" > "${r}.help" 2>&1; then
+        echo "✓ ${r}: interpretation in the HTML and the PDF: $(cat "${r}.help")"
+        PASS=$((PASS + 1))
+    else
+        tail -3 "${r}.help" | cut -c1-600 | sed 's/^/  | /'
+        echo "✗ ${r}: the boxes, takeaways or tier legend are not as expected"
         FAIL=$((FAIL + 1))
     fi
 done

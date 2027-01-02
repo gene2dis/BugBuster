@@ -3,6 +3,7 @@
 #let f = s.facts
 
 = MAGs
+#takeaway(s)
 #f.n_mags refined #pl(f.n_mags, "MAG"): #f.high high, #f.medium medium and #f.low low quality by MIMAG#refs(s, figs: ("mag_quality",), tabs: ("mags",)). The High / Mid / Low classes in the run's binning plots use CheckM2 alone, so High there is not the high MIMAG tier.#if has(s, "figures", "mag_abundance_heatmap") [ #figref(s, "mag_abundance_heatmap") shows the share of each sample's sequenced bases on each MAG.]
 
 #if "gunc_fail" in f [
@@ -12,6 +13,8 @@
 #if "multisample" in f [
   Multi-sample binning#if f.multisample_partial [ (in the results directories where it ran)]: MetaBAT2 binned each assembly of a group of two or more samples with the depths of every sample of the group. The MAG depth#if has(s, "tables", "abundance") [#refs(s, tabs: ("abundance",))] still comes from each sample's own alignment.
 ]
+
+#interpret(s)
 
 #fig(s, "mag_quality")
 #fig(s, "mag_abundance_heatmap")

@@ -2,8 +2,10 @@
 {% set f = s.facts %}
 {% block body %}
 <h1>Metal and biocide resistance</h1>
+{{ m.takeaway(s) }}
 {% for p in s.lists.intro %}<p>{{ p }}</p>
 {% endfor %}
+{{ m.box(s) }}
 {% if f.reads %}
 <h2>In the reads</h2>
 <p>{{ s.lists.reads[0] }}{{ m.refs(s, figs=["metal_biocide_read_heatmap"], tabs=["read_samples", "read_genes"]) }}.</p>

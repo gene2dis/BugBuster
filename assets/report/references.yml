@@ -667,3 +667,43 @@ nurk2022:
   number: "6588"
   pages: "44--53"
   doi: "10.1126/science.abj6987"
+jost2006:
+  type: "article"
+  author: "Jost, Lou"
+  title: "Entropy and diversity"
+  journal: "Oikos"
+  year: 2006
+  volume: "113"
+  number: "2"
+  pages: "363--375"
+  doi: "10.1111/j.2006.0030-1299.14714.x"
+yin2023unit:
+  type: "article"
+  author: "Yin, Xiaole and Chen, Xi and Jiang, Xiao-Tao and Yang, Ying and Li, Bing and Shum, Marcus Ho-Hin and others"
+  title: "Toward a Universal Unit for Quantification of Antibiotic Resistance Genes in Environmental Samples"
+  journal: "Environmental Science & Technology"
+  year: 2023
+  volume: "57"
+  number: "26"
+  pages: "9713--9721"
+  doi: "10.1021/acs.est.3c00159"
+singleton2021:
+  type: "article"
+  author: "Singleton, Caitlin M and Petriglieri, Francesca and Kristensen, Jannie M and Kirkegaard, Rasmus H and Michaelsen, Thomas Y and Andersen, Martin H and others"
+  title: "Connecting structure to function with the recovery of over 1000 high-quality metagenome-assembled genomes from activated sludge using long-read sequencing"
+  journal: "Nature Communications"
+  year: 2021
+  volume: "12"
+  number: "1"
+  pages: "2009"
+  doi: "10.1038/s41467-021-22203-2"
+bowers2017:
+  type: "article"
+  author: "Bowers, Robert M and Kyrpides, Nikos C and Stepanauskas, Ramunas and Harmon-Smith, Miranda and Doud, Devin and Reddy, T B K and others"
+  title: "Minimum information about a single amplified genome (MISAG) and a metagenome-assembled genome (MIMAG) of bacteria and archaea"
+  journal: "Nature Biotechnology"
+  year: 2017
+  volume: "35"
+  number: "8"
+  pages: "725--731"
+  doi: "10.1038/nbt.3893"

@@ -3,10 +3,12 @@
 #let f = s.facts
 
 = Metal and biocide resistance
+#takeaway(s)
 #for p in s.lists.intro [
   #p
 
 ]
+#interpret(s)
 
 #if f.reads [
   == In the reads

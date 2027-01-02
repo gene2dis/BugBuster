@@ -2,7 +2,9 @@
 {% set f = s.facts %}
 {% block body %}
 <h1>Functional profile (read level)</h1>
+{{ m.takeaway(s) }}
 <p>{{ f.backend }} profiled {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }} ({{ f.ontologies }}) in {{ f.unit }}. A gene can carry several terms, so the terms of an ontology do not add up to the annotated reads. Each ontology has a table of its own.{% if f.contig_too %} This profile is never merged with the contig-level one.{% endif %} The values are per sample{{ m.refs(s, figs=["function_cog_heatmap"], tabs=["per_sample"]) }}.</p>
+{{ m.box(s) }}
 {{ m.figure(s, "function_cog_heatmap", specs) }}
 {{ m.table(s, "per_sample", sample_links) }}
 {{ m.table(s, "ko", sample_links) }}

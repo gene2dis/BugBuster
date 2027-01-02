@@ -2,10 +2,12 @@
 {% set f = s.facts %}
 {% block body %}
 <h1>ARGs-OAP (SARG)</h1>
-<p>ARGs-OAP found {{ f.n_types }} SARG {{ m.pl(f.n_types, "type") }} and {{ f.n_subtypes }} {{ m.pl(f.n_subtypes, "subtype") }} in {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }}. Abundance is copies per cell: SARG copies (reads weighted by the share of the reference they cover, singletons included) over the ARGs-OAP cell estimate. Compare samples within this section only{% if f.card_methods %}: copies per cell are not the RPKM of {{ f.card_methods }}, and SARG types are not CARD drug classes{% endif %}{{ m.refs(s, figs=["arg_sarg_type_heatmap"], tabs=["types"]) }}.{% if f.not_normalised %} No 16S or cell estimate, so nothing normalised: {{ f.not_normalised }}.{% endif %}</p>
+{{ m.takeaway(s) }}
+<p>ARGs-OAP found {{ f.n_types }} SARG {{ m.pl(f.n_types, "type") }} and {{ f.n_subtypes }} {{ m.pl(f.n_subtypes, "subtype") }} in {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }}. Abundance is copies per cell: SARG copies (reads weighted by the share of the reference they cover, singletons included) over the ARGs-OAP cell estimate. Compare samples within this section only{% if f.card_methods %}: SARG types are not CARD drug classes{% endif %}{{ m.refs(s, figs=["arg_sarg_type_heatmap"], tabs=["types"]) }}.{% if f.not_normalised %} No 16S or cell estimate, so nothing normalised: {{ f.not_normalised }}.{% endif %}</p>
 {% if f.card is defined %}
 <p>argNorm maps each hit's SARG sequence to a CARD term, giving the hit a CARD gene and a reporting tier. With at least {{ f.min_hits }} {{ m.pl(f.min_hits, "hit") }} mapped by a Perfect, Strict or Manual mapping, ARGs-OAP detects {{ f.n_card_genes }} CARD {{ m.pl(f.n_card_genes, "gene") }}{% if f.tier1_genes %}, tier 1: {{ f.tier1_genes }}{% endif %}; {{ f.n_loose }} {{ m.pl(f.n_loose, "pair of SARG subtype and CARD term rests", "pairs of SARG subtype and CARD term rest") }} on a Loose mapping (often a homolog) and {{ m.pl(f.n_loose, "gets", "get") }} no tier. ARGs-OAP counts any read with a hit, so check {% if f.compared %}a tier 1 gene against the method comparison and its read hits{% else %}the read hits of a tier 1 gene{% endif %}{{ m.refs(s, tabs=["card"]) }}.</p>
 {% endif %}
+{{ m.box(s) }}
 {{ m.figure(s, "arg_sarg_type_heatmap", specs) }}
 {{ m.table(s, "types", sample_links) }}
 {{ m.table(s, "card", sample_links) }}

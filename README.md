@@ -121,7 +121,7 @@ If you use BugBuster, please cite the pipeline with its version (`nextflow run m
 
 ## Licence
 
-BugBuster is released under the [MIT licence](LICENSE). The tools it runs and the databases it downloads keep their own licences and terms of use; for example, CARD (used by RGI and K-MARVEL) is free for academic use, and commercial use needs a licence from CARD.
+BugBuster is released under the [MIT licence](LICENSE). The tools it runs and the databases it downloads keep their own licences and terms of use; for example, CARD (used by RGI and K-MARVEL) is free for academic use, and commercial use needs a licence from CARD. The KEGG Orthology names in `assets/report/ko_names.tsv.gz` are KEGG's, under KEGG's licensing terms ([notice](assets/report/ko_names.NOTICE.md)).
 
 ## Credits
 

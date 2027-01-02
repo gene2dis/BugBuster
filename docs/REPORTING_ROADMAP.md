@@ -208,8 +208,9 @@ The binning reports are `bin/bin_quality_report.py`, `bin/bin_tax_report.py` and
 The tables in `07_functional_annotation/summary/` follow the design doc. There are no figures.
 
 - **Contig-branch descriptions are blank: verified.** **Fixed in the summary:** COG categories and eggNOG CAZy
-  families are named (`AA10|Auxiliary Activities 10.` is split into family and name); KO, EC and Pfam stay without
-  names (no name list ships with the pipeline; owner decision). dbCAN's calls are a separate `cazy_dbcan` table.
+  families are named (`AA10|Auxiliary Activities 10.` is split into family and name). KOs are named from KEGG's list
+  as KofamKOALA gives it (`assets/report/ko_names.tsv.gz`, source and terms in `ko_names.NOTICE.md` beside it; roadmap
+  Phase 45c); a KO the list lacks stays blank. EC and Pfam stay without names (owner decision). dbCAN's calls are a separate `cazy_dbcan` table.
 - **TPM is relative to assembled genes only: verified, and large** (14-84 % of a sample's reads were on predicted
   genes). **Fixed:** the summary reports `pct_reads_on_genes` (`assembly_read_use`, `samples_qc`) and states the
   TPM and CPGE definitions.
@@ -280,6 +281,22 @@ One page per sample in the HTML report (`report/samples/<sample>.html`, index `r
   about 190 KB); a sample name in a column `sample` of any report table links to the page.
 - **Not shown:** assembly, MAG, contig-level ARG and functional values (they are keyed by assembly or bin, and are
   in their sections); nothing in the PDF.
+
+## Interpretation: boxes, takeaways and tier key (roadmap Phase 45c)
+
+All the text is in `bin/summary_interpret.py`; the HTML and PDF templates only place it.
+
+- **Boxes:** `BOXES` has one entry per section (three in Sequencing depth), each with three texts: what it means, high
+  or low, do not conclude. `[[condition|text]]` clauses keep out tools that did not run, as in the table descriptions;
+  a key that starts with `here_` is set by the section. `{@key}` cites an entry of `assets/report/references.yml`; the
+  references are numbered in the order of the sections, before the tools'.
+- **Said once:** a sentence a box takes over is removed from the section, its captions and the Methods page.
+  `tests/bin/report_interpret.py` fails when a box sentence is also in the prose. `README.md` and `LLM_GUIDE.md` have
+  no boxes and keep their caveats.
+- **Takeaways:** at most one sentence per section, each from a function that takes the table's values and returns ""
+  when they are missing. A limit is always one the summary already uses. Low-depth samples are left out of ranges,
+  except the share of reads on the contigs, which covers every sample with an assembly.
+- **Not written:** reference ranges of a habitat, and any statement on health, cause or treatment (owner decision).
 
 ## Diversity and ARG sequencing depth (roadmap Phase 34e)
 

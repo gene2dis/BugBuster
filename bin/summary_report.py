@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import summary_interpret as si
 from summary_argnorm import found_by_tools
 from summary_args import METHOD_LABELS
 from summary_common import (CPGE_LABEL, IS_NEAR_BP, IS_NEAR_KB, NA_LOW_DEPTH, die, first_value, generated_date,
@@ -26,6 +27,7 @@ from summary_figures import short_count
 from summary_metal_biocide import (ACID_COMPOUND, NOT_NORMALISED, READ_STATUS_COLUMN, READ_TOTAL_COLUMNS,
                                    in_class)
 from summary_samples import sample_pages
+from summary_taxonomy import profiler_of
 
 PDF_MAX_ROWS = 60
 PDF_MAX_COLS = 14
@@ -148,6 +150,7 @@ class Section:
         self.template = template or sid
         self.nums, self.records = nums, records
         self.facts, self.figures, self.tables, self.lists = {}, {}, {}, {}
+        self.boxes, self.takeaway = {}, ""  # the help text (summary_interpret.py)
 
     def fig(self, key):
         e = figure_entry(self.nums, self.records, key)
@@ -162,9 +165,17 @@ class Section:
         self.tables[slot] = e
         return e
 
+    def box(self, key, slot="box", here=()):
+        """The "How to interpret" box of a section (summary_interpret.BOXES). Call it in the order the boxes stand in
+        the section: the references are numbered by first citation."""
+        lines = si.box(key, here)
+        if lines:
+            self.boxes[slot] = lines
+
     def as_dict(self):
         return {"id": self.id, "title": self.title, "page": self.page, "template": self.template,
-                "facts": self.facts, "figures": self.figures, "tables": self.tables, "lists": self.lists}
+                "facts": self.facts, "figures": self.figures, "tables": self.tables, "lists": self.lists,
+                "boxes": self.boxes, "takeaway": self.takeaway}
 
 
 # ---- text shared by both documents (lists, captions, notes): one copy here
@@ -183,15 +194,15 @@ def reading_guide(ctx):
              f"found there is unknown ({NA_LOW_DEPTH}), not absent."]
     if am:
         units.append(f"{' and '.join(am)} abundance is RPKM: read pairs per kb of reference gene per million clean "
-                     "read pairs. It compares samples of different depth and is not copies per cell.")
+                     "read pairs.")
     if ctx.get("sarg"):
         units.append("ARGs-OAP abundance is copies per cell: SARG copies over ARGs-OAP's own cell estimate."
                      + (" Do not add it to RPKM." if am else ""))
     if "cpge" in {(ctx.get(k) or {}).get("unit") for k in ("functional", "contig_functional")}:
         units.append("Functional profiles in CPGE are reads per kb of gene per genome equivalent, with the genome "
                      "equivalents estimated by MicrobeCensus. CPGE is proportional to copies per genome, not an "
-                     "estimate of them: a single-copy gene found in every genome is about 1000 / read length, less "
-                     "where the reference or the assembly misses part of the community.")
+                     "estimate of them, and reads lower where the reference or the assembly misses part of the "
+                     "community.")
     methods = []
     if "K-MARVEL" in am:
         methods.append(("K-MARVEL", "assembles resistance genes from the reads and reports a call per CARD gene, with "
@@ -226,8 +237,8 @@ def reading_guide(ctx):
 
 def caveats(ctx):
     """The caveats of the methods section, each only when the method it is about ran (R5-06). What the units and the
-    method notes above them say is not repeated, nor what a stage's own section says; the stage methods are a list
-    of their own (R5-23)."""
+    method notes above them say is not repeated, nor what a section or its "How to interpret" box says; the stage
+    methods are a list of their own (R5-23)."""
     s = ctx["summary"]
     am = s.get("arg_methods", [])
     qc = (ctx["tables"].get("samples_qc") or (None,))[0]
@@ -239,17 +250,7 @@ def caveats(ctx):
                    "Co-occurrence is not linkage: confirming the host needs assembly or long reads.")
     if "RGI" in am:
         out.append("A gene's RGI abundance sums its CARD terms, because RGI assigns each read to one reference.")
-    out += [pitfall("cell_estimates"), pitfall("abundance")]
-    if holds("sylph"):
-        out.append("sylph's classified fraction reads too high when many reads come from genomes absent from the "
-                   "database.")
-    mo = s.get("motus")
-    if mo:
-        few = (f" Here the profiles rest on {mo['inserts_min']:,} to {mo['inserts_max']:,} marker-gene inserts per "
-               "sample." if mo.get("inserts_min") is not None else "")
-        out.append("mOTUs uses only the reads on its marker genes, so its classified fraction is a share of "
-                   "marker-gene inserts, not of reads. A profile resting on few of them (a small or low-biomass "
-                   "sample) is low-confidence." + few)
+    out.append(pitfall("cell_estimates"))
     # the watchlist is read only by the taxonomy section and RGI's host check, so its caveat needs one of them
     if ctx.get("watchlist") is not None and (bool(profiler) or "RGI" in am):
         out.append("A species of the watchlist matches the species, a genus every species of the genus. The default "
@@ -400,6 +401,12 @@ def metal_biocide_section(ctx, nums, records):
                      "biocide. They are shown under the compound Acid; they are stress-response genes of "
                      "enteric bacteria, not disinfectant resistance.")
     sec.lists["intro"] = intro
+    sec.box("metal_biocide", here=[k for k, on in (("here_reads", long is not None),
+                                                   ("here_contigs", contig is not None or mags is not None)) if on])
+    if long is not None and {"metal_copies_per_cell", "biocide_copies_per_cell"} <= set(t["samples_qc"][0].columns):
+        by = t["samples_qc"][0].set_index("sample")
+        sec.takeaway = si.metal_biocide_takeaway(by["metal_copies_per_cell"], by["biocide_copies_per_cell"],
+                                                 ctx["summary"].get("low_depth_samples", []), fmt)
 
     # ---- reads
     if long is not None:
@@ -422,10 +429,8 @@ def metal_biocide_section(ctx, nums, records):
             "A read of a related gene that is not among the reference proteins (another efflux pump, for example) "
             "can be counted for one of them. This adds a small share to the totals, more to the biocide class: do "
             "not read much into a small difference between samples.",
-            "Many biocide genes are multidrug efflux pumps or chromosomal transporters of Enterobacteriaceae: a "
-            "high biocide total says such genes are abundant, not that the community was exposed to a biocide. "
-            "Genes below 80 % identity to the reference proteins are missed, so a low value is no evidence of "
-            "absence. Do not add these copies to ARG abundances or compare them with contig-level gene counts."]
+            "Genes below 80 % identity to the reference proteins are missed. Do not add these copies to ARG "
+            "abundances or compare them with contig-level gene counts."]
         sec.fig("metal_biocide_read_heatmap")
         cols = [c for c in ["sample", "batch"] + ctx["key_meta"] + READ_TOTAL_COLUMNS + [READ_STATUS_COLUMN]
                 if c in qc.columns]
@@ -460,8 +465,6 @@ def metal_biocide_section(ctx, nums, records):
                         f"{'is' if homolog == 1 else 'are'} to a protein PanRes flags as a homolog of an Escherichia "
                         "coli K-12 gene: usually a chromosomal housekeeping gene (transport, regulation, stress "
                         "response), not an acquired resistance gene. These genes are kept in the table and marked.")
-        text.append("Genes are found by similarity to known genes at high identity, so a community far from the "
-                    "reference organisms has few or none: that is no evidence of absence.")
         sec.lists["contigs"] = text
         sec.fig("metal_biocide_contig_heatmap")
         pdf_cols = [c for c in ("assembly", "contig", "gene", "class", "compound", "found_by", "identity",
@@ -622,10 +625,15 @@ def build(ctx, assets):
     nums = Numbering()
     secs = []
     present = {r["section"] for r in records}
+    units, mnotes, tier_rows = reading_guide(ctx)
+    low = s.get("low_depth_samples", [])
 
     # overview
     ov = Section("overview", nums, records)
     qc = t["samples_qc"][0]
+    by_sample = qc.set_index("sample")
+    ov.lists["tier_legend"] = si.TIER_LEGEND if tier_rows else []
+    ov.box("reads")
     ov.facts = {"n_samples": s["n_samples"], "n_batches": s["n_batches"], "n_low": s["n_low_depth"],
                 "min_pairs": f"{ctx['min_pairs']:,}", "min_pairs_short": short_count(ctx["min_pairs"]),
                 "low_samples": ", ".join(s.get("low_depth_samples", [])),
@@ -696,23 +704,34 @@ def build(ctx, assets):
         dp.facts = {"n_samples": s["n_samples"], "nonpareil": bool(s.get("nonpareil")), "arg": bool(ad),
                     "diversity": "diversity" in t}
         if s.get("nonpareil"):
-            dp.facts.update({"n_low_cov": s["n_low_coverage"], "min_cov": f"{s['min_nonpareil_coverage']:g}",
-                             "low_cov_samples": ", ".join(s["low_coverage_samples"])})
+            dp.box("coverage", "coverage")
             dp.fig("nonpareil_curves")
         sd = t["sequencing_depth"][0]
+        # the limits the summary flags samples by (Attention), each only when its tool ran and it is not turned off
+        limits = []
+        if s.get("nonpareil") and s["min_nonpareil_coverage"] > 0:
+            limits.append(("Nonpareil coverage", s["min_nonpareil_coverage"],
+                           sd.set_index("sample")["nonpareil_coverage"]))
+        for m in (ad["methods"] if ad else []):
+            if ad["threshold"] > 0 and m in ad.get("flag_methods", ()):
+                limits.append((f"{METHOD_LABELS[m]} half-depth ratio", ad["threshold"],
+                               sd.set_index("sample")[f"arg_saturation_{m}"]))
+        dp.takeaway = si.depth_takeaway(limits)
         if ad:
+            dp.box("arg_depth", "arg")
             per = []
             for m in ad["methods"]:
                 ratio = pd.to_numeric(sd[f"arg_saturation_{m}"], errors="coerce").dropna()
                 det = pd.to_numeric(sd[f"arg_detection_reads_{m}"], errors="coerce").dropna()
-                low = ad["low"].get(m, [])
+                below = ad["low"].get(m, [])
                 flags = m in ad.get("flag_methods", ())
                 text = f"{METHOD_LABELS[m]}: "
                 if len(ratio):
                     text += (f"half-depth ratio {ratio.min():.2f} to {ratio.max():.2f} (median {ratio.median():.2f}) "
                              f"in the {len(ratio)} sample{'s' if len(ratio) != 1 else ''} with a gene")
                     if ad["threshold"] > 0 and flags:
-                        text += (f"; {len(low)} below {ad['threshold']:g}" + (f" ({', '.join(low)})" if low else ""))
+                        text += (f"; {len(below)} below {ad['threshold']:g}"
+                                 + (f" ({', '.join(below)})" if below else ""))
                 else:
                     text += "no gene in any sample, so no ratio"
                 if len(det):
@@ -755,6 +774,7 @@ def build(ctx, assets):
                     "needs." if ad
                     else "."), pdf_columns=depth_pdf_columns(dcols))
         if "diversity" in t:
+            dp.box("diversity", "diversity")
             dv = t["diversity"][0]
             vcols = report_columns(dv, ctx)
             dp.table("diversity", dv[vcols], "diversity", "Alpha diversity per sample: each profiler's "
@@ -801,8 +821,13 @@ def build(ctx, assets):
                         f"inserts per sample (median {mo['inserts_median']:,})")
                 if mo.get("assigned_min") is not None:
                     rest += f", of which {mo['assigned_min']:.1f} to {mo['assigned_max']:.1f} % were assigned to a mOTU"
-                rest += ". That share is of marker-gene inserts, not of reads."
+                rest += "."
             tx.facts["motus"] = dict(mo, inserts_text=rest)
+        profiler = profiler_of(entry["label"] if several else first_value(qc, "taxonomy_db"))
+        tx.box("taxonomy", here=[k for k, on in (("here_motus", profiler == "motus"), ("here_sylph", profiler == "sylph"),
+                                                 ("here_watchlist", watch_name in t)) if on])
+        if not stop and "Species" in t[f"{stem}long"][0].columns:
+            tx.takeaway = si.taxonomy_takeaway(t[f"{stem}long"][0], "Species", qc["sample"], low)
         for k in tx.facts["keys"].values():
             tx.fig(k)
         of = f" ({tool_label(entry['profiler'])})" if several else ""
@@ -828,6 +853,10 @@ def build(ctx, assets):
                     "comparison": ctx.get("comparison") is not None,
                     # tier 1 calls of other methods where the primary one did not run (merged results directories)
                     "n_tier1_other": s.get("n_tier1_other"), "tier1_other_methods": s.get("tier1_other_methods", "")}
+        ar.lists["tier_legend"] = si.TIER_LEGEND
+        ar.box("args")
+        if "acquired_rpkm" in qc.columns:
+            ar.takeaway = si.args_takeaway(by_sample["acquired_rpkm"], low, fmt)
         for k in ("arg_priority_heatmap", "arg_drug_class_heatmap", "arg_vs_depth"):
             ar.fig(k)
         al = t["arg_long"][0]
@@ -873,6 +902,9 @@ def build(ctx, assets):
                     # ARGs-OAP through argNorm's CARD mapping (roadmap Phase 27b)
                     "args_oap": "args_oap" in comp["methods"], "kmarvel": "kmarvel" in comp["methods"],
                     "rgi": "rgi" in comp["methods"], "min_hits": ctx.get("args_oap_min_hits", 3)}
+        co.box("compare")
+        co.takeaway = si.compare_takeaway(comp["comp"], "args_oap" in comp["methods"],
+                                          partial=bool(set(qc["sample"]) - set(comp["common"])))
         co.fig("arg_method_upset")
         co.fig("arg_method_by_category")
         co.table("overlap", comp["overlap"], "arg_method_overlap", "Distinct genes by the methods that found them.")
@@ -890,6 +922,9 @@ def build(ctx, assets):
                     "not_normalised": ", ".join(g["not_normalised"]),
                     "card_methods": " and ".join(s.get("arg_methods", [])),
                     "compared": bool(ctx.get("args_oap_compared"))}
+        sg.box("sarg")
+        if "sarg_copies_per_cell" in qc.columns:
+            sg.takeaway = si.sarg_takeaway(by_sample["sarg_copies_per_cell"], low, fmt)
         sg.fig("arg_sarg_type_heatmap")
         if "arg_sarg_type_cpc" in t:
             sg.table("types", t["arg_sarg_type_cpc"][0], "arg_sarg_type_cpc", "Copies per cell by SARG type.",
@@ -914,6 +949,10 @@ def build(ctx, assets):
         fn.facts = {"backend": tool_label(f["backend"]), "n_samples": f["n_samples"], "ontologies": ontology_words(f["ontologies"]),
                     "unit": CPGE_LABEL if f["unit"] == "cpge" else f["unit"],
                     "contig_too": bool(ctx.get("contig_functional"))}
+        fn.box("functional", here=[k for k, on in (("here_cpge", f["unit"] == "cpge"),
+                                                   ("here_woltka", f["backend"] == "woltka")) if on])
+        if "func_fraction_annotated" in qc.columns:
+            fn.takeaway = si.functional_takeaway(by_sample["func_fraction_annotated"], f["backend"], low)
         fn.fig("function_cog_heatmap")
         cols = [c for c in ("sample", "func_reads_assigned", "func_fraction_annotated", "mc_avg_genome_size_bp",
                             "mc_genome_equivalents", "args_oap_ncell") if c in qc.columns]
@@ -928,6 +967,11 @@ def build(ctx, assets):
         asm = Section("assembly", nums, records)
         asm.facts = {"n_assemblies": len(t["assembly_stats"][0])}
         partial = ctx.get("partial", {})
+        # the table is there for every assembly run; its values need the contig functional branch (featureCounts)
+        on_contigs = t["assembly_read_use"][0].set_index("sample")["pct_reads_on_contigs"] if "assembly_read_use" in t \
+            else pd.Series(dtype=float)
+        asm.takeaway = si.assembly_takeaway(on_contigs)
+        asm.box("assembly", here=["here_read_use"] if asm.takeaway else [])
         if ctx.get("n_coassembly_groups"):
             asm.facts.update({"n_groups": ctx["n_coassembly_groups"], "groups_partial": partial.get("groups", False)})
         if ctx.get("bbnorm"):
@@ -952,6 +996,8 @@ def build(ctx, assets):
         tiers = m["quality_tier"].value_counts()
         mg.facts = {"n_mags": len(m), "high": int(tiers.get("high", 0)), "medium": int(tiers.get("medium", 0)),
                     "low": int(tiers.get("low", 0))}
+        mg.box("mags")
+        mg.takeaway = si.mags_takeaway(m)
         if "gunc_pass" in m.columns:
             # boolean with NA: not scored, or a MAG of a batch without GUNC
             g = m["gunc_pass"]
@@ -1008,6 +1054,13 @@ def build(ctx, assets):
                     "deeparg": cl is not None,
                     "context": resolve("taxon (Metabuli)[[binning&genomad|, bin and geNomad class]]"
                                        "[[binning&!genomad| and bin]][[!binning&genomad| and geNomad class]]")}
+        # the ARG tools that ran on the contigs of each results directory: agreement needs two in the same one
+        arg_tools = [{"contig_arg", "amrfinderplus", "rgi_contig"} & set(b["found"]) for b in ctx["batches"]]
+        if any(arg_tools):
+            ca.box("contig_args", here=["here_several"] if any(len(x) > 1 for x in arg_tools) else [])
+        if "arg_contig_method_overlap" in t:
+            ca.takeaway = si.contig_args_takeaway(t["arg_contig_method_overlap"][0],
+                                                  any(len(x) == 1 for x in arg_tools))
         ca.fig("arg_contig_hosts")
         if "arg_contig_hosts" in t:
             ca.table("hosts", t["arg_contig_hosts"][0], "arg_contig_hosts", "ARG genes per host taxon, ARG class and "
@@ -1131,6 +1184,7 @@ def build(ctx, assets):
     if "arg_mag_long" in t:
         ba = Section("bin_args", nums, records)
         ba.facts = {"n_genes": len(t["arg_mag_long"][0]), "n_shared": len(t["arg_cluster_sharing"][0])}
+        ba.box("bin_args")
         if "arg_deeparg_card" in t:
             # argNorm's CARD mapping of the binned DeepARG hits (roadmap Phase 27b)
             dc = t["arg_deeparg_card"][0]
@@ -1154,6 +1208,12 @@ def build(ctx, assets):
         c = ctx["contig_functional"]
         cf.facts = {"n_samples": c["n_samples"], "ontologies": ontology_words(c["ontologies"]),
                     "unit": CPGE_LABEL if c["unit"] == "cpge" else "TPM", "read_too": bool(ctx.get("functional"))}
+        # the box of a read-level profile in CPGE already gives the value of a single-copy gene
+        read_cpge = (ctx.get("functional") or {}).get("unit") == "cpge"
+        cf.box("contig_functional", here=["here_cpge" if c["unit"] == "cpge" else "here_tpm"]
+               + (["here_read_cpge"] if read_cpge else []))
+        if "pct_reads_on_genes" in qc.columns:
+            cf.takeaway = si.contig_functional_takeaway(by_sample["pct_reads_on_genes"], low)
         cf.fig("function_contig_cog_heatmap")
         cols = [x for x in ("sample", "pct_reads_on_genes", "func_contig_genes_annotated_pct",
                             "func_contig_annotated_by_abundance_pct") if x in qc.columns]
@@ -1166,7 +1226,6 @@ def build(ctx, assets):
 
     # methods
     me = Section("methods", nums, records)
-    units, mnotes, tier_rows = reading_guide(ctx)
     me.lists["units"] = units
     me.lists["arg_methods"] = [{"term": a, "text": b} for a, b in mnotes]
     me.lists["stage_methods"] = ctx.get("stage_method_notes", [])
@@ -1175,11 +1234,15 @@ def build(ctx, assets):
     me.facts = {"arg_priority": ctx.get("arg_priority_name", ""), "primary": s.get("arg_primary", ""),
                 "n_methods": len(s.get("arg_methods", []))}
     refs, tool_refs = load_references(assets)
-    # the tiers paragraph cites the WHO list before the tools table, so it is numbered first
-    # (the PDF numbers references in order of first citation)
-    cited = [k for k in TIER_REFERENCES if k in refs] if tier_rows else []
+    # the PDF numbers references in order of first citation: the sections' boxes, then the tiers paragraph's WHO
+    # list, then the tools table
+    boxes = [b for sec in secs for b in sec.boxes.values()]
+    cited = [k for k in si.citations(boxes) if k in refs]
+    for part in (p for b in boxes for line in b for p in line["parts"]):
+        part["refs"] = [{"key": k, "no": cited.index(k) + 1} for k in part["keys"] if k in cited]
+    cited += [k for k in TIER_REFERENCES if k in refs and k not in cited] if tier_rows else []
     if tier_rows:
-        me.facts["tier_refs"] = {k: cited.index(k) + 1 for k in cited}
+        me.facts["tier_refs"] = {k: cited.index(k) + 1 for k in TIER_REFERENCES if k in cited}
         me.table("tiers", pd.DataFrame(tier_rows, columns=["Tier", "Name", "Meaning", "Categories (rule notes)",
                                                            "Basis"]),
                  "tiers", "The pipeline's ARG reporting tiers. Rules match CARD gene names or families, top to "

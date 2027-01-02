@@ -401,8 +401,13 @@ assert "WHO bacterial priority pathogens list, 2024" in me
 # a method the tiers do not use is not mentioned (roadmap Phase 45b)
 assert "Zhang" not in me and "omics-based" not in me
 assert "who.int" in me, "the WHO report has no DOI: its URL is printed"
-# it is cited before the tools: reference 1
-assert re.search(r"Pathogens List 2024 \[ 1 \]", me), me[:300]
+# the tiers cite it by its place in the list: after the references of the interpretation boxes (roadmap Phase 45c),
+# before the tools
+page = open("out/report/methods.html").read()
+refs = {n: html.unescape(re.sub(r"<[^>]+>", "", t)) for n, t in re.findall(r'<li id="ref-(\d+)">(.*?)</li>', page, re.S)}
+who = re.search(r"Pathogens List 2024 \[ (\d+) \]", me)[1]
+assert "World Health Organization" in refs[who], (who, refs[who])
+assert "fastp" in refs[str(int(who) + 1)] or "ARGs-OAP" in refs[str(int(who) + 1)], refs
 assert "| Tier | Meaning | Categories (rule notes) | Basis |" in readme and "High-concern acquired" in readme
 for p in glob.glob("out/report/**/*.html", recursive=True) + ["out/README.md", "out/LLM_GUIDE.md"]:
     assert "clinical priority" not in open(p).read().lower(), p
@@ -1220,7 +1225,7 @@ assert seq.at["sampleA", "read_pairs"] == 1876407 and abs(seq.at["sampleA", "cov
 index = open("run1_np_out/report/index.html").read()
 assert "nonpareil_curves.svg" not in index and 'href="depth.html' in index
 html = open("run1_np_out/report/depth.html").read()
-assert "nonpareil_curves.svg" in html and "below 0.6 (sampleA, sampleB)" in html
+assert "nonpareil_curves.svg" in html and "(Nonpareil coverage 0.6); below: sampleA, sampleB." in html
 try:
     import altair  # noqa: F401
     assert 'id="vis-nonpareil_curves"' in html
@@ -1824,7 +1829,8 @@ def text(d):
             for p in glob.glob(f"{d}/report/**/*.html", recursive=True) + [f"{d}/README.md", f"{d}/LLM_GUIDE.md"]}
 km, oap, mixed = text("kmonly_out"), text("oaponly_out"), text("mixed_out")
 for phrase in ("counts a gene when reads cover at least", "RGI maps the reads to CARD", "rgi_min_coverage_percent",
-               "RGI's references include resistance genes", "sylph's classified fraction"):
+               "RGI's references include resistance genes", "sylph's classified fraction",
+               "reads too high when many reads"):
     assert not any(phrase in t for t in km.values()), phrase
 # RGI ran there and left no table: the stage list says so, and it is not among the stages that did not run
 for f in ("README.md", "report/index.html"):
@@ -1834,7 +1840,7 @@ assert any("counts a gene when reads cover at least" in t for t in mixed.values(
 assert any("rgi_min_coverage_percent" in t for t in mixed.values())
 assert "ARG reporting tiers" in km["README.md"] and "ARG reporting tiers" not in oap["README.md"]
 assert not any("tier 4 hit" in t for t in oap.values()) and any("tier 4 hit" in t for t in km.values())
-assert any("sylph's classified fraction reads too high" in t for t in text("out").values())
+assert "It reads too high when many reads come from genomes absent" in text("out")["report/taxonomy.html"]
 PYEOF
 # argNorm's CARD mapping of the ARGs-OAP and DeepARG hits (roadmap Phase 27b; tests/data/summary/argnorm/, see
 # tests/bin/make_argnorm_summary_fixtures.sh). sampleA's SARG hits: KPC and TEM (also K-MARVEL / RGI calls), mecA
@@ -2220,6 +2226,38 @@ fl = t("st_asm_out", "function_contig_long")
 assert len(fl) == len(fa) and "abundance_native" not in fl.columns
 assert set(fl.loc[fl["backend"] == "run_dbcan", "ontology"]) == {"cazy_dbcan"}
 PYEOF
+# KO names of the contig function tables (roadmap Phase 45c, RX43): from assets/report/ko_names.tsv.gz. A KO the list
+# lacks (K03827) stays blank, EC and Pfam have no names, and the read branch keeps the names of its own backend
+cp -r st_asm st_asm_ko
+sed -i 's/\tK00002\t/\tK03827\t/' st_asm_ko/results/07_functional_annotation/summary/function_abundance.tsv
+check "contig functions, one KO missing from the list" \
+    documented st_asm_ko_out --results st_asm_ko/results --min-clean-pairs 10000
+check "KOs of the contig function tables are named, a KO the list lacks is blank" py - "${REPO_DIR}" <<'PYEOF'
+import csv, gzip, hashlib, re, sys
+import pandas as pd
+repo = sys.argv[1]
+names = dict(csv.reader(gzip.open(f"{repo}/assets/report/ko_names.tsv.gz", "rt"), delimiter="\t", quoting=csv.QUOTE_NONE))
+assert names.pop("ko") == "name" and len(names) > 25000 and "K03827" not in names
+def t(out, name):
+    return pd.read_csv(f"{out}/tables/{name}.tsv", sep="\t", keep_default_na=False, quoting=csv.QUOTE_MINIMAL)
+for out, blank in (("st_asm_out", set()), ("st_asm_ko_out", {"K03827"})):
+    ko = t(out, "function_contig_ko").set_index("accession")["description"]
+    assert set(ko.index[ko == ""]) == blank and "K00001" in ko.index, ko
+    assert all(ko[k] == names[k] for k in ko.index if k not in blank), ko
+    fl = t(out, "function_contig_long")
+    got = fl[fl["ontology"] == "ko"].drop_duplicates("accession").set_index("accession")["term_description"]
+    assert got.to_dict() == ko.to_dict(), got
+    for ont in ("ec", "pfam"):
+        rows = fl[fl["ontology"] == ont]
+        assert len(rows) and (rows["term_description"] == "").all(), ont
+    assert names["K00001"] in open(f"{out}/report/contig_functional.html").read().replace("&#39;", "'")
+# the read branch: its own names
+assert t("out", "function_read_ko").set_index("accession").at["K00002", "description"] == "fixture enzyme two"
+# the date the documents give is the notice's
+notice = open(f"{repo}/assets/report/ko_names.NOTICE.md").read()
+date = re.search(r"file date (\d{4}-\d\d-\d\d)", notice)[1]
+assert date in open("st_asm_out/README.md").read() + open("st_asm_out/report/dictionary.html").read(), date
+PYEOF
 # A run with one binner and no bin (roadmap Phase 41a, RX2): CHECKM2_BATCH's own report has a header row only, taken
 # from the module here. It had the 12 columns of an older CheckM2 and the summary stopped on the missing
 # Total_Contigs. The stub's rows have as many fields as its header
@@ -2490,8 +2528,9 @@ for out, ran in (("st_asm_out", False), ("st_asm_gunc_out", True)):
         text = open(f"{out}/{doc}").read()
         assert ("finds chimeras of distant lineages" in text) == ran, (out, doc)
 report = "".join(open(p).read() for p in __import__("glob").glob("st_asm_gunc_out/report/*.html"))
-assert "finds chimeras of distant lineages" in report, "GUNC caveat not in the HTML report"
-assert "finds chimeras of distant lineages" not in "".join(
+# the report says it in the MAG section's box (roadmap Phase 45c)
+assert "reference representation score is low" in report, "GUNC caveat not in the HTML report"
+assert "reference representation score" not in "".join(
     open(p).read() for p in __import__("glob").glob("st_asm_out/report/*.html"))
 readme = open("st_asm_gunc_out/README.md").read()
 row = next(line for line in readme.splitlines() if line.startswith("| MAG chimerism (GUNC)"))
@@ -3217,8 +3256,8 @@ for col in ("taxonomy_db", "n_species", "shannon", "classified_fraction"):
     pd.testing.assert_series_equal(qa[f"{col}_kraken2"], qb[col], check_names=False)
 assert "taxonomy_sylph.html" in os.listdir("k2first_out/report")
 # sylph's caveat is kept when sylph is a further profiler
-assert "classified fraction reads too high when many reads come from genomes absent" in \
-    open("k2first_out/report/methods.html").read()
+assert "reads too high when many reads come from genomes absent" in open("k2first_out/report/taxonomy_sylph.html").read()
+assert "reads too high when many reads" not in open("k2first_out/report/taxonomy.html").read()
 PYEOF
 # without taxonomic_profilers.tsv two profilers' tables are the tables of different runs (an earlier run with
 # another profiler into the same --output): the summary stops, as before the option took a list
@@ -3377,8 +3416,8 @@ assert "low-confidence" in sec
 assert "marker-gene" not in text(f"{mo}/report/taxonomy.html")
 dic = text(f"{mo}/report/dictionary.html")
 assert "motus_marker_inserts" in dic and "motus_count" in dic and "share of the marker-gene inserts" in dic
-meth = text(f"{mo}/report/methods.html")
-assert "low-confidence" in meth and "a share of marker-gene inserts, not of reads" in meth
+assert "The assigned share is of marker-gene inserts, not of reads" in sec
+assert "marker-gene inserts, not of reads" not in text(f"{mo}/report/methods.html")  # the section says it, once
 pdf = re.sub(r"\s+", " ", open(f"{mo}/results_summary.txt").read())
 assert "Taxonomy (mOTUs)" in pdf and "rest on 10427 to 50690 marker-gene inserts" in pdf.replace(",", ""), pdf[pdf.find("Taxonomy (mOTUs)"):][:900]
 # the read fate keeps sylph's classified panel

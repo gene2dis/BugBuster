@@ -437,8 +437,7 @@ def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, ani_interval=True, pr
             "taxon's source). Dot area scales with log abundance."
             + (" Hollow dots: sylph's ANI interval reaches below 95 %, so the species-level call is uncertain."
                if ani_interval else "")
-            + " Detection is not culture: low "
-            "abundance can be index hopping or a related strain.", pd.DataFrame(rows),
+            + " Low abundance can be index hopping or a related strain.", pd.DataFrame(rows),
             f"taxonomy_{profiler}" if profiler else "taxonomy")
 
 
@@ -646,9 +645,8 @@ def fig_sarg(fw, mat, cols, groups, low, hatch):
     num = num.loc[num.max(axis=1).sort_values(ascending=False, kind="stable").index]
     heatmap(fw, "arg_sarg_type_heatmap", "ARGs-OAP (SARG): resistance gene copies per cell by type",
             "log10 copies per cell: SARG copies (reads weighted by the share of the reference they cover) summed "
-            "per type, divided by the ARGs-OAP cell estimate; types ordered by their highest value.[[kmarvel,rgi| "
-            "Copies per cell are not the RPKM of the <<kmarvel_rgi>> figures, and SARG types are not CARD drug "
-            "classes.]] Grey: not detected; hatched: low depth, ARGs-OAP not run or no cell estimate.",
+            "per type, divided by the ARGs-OAP cell estimate; types ordered by their highest value. "
+            "Grey: not detected; hatched: low depth, ARGs-OAP not run or no cell estimate.",
             num, [str(t).replace("_", " ") for t in num.index], cols, groups, low, hatch, "log10 copies per cell",
             "sarg", feature_name="sarg_type", value_name="copies_per_cell",
             hatch_label=f"{fs.DAGGER} low depth, not run or not normalised")

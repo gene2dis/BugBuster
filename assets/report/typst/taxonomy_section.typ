@@ -6,6 +6,7 @@
   let k = s.facts.keys
   [
 = #s.title
+#takeaway(s)
 Community composition from #s.facts.db#if s.facts.n_species != none [; #s.facts.n_species species #pl(s.facts.n_species, "was", many: "were") detected in at least one sample]#if s.facts.at("stops_at", default: none) != none [. The profile stops at #s.facts.stops_at level, as the run was set, so there is no species count, diversity or species table, and species of the watchlist are not evaluated]. The heatmaps show the union of each sample's most abundant taxa on a log scale#refs(s, figs: (k.species, k.genus))\; the bars show proportions#refs(s, figs: (k.bars,)).
 
 #if s.facts.several [
@@ -17,12 +18,14 @@ Community composition from #s.facts.db#if s.facts.n_species != none [; #s.facts.
   mOTUs profiles the reads that fall on its marker genes, a small share of a sample. Abundance is the share among the mOTUs it assigned, and one row is a mOTU: two mOTUs can share a species name, and the species tables sum them. Its taxonomy is GTDB#if mo.gtdb != "" [ #mo.gtdb] (the release of the mOTUs database), which can differ from the release another profiler's database uses.#if mo.inserts_text != "" [ #mo.inserts_text] A profile resting on few marker inserts is low-confidence: mOTUs then calls few species and leaves a large unassigned share.
 ]
 
+#interpret(s)
+
 #fig(s, k.species)
 #fig(s, k.genus)
 #fig(s, k.bars)
 #if has(s, "figures", k.watchlist) [
   == Watchlist
-  Priority pathogens and other watchlist taxa found in the samples#refs(s, figs: (k.watchlist,), tabs: ("watchlist",)). Detection is not culture.
+  Priority pathogens and other watchlist taxa found in the samples#refs(s, figs: (k.watchlist,), tabs: ("watchlist",)).
 ]
 #fig(s, k.watchlist)
 #datatable(s, "watchlist")

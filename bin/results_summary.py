@@ -108,8 +108,8 @@ from summary_args import (METHOD_LABELS, annotate_args, annotate_rgi, arg_tables
                           load_snps, rpkg_tables, unify_gene_tiers)
 from summary_functional import (cog_matrix, contig_function_long, contig_function_sample_columns,  # noqa: E402
                                 contig_function_tables, function_long, function_sample_columns,
-                                function_tables, load_contig_functional, load_microbecensus, load_read_functional,
-                                merge_contig_functional, merge_read_functional)
+                                function_tables, load_contig_functional, load_ko_names, load_microbecensus,
+                                load_read_functional, merge_contig_functional, merge_read_functional)
 from summary_assembly import assembly_stats_table, load_assembly, read_use_frame  # noqa: E402
 from summary_mags import (load_dereplication, load_mags, mag_abundance_frame, mag_cluster_abundance_frame,  # noqa: E402
                           mag_clusters_table, mags_table)
@@ -529,6 +529,12 @@ def attention_flags(tier1, comparison, low_samples, calls_by=None, low_coverage_
     return flags
 
 
+# lines of the README's Methods that the report says in a "How to interpret" box instead (summary_interpret.py)
+DIVERSITY_LIMIT = "Diversity values of different methods are not comparable, and richness grows with depth."
+PROFILER_LIMIT = ("Abundances and classified fractions of different profilers are not comparable and are never "
+                  "combined.")
+
+
 def method_notes(ctx):
     """(notes, arg_notes): one line per method that ran, for the README's Methods and the report's stage methods.
     arg_notes holds the K-MARVEL, RGI and ARGs-OAP lines: the report describes those methods in its ARG methods
@@ -568,7 +574,8 @@ def method_notes(ctx):
             (["each read-level ARG method's counted genes"] if units - {"species"} else [])
         notes.append("Alpha diversity: richness, Shannon (natural logarithm), Gini-Simpson, Hill numbers of order 1 "
                      "and 2 and Pielou's evenness, per sample and method, from " + " and from ".join(sources)
-                     + ". Values of different methods are not comparable, and richness grows with depth.")
+                     + ".")
+        notes.append(DIVERSITY_LIMIT)
     if ctx.get("functional"):
         f = ctx["functional"]
         notes.append(f"Read functional profile: {tool_label(f['backend'])} "
@@ -595,8 +602,7 @@ def method_notes(ctx):
                 if entry["profiler"] in what:
                     role = ", the primary profiler" if entry["primary"] else ""
                     notes.append(f"Taxonomy ({tool_label(entry['profiler'])}{role}): {what[entry['profiler']]}.")
-            notes.append("Abundances and classified fractions of different profilers are not comparable and are never "
-                         "combined.")
+            notes.append(PROFILER_LIMIT)
         else:
             db = first_value(t["samples_qc"][0], "taxonomy_db")
             prof = next((k for k in what if db.startswith(k)), "")
@@ -1496,9 +1502,10 @@ def main(argv=None):
     cfunc_ctx = None
     if cfunc is not None:
         cstatus = sample_status(order, cfunc["ran"], low)
-        tables["function_contig_long"] = (with_meta(contig_function_long(cfunc), samples, meta_cols, order,
+        ko_names = load_ko_names(args.report_assets)
+        tables["function_contig_long"] = (with_meta(contig_function_long(cfunc, ko_names), samples, meta_cols, order,
                                                     ["backend", "ontology", "accession"]), False)
-        ctables = contig_function_tables(cfunc, order, cstatus)
+        ctables = contig_function_tables(cfunc, order, cstatus, ko_names)
         for ont, (mat, unit) in ctables.items():
             tables[f"function_contig_{ont}"] = (mat, True)
             table_units[f"function_contig_{ont}"] = unit
@@ -1638,7 +1645,7 @@ def main(argv=None):
         },
     }
     ctx["method_notes"], arg_notes = method_notes(ctx)
-    ctx["stage_method_notes"] = [n for n in ctx["method_notes"] if n not in arg_notes]
+    ctx["stage_method_notes"] = [n for n in ctx["method_notes"] if n not in arg_notes + [DIVERSITY_LIMIT, PROFILER_LIMIT]]
     model = summary_report.build(ctx, args.report_assets)
     pdf = None if args.no_pdf else write_pdf(outdir, model, args.report_assets, figs.dir)
     ctx["pdf_written"] = model["run"]["pdf"] = pdf is not None
