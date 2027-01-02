@@ -695,8 +695,10 @@ class PhyloseqTableGenerator:
             lay = fs.sample_layout(n_samples)
             names = list(plot_data.index)
             pal = fs.category_colors(names)
-            n_leg_rows = -(-len(names) // 3)
-            fig, ax = plt.subplots(figsize=fs.figsize(fs.width_class(n_samples),
+            width = fs.width_class(n_samples)
+            ncol = fs.legend_columns(names, width, 3)
+            n_leg_rows = -(-len(names) // ncol)
+            fig, ax = plt.subplots(figsize=fs.figsize(width,
                                                       n_samples * lay['cell_mm'] + 20 + 3.2 * n_leg_rows),
                                    layout='constrained')
             y = range(n_samples)
@@ -711,7 +713,7 @@ class PhyloseqTableGenerator:
             ax.set_ylim(n_samples - 0.5, -0.5)
             ax.set_xlim(0, 100)
             ax.set_xlabel(f'relative abundance (%), {tax_level.lower()}')
-            leg = fig.legend(loc='outside lower center', ncol=3, handlelength=1.0, handleheight=0.8,
+            leg = fig.legend(loc='outside lower center', ncol=ncol, handlelength=1.0, handleheight=0.8,
                              columnspacing=0.8, title=f'{tax_level} ({self.db_name})')
             if tax_level.lower() in ('genus', 'species'):
                 for t in leg.get_texts():

@@ -59,6 +59,19 @@ def _group_select(alt, groups):
         options=[None] + names, labels=["all"] + names, name="Group "))
 
 
+# figure_style.MARKERS as Vega symbols (a plus and a cross are one shape there, turned by 45 degrees)
+SHAPES = ["circle", "square", "triangle-up", "diamond", "triangle-down", "cross",
+          "M-1,-0.6L-0.6,-1L0,-0.4L0.6,-1L1,-0.6L0.4,0L1,0.6L0.6,1L0,0.4L-0.6,1L-1,0.6L-0.4,0Z"]
+
+
+def _shape(alt, d, samples):
+    """The marker of each sample's point, where the samples have a colour each."""
+    if not d.get("by_sample", True) or len(samples) > len(SHAPES):
+        return {}
+    return {"shape": alt.Shape("sample:N", sort=samples, legend=None,
+                               scale=alt.Scale(domain=samples, range=SHAPES[:len(samples)]))}
+
+
 def heatmap(d):
     """Heatmap: samples as columns (rows above 60 samples), framed white 'not detected' cells, a diagonal over the
     cells of hatched samples (Vega-Lite has no fill patterns), tooltips, a group menu."""
@@ -66,7 +79,6 @@ def heatmap(d):
     df = d["frame"].copy()
     feat, val = d["feature"], d["value"]
     samples, features = d["samples"], d["features"]
-    df["log10"] = np.where(df[val] > 0, np.log10(df[val].where(df[val] > 0)), np.nan)
     df[feat] = df[feat].astype(str)
     vertical = len(samples) > fs.VERTICAL_ABOVE
     step = 9 * SCALE  # a feature row: the 6 pt label height at screen scale
@@ -90,11 +102,12 @@ def heatmap(d):
     base = alt.Chart(df)
     sel = _group_select(alt, d["groups"])
     bg = base.mark_rect(color=fs.NOT_DETECTED, stroke=fs.GRID, strokeWidth=0.7).encode(**enc, tooltip=tip)
-    cells = base.transform_filter("isValid(datum.log10)").mark_rect().encode(
+    cells = base.transform_filter(alt.FieldGTPredicate(field=val, gt=0)).mark_rect().encode(
         **enc, tooltip=tip,
-        color=alt.Color("log10:Q", scale=alt.Scale(range=fs.RAMPS[d["ramp"]], interpolate="lab", domain=d["domain"],
-                                                     clamp=True),
-                        legend=alt.Legend(title=d["legend"], orient="bottom", direction="horizontal",
+        color=alt.Color(f"{val}:Q", scale=alt.Scale(type="log", range=fs.RAMPS[d["ramp"]], interpolate="lab",
+                                                    domain=d["domain"], clamp=True),
+                        legend=alt.Legend(title=f"{d['legend']}, log scale", orient="bottom", direction="horizontal",
+                                          values=fs.log_ticks(*d["domain"]), format="~g",
                                           gradientLength=160)))
     layers = [bg, cells]
     if df["hatched"].any():
@@ -224,8 +237,8 @@ def nonpareil(d):
         x=x, y=y, color=color, detail="kind:N", tooltip=tips,
         strokeDash=alt.StrokeDash("kind:N", scale=alt.Scale(domain=["observed", "model"], range=[[1, 0], [5, 3]]),
                                   legend=alt.Legend(title=None, orient="bottom")))
-    points = alt.Chart(f[f["kind"] == "sequenced"]).mark_point(filled=True, size=50).encode(
-        x=x, y=y, color=color, tooltip=tips)
+    points = alt.Chart(f[f["kind"] == "sequenced"]).mark_point(filled=True, size=70, opacity=1).encode(
+        x=x, y=y, color=color, tooltip=tips, **_shape(alt, d, samples))
     layers = [lines.add_params(zoom), points]
     rules = [{"y": 0.95, "color": fs.MUTED, "dash": [2, 2]}]
     if d.get("threshold"):
@@ -272,8 +285,8 @@ def arg_rarefaction(d):
         y = alt.Y("expected_richness:Q", title="expected genes reported")
         lines = alt.Chart(sub).mark_line(strokeWidth=1.6).encode(x=x, y=y, color=color, detail="sample:N",
                                                                  tooltip=tips)
-        points = alt.Chart(sub[sub["fraction"] >= 1]).mark_point(filled=True, size=50).encode(
-            x=x, y=y, color=color, tooltip=tips,
+        points = alt.Chart(sub[sub["fraction"] >= 1]).mark_point(filled=True, size=70, opacity=1).encode(
+            x=x, y=y, color=color, tooltip=tips, **_shape(alt, d, samples),
             stroke=alt.condition("datum.below_cutoff", alt.value(fs.LOW_DEPTH), alt.value("white")))
         if sel is not None:
             lines, points = lines.transform_filter(sel), points.transform_filter(sel)

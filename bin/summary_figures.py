@@ -4,6 +4,7 @@ figure (title, caption, report section, source data and, for the large figures, 
 Vega-Lite version, built by bin/summary_interactive.py for the HTML report)."""
 
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -12,9 +13,10 @@ import figure_style as fs
 
 fs.setup()
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.colors import ListedColormap  # noqa: E402
+from matplotlib.colors import ListedColormap, LogNorm  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
+from matplotlib.ticker import MaxNLocator  # noqa: E402
 
 from summary_args import METHOD_LABELS  # noqa: E402
 from summary_common import CPGE_LABEL, NA_NOT_RUN, strip_gtdb  # noqa: E402
@@ -56,104 +58,198 @@ def display_names(names):
     return [n if d in dup else d for n, d in zip(names, disp)]
 
 
-def low_legend(fw, hatch_label=None):
-    return fs.low_depth_handle(fw.min_pairs, hatch_label)
+def low_legend(fw, hatch_label=None, labels=True):
+    """labels: the samples are labelled, so the dagger of a low-depth one is in the figure."""
+    text = fs.low_depth_handle(fw.min_pairs, hatch_label).get_label()
+    return fs.HatchPatch(text if labels else text.replace(f"{fs.DAGGER} ", ""))
+
+
+def low_note(cols, low):
+    """The caption's list of low-depth samples, for a figure of more samples than it has labels for."""
+    names = [s for s in cols if s in low]
+    if not names or fs.sample_layout(len(cols))["labels"]:
+        return ""
+    more = f" and {len(names) - 20} more" if len(names) > 20 else ""
+    return (f" Above {fs.LABELS_UP_TO} samples only groups are labelled; the low-depth samples are "
+            f"{', '.join(names[:20])}{more}.")
+
+
+def one_sample_bars(fw, key, title, caption, data, shown, sample, domain, value_label, section, src, row_groups, pal,
+                    italic, hatched, empty):
+    """The rows of a heatmap as bars, for one sample: a single column of colours would say less. Counts on a linear
+    axis, other values on a log axis."""
+    v = data.iloc[:, 0].fillna(0).values
+    pos = v[v > 0]
+    counts = bool((pos == np.round(pos)).all())
+    lo = 0 if counts else 10 ** math.floor(math.log10(pos.min()) - 1e-9)
+    hi = pos.max() * 1.12 if counts else 10 ** math.ceil(math.log10(pos.max() * 1.05))
+    m = len(v)
+    fig, ax = plt.subplots(figsize=fs.figsize("one_half", m * 2.9 + 22), layout="constrained")
+    color = [pal[g] for g in row_groups] if row_groups is not None else fs.RAMPS[domain][5]
+    ax.barh(range(m), np.where(v > 0, v, lo) - lo, left=lo, color=color, height=0.72, ec=fs.INK, lw=fs.LW_THIN)
+    if counts:
+        ax.set_xlim(0, hi)
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
+    else:
+        ax.set_xscale("log")
+        ax.set_xlim(lo, hi)
+        fs.log_axis(ax.xaxis, lo, hi)
+    for i, x in enumerate(v):
+        text = empty if x <= 0 else f"{x:.0f}" if counts or x >= 100 else f"{x:.2g}"
+        ax.annotate(text, (max(x, lo), i), xytext=(2, 0), textcoords="offset points", va="center",
+                    fontsize=fs.SMALL_PT, color=fs.INK if x > 0 else fs.MUTED, annotation_clip=False)
+    ax.set_yticks(range(m), shown, fontstyle="italic" if italic else "normal")
+    ax.set_ylim(m - 0.5, -0.5)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xlabel(f"{value_label}{'' if counts else ', log scale'}: {sample}{' ' + fs.DAGGER if hatched else ''}")
+    if row_groups is not None:
+        names = list(dict.fromkeys(row_groups))
+        fs.legend(fig, [Patch(fc=pal[x], ec=fs.INK, lw=fs.LW_THIN, label=d)
+                        for x, d in zip(names, display_names(names))],
+                  loc="outside lower left", ncol=fs.legend_columns(display_names(names), "one_half", 4),
+                  handlelength=1.0, handleheight=0.8)
+    fw.save(fig, key, title, caption, src, section)
 
 
 def heatmap(fw, key, title, caption, mat, row_labels, cols, groups, low, hatch_cols, cbar_label, section,
             vmin=None, vmax=None, row_groups=None, row_group_title="", feature_name="feature", value_name="value",
-            italic=False, hatch_label=None, domain="arg"):
-    """log10 heatmap of mat (features x samples). Up to 60 samples they are columns, above that rows. Low-depth and
-    not-run samples (hatch_cols) are hatched; domain names the colour ramp (figure_style.RAMPS); row_groups (one label per feature, e.g. phylum) adds a colour strip
-    with its legend. Colour bar and key below the plot."""
+            italic=False, hatch_label=None, domain="arg", display=None, strip=None, empty="not detected",
+            hatched="", label_chars=42, ranked=False):
+    """Heatmap of mat (features x samples) on a log colour scale, the colour bar in the values' own unit. Up to 60
+    samples they are columns, above that rows; one sample is drawn as bars. Low-depth and not-run samples
+    (hatch_cols) are hatched; domain names the colour ramp (figure_style.RAMPS); row_groups (one label per feature,
+    e.g. phylum) adds a colour strip with its legend; strip = (labels, {label: colour}) does so without a column in
+    the source data; display: row labels of the figure, when they are not row_labels. Above MAX_ROWS the rows with the
+    highest values are drawn (ranked: the rows come in order of importance, and the first are drawn). The caption gets
+    the key of what was drawn: empty and hatched say what a cell without a colour and a hatched one mean. The source
+    data and the interactive version keep every row."""
     data = mat.reindex(columns=cols).apply(pd.to_numeric, errors="coerce").astype(float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        logd = np.where(data.values > 0, np.log10(data.values), np.nan)
-    if np.all(np.isnan(logd)):
+    if not (data > 0).any().any():
         return
-    m, n = logd.shape
-    lay = fs.sample_layout(n)
-    vertical = lay["vertical"]
-    ffs = fs.SMALL_PT if m <= 60 else 5
-    fcell = ffs * 0.3528 * 1.05
-    shown = [fs.clip_label(x, 36) for x in row_labels]
-    longest = max((len(x) for x in shown), default=4) * ffs * 0.3528 * 0.55  # feature label length, mm
-    width = fs.width_class(n) if not vertical and longest < 45 else "double"
-    slong = max((len(fs.label_text(s, low)) for s in cols), default=4) * (lay["fs"] or 5) * 0.3528 * 0.55
-    legend_mm = 14 + (4 * math.ceil(len(set(row_groups)) / 4) if row_groups is not None else 0)
-    if vertical:
-        h_mm = n * lay["cell_mm"] + longest + legend_mm + 10
-    else:
-        h_mm = m * fcell + (slong if lay["labels"] else 0) + legend_mm + (6 if any(groups) else 0) + 8
-    fig = plt.figure(figsize=fs.figsize(width, h_mm), layout="constrained")
-    strip = row_groups is not None
-    if vertical:
-        gs = fig.add_gridspec(2 if strip else 1, 1, height_ratios=[1.6, max(n * lay["cell_mm"], 20)] if strip else [1])
-    else:
-        gs = fig.add_gridspec(1, 2 if strip else 1, width_ratios=[1.6, 60] if strip else [1])
-    ax = fig.add_subplot(gs[-1, -1])
-    z = logd.T if vertical else logd
-    vmin = np.nanmin(logd) if vmin is None else vmin
-    vmax = np.nanmax(logd) if vmax is None else vmax
-    if vmin == vmax:
-        vmin, vmax = vmin - 0.5, vmax + 0.5
-    im = ax.imshow(np.ma.masked_invalid(z), aspect="auto", cmap=fs.ramp(domain), vmin=vmin, vmax=vmax,
-                   interpolation="nearest")
-    fs.hatch_samples(ax, cols, hatch_cols, m, "y" if vertical else "x")
-    fs.sample_ticks(ax, cols, low, "y" if vertical else "x", lay["fs"])
-    style = "italic" if italic else "normal"
-    if vertical:
-        ax.set_xticks(range(m), shown, rotation=90, fontsize=ffs, fontstyle=style)
-        ax.xaxis.tick_top()
-    else:
-        ax.set_yticks(range(m), shown, fontsize=ffs, fontstyle=style)
-    ax.tick_params(length=0)
-    for sp in ax.spines.values():
-        sp.set_visible(False)
-    fs.group_brackets(ax, cols, groups, "y" if vertical else "x")
-    if strip:
-        names = list(dict.fromkeys(row_groups))
-        pal = fs.category_colors(names)
-        idx = np.array([names.index(g) for g in row_groups])
-        sax = fig.add_subplot(gs[0, 0], sharex=ax if vertical else None, sharey=None if vertical else ax)
-        sax.imshow(idx[None, :] if vertical else idx[:, None], aspect="auto", interpolation="nearest",
-                   cmap=ListedColormap([pal[x] for x in names]), vmin=-0.5, vmax=len(names) - 0.5)
-        sax.axis("off")
-    heat_mm = fs.WIDTH_MM[width] - (0 if vertical else longest + 8)  # about the width of the heatmap itself
-    handles = [Patch(fc=fs.NOT_DETECTED, ec=fs.MUTED, lw=fs.LW_THIN, label="not detected")]
-    if hatch_cols:
-        handles.append(low_legend(fw, hatch_label))
-    if strip:
-        # one legend: the strip's groups, then the key (two legends side by side overlap on a narrow figure)
-        handles = [Patch(color=pal[x], label=d) for x, d in zip(names, display_names(names))] + handles
-        fs.legend(fig, handles, title=row_group_title or None, loc="outside lower left", ncol=4,
-                   handlelength=1.0, handleheight=0.8, columnspacing=0.8, alignment="left")
-    cb = fig.colorbar(im, ax=ax, location="bottom", shrink=1.0 if heat_mm < 60 else 0.45, aspect=25,
-                      pad=0.01, anchor=(0, 1))
-    cb.set_label(cbar_label, fontsize=fs.SMALL_PT)
-    cb.ax.tick_params(labelsize=fs.SMALL_PT, width=0.4, length=1.5)
-    cb.outline.set_linewidth(0.4)
-    if not strip:
-        fs.legend(fig, handles, loc="outside lower right", ncol=len(handles), handlelength=1.2,
-                   handleheight=0.8, columnspacing=0.8)
     long = data.copy()
     long.index = list(row_labels)
     long.index.name = feature_name
     src = long.reset_index().melt(id_vars=feature_name, var_name="sample", value_name=value_name)
-    gmap = dict(zip(cols, groups))
-    src.insert(1, "group", src["sample"].map(gmap))
+    src.insert(1, "group", src["sample"].map(dict(zip(cols, groups))))
     src["low_depth"] = src["sample"].isin(low)
     src["hatched"] = src["sample"].isin(hatch_cols)
-    if strip:
+    if row_groups is not None:
         disp = dict(zip(dict.fromkeys(row_groups), display_names(list(dict.fromkeys(row_groups)))))
         src["row_group"] = src[feature_name].map(dict(zip(row_labels, [disp[g] for g in row_groups])))
-    src = src[[feature_name, "sample", "group", "low_depth", "hatched"] + (["row_group"] if strip else [])
-              + [value_name]]
-    fw.save(fig, key, title, caption, src, section,
-            {"kind": "heatmap", "frame": src, "feature": feature_name, "value": value_name,
-             "features": list(row_labels), "samples": list(cols), "groups": list(groups), "low": sorted(low),
-             "ramp": domain, "domain": [float(vmin), float(vmax)], "legend": cbar_label, "row_group": "row_group" if strip else None,
-             "row_group_title": row_group_title, "italic": italic})
+    src = src[[feature_name, "sample", "group", "low_depth", "hatched"]
+              + (["row_group"] if row_groups is not None else []) + [value_name]]
+    shown = list(display if display is not None else row_labels)
+    sgroups, pal = strip if strip else (row_groups, None)
+    if sgroups is not None and pal is None:
+        pal = fs.category_colors(list(dict.fromkeys(sgroups)))
+    lowest, highest = float(data[data > 0].min().min()), float(data.max().max())
+    vmin = math.log10(lowest) if vmin is None else vmin
+    vmax = math.log10(highest) if vmax is None else vmax
+    if vmax - vmin < 0.3:
+        vmin, vmax = vmin - 0.15, vmax + 0.15
+    interactive = {"kind": "heatmap", "frame": src, "feature": feature_name, "value": value_name,
+                   "features": list(row_labels), "samples": list(cols), "groups": list(groups), "low": sorted(low),
+                   "domain": [10 ** float(vmin), 10 ** float(vmax)], "legend": cbar_label, "ramp": domain,
+                   "row_group": "row_group" if row_groups is not None else None,
+                   "row_group_title": row_group_title, "italic": italic}
+    n = len(cols)
+    has_empty = not (data.drop(columns=[c for c in cols if c in hatch_cols]) > 0).all().all()
+    if n > 1:
+        caption += (" Colour: log scale" + (f"; white: {empty}" if has_empty else "") + (f"; hatched: {hatched}" if hatched and hatch_cols else "")
+                    + (f"; {fs.DAGGER} and red labels: low-depth samples" if low and fs.sample_layout(n)["labels"]
+                       else "") + "." + low_note(cols, low))
+    elif hatched and hatch_cols:
+        caption += f" {hatched[0].upper()}{hatched[1:]}."
+    if len(data) > fs.MAX_ROWS:
+        keep = (np.arange(fs.MAX_ROWS) if ranked else
+                np.sort(np.argsort(-data.max(axis=1).fillna(0).values, kind="stable")[:fs.MAX_ROWS]))
+        caption += (f" Only {'the first' if ranked else 'the'} {fs.MAX_ROWS} rows"
+                    f"{'' if ranked else ' with the highest values'} are drawn; the source data hold all {len(data)}.")
+        data, shown = data.iloc[keep], [shown[i] for i in keep]
+        sgroups = [sgroups[i] for i in keep] if sgroups is not None else None
+    shown = [fs.clip_label(x, label_chars) for x in shown]
+    m = len(data)
+    if n == 1:
+        one_sample_bars(fw, key, title, caption, data, shown, cols[0], domain, cbar_label, section, src,
+                        sgroups, pal, italic, cols[0] in hatch_cols, empty.split(",")[0])
+        return
+    lay = fs.sample_layout(n)
+    vertical = lay["vertical"]
+    pt = fs.SMALL_PT * 0.3528
+    longest = max((len(x) for x in shown), default=4) * pt * 0.52  # feature label length, mm
+    width = "double" if vertical or n > 14 else "one_half" if longest > 26 or n > 8 else "single"
+    slong = max((len(fs.label_text(s, low)) for s in cols), default=4) * pt * 0.55 if lay["labels"] else 0
+    names = list(dict.fromkeys(sgroups)) if sgroups is not None else []
+    keys = display_names(names) + ([empty.split(",")[0]] if has_empty else []) \
+        + ([low_legend(fw, hatch_label).get_label()] if hatch_cols else [])
+    ncol = fs.legend_columns(keys, width, 4 if width != "single" else 3)
+    legend_mm = 13 + 3.2 * math.ceil((len(names) + 1 + bool(hatch_cols)) / ncol) + (3 if row_group_title else 0)
+    if vertical:
+        h_mm = n * lay["cell_mm"] + longest + legend_mm + 6
+    else:
+        h_mm = m * pt * 1.2 + slong + legend_mm + (5 if any(groups) else 0) + 4
+    fig = plt.figure(figsize=fs.figsize(width, h_mm), layout="constrained")
+    if vertical:
+        gs = fig.add_gridspec(2 if names else 1, 1, height_ratios=[2, max(n * lay["cell_mm"], 20)] if names else [1])
+    else:
+        gs = fig.add_gridspec(1, 2 if names else 1, width_ratios=[2, fs.WIDTH_MM[width] - longest - 4] if names else [1])
+    ax = fig.add_subplot(gs[-1, -1])
+    z = np.ma.masked_invalid(data.where(data > 0).values.T if vertical else data.where(data > 0).values)
+    im = ax.imshow(z, aspect="auto", cmap=fs.ramp(domain), norm=LogNorm(10 ** vmin, 10 ** vmax, clip=True),
+                   interpolation="nearest")
+    if not vertical or lay["cell_mm"] >= 1.5:
+        fs.cell_grid(ax, *((m, n) if vertical else (n, m)))
+    fs.hatch_samples(ax, cols, hatch_cols, m, "y" if vertical else "x")
+    fs.sample_ticks(ax, cols, low, "y" if vertical else "x", lay["fs"])
+    style = "italic" if italic else "normal"
+    if names:
+        idx = np.array([names.index(g) for g in sgroups])
+        sax = fig.add_subplot(gs[0, 0], sharex=ax if vertical else None, sharey=None if vertical else ax)
+        sax.imshow(idx[None, :] if vertical else idx[:, None], aspect="auto", interpolation="nearest",
+                   cmap=ListedColormap([pal[x] for x in names]), vmin=-0.5, vmax=len(names) - 0.5)
+        for sp in sax.spines.values():
+            sp.set_visible(False)
+        sax.tick_params(length=0, labelbottom=False, labelleft=False, bottom=False)
+        for i in np.flatnonzero(np.diff(idx)):  # a white gap between two groups: told apart without their colour
+            (sax.axvline if vertical else sax.axhline)(i + 0.5, color="white", lw=1.4)
+            (ax.axvline if vertical else ax.axhline)(i + 0.5, color=fs.MUTED, lw=0.5, zorder=3.5)
+    lax = sax if names else ax  # the labels stand outside the strip
+    if vertical:
+        lax.set_xticks(range(m), shown, rotation=90, fontsize=fs.SMALL_PT, fontstyle=style)
+        lax.tick_params(axis="x", top=False, labeltop=True, labelbottom=False, length=0)
+        if names:
+            ax.tick_params(labelbottom=False, bottom=False)
+    else:
+        lax.set_yticks(range(m), shown, fontsize=fs.SMALL_PT, fontstyle=style)
+        lax.tick_params(axis="y", labelleft=True)
+        if names:
+            ax.tick_params(labelleft=False)
+    ax.tick_params(length=0)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    fs.group_brackets(ax, cols, groups, "y" if vertical else "x", separator=fs.INK)
+    cb = fig.colorbar(im, ax=ax, location="bottom", shrink=0.45 if width == "double" else 0.8, aspect=25,
+                      pad=max(0.02, 3 / h_mm),  # 3 mm: the sample labels of a figure of one or two rows need it
+                      anchor=(0, 1))
+    ticks = fs.log_ticks(10 ** vmin, 10 ** vmax)
+    labels = [fs.number_label(t) for t in ticks]
+    if ticks and lowest < 10 ** vmin * 0.999 and abs(math.log10(ticks[0]) - vmin) < 1e-6:
+        labels[0] = "\u2264" + labels[0]
+    cb.set_ticks(ticks, labels=labels)
+    cb.minorticks_off()
+    cb.set_label(f"{cbar_label}, log scale", fontsize=fs.SMALL_PT)
+    cb.ax.tick_params(labelsize=fs.SMALL_PT, width=0.4, length=1.5)
+    cb.outline.set_linewidth(0.4)
+    handles = [Patch(fc=pal[x], ec="none", label=d) for x, d in zip(names, display_names(names))]
+    if has_empty:
+        handles.append(Patch(fc="white", ec=fs.MUTED, lw=fs.LW_THIN, label=empty.split(",")[0]))
+    if hatch_cols:
+        handles.append(low_legend(fw, hatch_label, lay["labels"]))
+    if handles:
+        fs.legend(fig, handles, title=row_group_title or None, loc="outside lower left",
+                  ncol=ncol, handlelength=1.1, handleheight=0.8, columnspacing=0.9,
+                  alignment="left")
+    fw.save(fig, key, title, caption, src, section, interactive)
 
 
 def plain_label(text):
@@ -202,8 +298,8 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
         panel_mm = max(5, fs.WIDTH_MM[width] - names_mm - 12) * ratios[1] / sum(ratios)
         per_decade = panel_mm / math.log10(xlim[1] / xlim[0])
         mark_rows = label_rows([math.log10(m) * per_decade for m in depth_marks],
-                               [len(fs.short_count(m)) * 5 * 0.3528 * 0.65 for m in depth_marks])
-    h_mm = n * lay["cell_mm"] + 26 + (4 + 2.3 * max(mark_rows) if depth_marks else 0)
+                               [len(fs.short_count(m)) * fs.SMALL_PT * 0.3528 * 0.65 for m in depth_marks])
+    h_mm = n * lay["cell_mm"] + 26 + (4 + 2.7 * max(mark_rows) if depth_marks else 0)
     fig, axes = plt.subplots(1, len(ratios), figsize=fs.figsize(width, h_mm), sharey=True, layout="constrained",
                              gridspec_kw={"width_ratios": ratios})
     y = np.arange(n)
@@ -212,7 +308,7 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
     left = np.zeros(n)
     for vals, lab, col in parts:
         v = np.nan_to_num(vals)
-        a1.barh(y, v, left=left, color=col, label=lab, height=0.8, lw=0)
+        a1.barh(y, v, left=left, color=col, label=lab, height=0.8, ec="white", lw=fs.LW_THIN)
         left += v
     a1.set_xlim(0, 100)
     a1.set_xlabel("% of raw read pairs")
@@ -231,8 +327,8 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
         a2.axvline(min_pairs, color=fs.LOW_DEPTH, ls="--", lw=0.6)
     for mark, row in zip(depth_marks, mark_rows):
         a2.axvline(mark, color=fs.MUTED, ls=":", lw=0.6)
-        a2.annotate(fs.short_count(mark), (mark, 1.0), xycoords=a2.get_xaxis_transform(), xytext=(0, 1 + 6.5 * row),
-                    textcoords="offset points", color=fs.MUTED, fontsize=5, va="bottom", ha="center",
+        a2.annotate(fs.short_count(mark), (mark, 1.0), xycoords=a2.get_xaxis_transform(), xytext=(0, 1 + 7.5 * row),
+                    textcoords="offset points", color=fs.MUTED, fontsize=fs.SMALL_PT, va="bottom", ha="center",
                     annotation_clip=False)
     a2.set_xlabel("clean read pairs (log scale)")
     if has_cls:
@@ -248,7 +344,7 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
     fs.group_brackets(axes[-1], cols, groups, "y", separator=None, offset=0.03)
     handles, labels = a1.get_legend_handles_labels()
     if low:
-        h = low_legend(fw)
+        h = low_legend(fw, labels=bool(lay["labels"]))
         handles.append(h)
         labels.append(h.get_label() + " (dashed line)")
     fs.legend(fig, handles, labels=labels, loc="outside lower center", ncol=4 if width == "double" else 2, handlelength=1.2,
@@ -263,8 +359,9 @@ def fig_qc(fw, qc, cols, groups, low, min_pairs, depth_marks=(), show_classified
         if depth_marks else ""
     fw.save(fig, "qc_read_fate", "Read fate per sample",
             "Left: share of raw read pairs kept (clean), removed as host or contaminant, and removed by read QC. "
-            f"{'Middle' if show_classified else 'Right'}: clean read pairs (log scale); the dashed line is the low-depth cutoff ({min_pairs:,} pairs), "
-            f"and hatched bars and {fs.DAGGER} labels mark samples below it{marks}."
+            f"{'Middle' if show_classified else 'Right'}: clean read pairs (log scale); the dashed line is the low-depth "
+            f"cutoff ({min_pairs:,} pairs), "
+            f"and hatched bars{f' and {fs.DAGGER} labels' if lay['labels'] else ''} mark samples below it{marks}." + low_note(cols, low)
             + (" Right: % of reads the taxonomic profiler classified." if has_cls else ""),
             src, "overview", {"kind": "read_fate", "frame": src, "samples": list(cols), "groups": list(groups),
                         "low": sorted(low), "min_pairs": min_pairs, "depth_marks": depth_marks,
@@ -320,10 +417,8 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
         heatmap(fw, key, f"{rank} relative abundance ({profile_words(label)})",
                 f"Union of each sample's {per_sample} most abundant {rank.lower()} taxa ({len(taxa)} row"
                 f"{'s' if len(taxa) != 1 else ''}), so every sample's dominant taxa are shown, grouped by "
-                f"{phylum_label.lower()} (colour strip, largest group first) and alphabetical within each. Colour: "
-                f"log10 relative abundance (%); white: not detected; {fs.DAGGER} and red labels: low-depth "
-                "samples.",
-                wide.loc[taxa], display_names(taxa), cols, groups, low, set(), "log10 relative abundance (%)",
+                f"{phylum_label.lower()} (colour strip, largest group first) and alphabetical within each.",
+                wide.loc[taxa], display_names(taxa), cols, groups, low, set(), "relative abundance (%)",
                 section, vmin=-2, vmax=2, row_groups=phyla, row_group_title=phylum_label,
                 feature_name=rank.lower(), value_name="relative_abundance_pct", italic=True, domain="taxonomy")
     if ge not in named:
@@ -339,17 +434,20 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
     n = len(cols)
     lay = fs.sample_layout(n)
     width = fs.width_class(n)
-    fig, ax = plt.subplots(figsize=fs.figsize(width, n * lay["cell_mm"] + 22 + 3 * math.ceil(len(taxa) / 3)),
-                           layout="constrained")
     names = display_names(taxa)
+    ncol = fs.legend_columns(names + ["Other"], width, 3)
+    fig, ax = plt.subplots(figsize=fs.figsize(width, n * lay["cell_mm"] + 22 + 3 * math.ceil(len(taxa) / ncol)),
+                           layout="constrained")
     pal = fs.category_colors(names + ["Other"])
     y = np.arange(n)
     left = np.zeros(n)
     for t, disp in zip(taxa, names):
-        ax.barh(y, plot.loc[t].values, left=left, color=pal[disp], height=0.85, label=disp, lw=0)
+        ax.barh(y, plot.loc[t].values, left=left, color=pal[disp], height=0.85, label=disp, ec="white",
+                lw=fs.LW_THIN)
         left += plot.loc[t].values
     if has_other:
-        ax.barh(y, other.values, left=left, color=pal["Other"], height=0.85, label="Other", lw=0)
+        ax.barh(y, other.values, left=left, color=pal["Other"], height=0.85, label="Other", ec="white",
+                lw=fs.LW_THIN)
     ax.set_xlim(0, 100)
     ax.set_ylim(n - 0.5, -0.5)
     ax.set_xlabel("relative abundance (%)")
@@ -358,7 +456,7 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
     for g, a, b in fs.group_spans(cols, groups)[1:] if any(groups) else []:
         ax.axhline(a - 0.5, color="white", lw=0.8)
     fs.group_brackets(ax, cols, groups, "y", separator=None, offset=0.02)
-    leg = fig.legend(loc="outside lower center", ncol=3, handlelength=1.0, handleheight=0.8, columnspacing=0.8)
+    leg = fig.legend(loc="outside lower center", ncol=ncol, handlelength=1.0, handleheight=0.8, columnspacing=0.8)
     for t in leg.get_texts():
         if t.get_text() != "Other":
             t.set_fontstyle("italic")
@@ -375,7 +473,7 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
             f"{'taxon is' if len(taxa) == 1 else 'taxa are'} the union of "
             f"each sample's 3 most abundant (at most 12, by maximum abundance), each with one colour; {rest}. "
             f"Unlike the log-scale heatmap, the bars show proportions: which {ge.lower()} dominates a "
-            "sample and how much of the community the named taxa cover.", src, section)
+            "sample and how much of the community the named taxa cover." + low_note(cols, low), src, section)
 
 
 def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, ani_interval=True, profiler=None):
@@ -436,8 +534,13 @@ def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, ani_interval=True, pr
             "taxon's source). Dot area scales with log abundance."
             + (" Hollow dots: sylph's ANI interval reaches below 95 %, so the species-level call is uncertain."
                if ani_interval else "")
-            + " Low abundance can be index hopping or a related strain.", pd.DataFrame(rows),
+            + " Low abundance can be index hopping or a related strain." + low_note(cols, low), pd.DataFrame(rows),
             f"taxonomy_{profiler}" if profiler else "taxonomy")
+
+
+def gene_label(g):
+    """A CARD gene name as a figure shows it: 'vanH gene in vanB cluster' is 'vanH (vanB cluster)'."""
+    return re.sub(r"^(\S+) gene in (\S+) cluster$", r"\1 (\2 cluster)", str(g))
 
 
 def fig_args(fw, arg, tables, samples, cols, groups, low, status, top_n, method="K-MARVEL"):
@@ -453,12 +556,15 @@ def fig_args(fw, arg, tables, samples, cols, groups, low, status, top_n, method=
         labels = [f"{g} [T{int(gene.at[g, 'tier'])}]" for g in rows]
         best = " (its best-supported allele)" if method == "K-MARVEL" else " (summed over its CARD terms)"
         heatmap(fw, "arg_priority_heatmap", "Acquired ARGs: tier 1 and the most prevalent tier 2 genes",
-                "log10 RPKM (supporting read pairs per kb of reference gene per million clean read pairs), one "
+                "RPKM (supporting read pairs per kb of reference gene per million clean read pairs), one "
                 f"value per gene{best}, from {method}; every tier 1 gene found, then the tier 2 genes found in the "
-                f"most samples (at most {top_n} rows). White: not detected; hatched: low depth or {method} not run, "
-                "where 'not detected' means unknown.",
-                num.loc[rows], labels, cols, groups, low, hatch, "log10 RPKM", "args",
-                feature_name="gene", value_name="rpkm", hatch_label=f"{fs.DAGGER} low depth or not run")
+                f"most samples (at most {top_n} rows).",
+                num.loc[rows], labels, cols, groups, low, hatch, "RPKM", "args",
+                feature_name="gene", value_name="rpkm", hatch_label=f"{fs.DAGGER} low depth or not run",
+                hatched=f"low depth or {method} not run, where 'not detected' means unknown", ranked=True,
+                display=[gene_label(g) for g in rows],
+                strip=([f"tier {int(gene.at[g, 'tier'])}" for g in rows],
+                       {f"tier {t}": c for t, c in fs.TIERS.items()}))
     dc = tables.get("arg_drug_class_rpkm")
     if dc is not None and not dc.empty and "acquired (tiers 1-2)" in dc.index.get_level_values(0):
         acq = dc.xs("acquired (tiers 1-2)", level="tier_group")
@@ -467,9 +573,9 @@ def fig_args(fw, arg, tables, samples, cols, groups, low, status, top_n, method=
             acqn = acqn.loc[acqn.max(axis=1).sort_values(ascending=False, kind="stable").index]
             heatmap(fw, "arg_drug_class_heatmap", "Acquired ARG abundance by drug class",
                     "Sum of the RPKM of the acquired genes (tiers 1-2) conferring resistance to each class. A gene "
-                    "that confers resistance to several classes counts in each, so the rows are not additive. White: "
-                    "not detected; hatched: low depth or not run.",
-                    acqn, list(acqn.index), cols, groups, low, hatch, "log10 RPKM", "args",
+                    "that confers resistance to several classes counts in each, so the rows are not additive.",
+                    acqn, list(acqn.index), cols, groups, low, hatch, "RPKM", "args",
+                    hatched="low depth or not run",
                     feature_name="drug_class", value_name="rpkm", hatch_label=f"{fs.DAGGER} low depth or not run")
     if "clean_pairs" not in samples:
         return
@@ -480,23 +586,28 @@ def fig_args(fw, arg, tables, samples, cols, groups, low, status, top_n, method=
     ran = [s for s in cols if status[s] != NA_NOT_RUN]
     if not ran:
         return
-    fig, axes = plt.subplots(1, 2, figsize=fs.figsize("single", 48), layout="constrained")
-    c = [fs.LOW_DEPTH if s in low else fs.CATEGORY[0] for s in ran]
-    axes[0].scatter(depth[ran], n_genes[ran], c=c, s=6, lw=0)
+    fig, axes = plt.subplots(1, 2, figsize=fs.figsize("one_half", 54), layout="constrained")
+    kinds = [("sample", [s for s in ran if s not in low], fs.CATEGORY[0], "o"),
+             ("low depth", [s for s in ran if s in low], fs.LOW_DEPTH, "^")]
+    rpkm = load.fillna(0) + 1e-3
+    for name, some, color, marker in kinds:
+        axes[0].scatter(depth[some], n_genes[some], color=color, marker=marker, s=12, lw=0, label=name)
+        axes[1].scatter(depth[some], rpkm[some], color=color, marker=marker, s=12, lw=0)
     axes[0].set_ylabel("distinct acquired genes")
-    # a log axis has no 0: a sample without an acquired gene is drawn at 0.001, and the caption says so (R5-10)
-    zero = int((load[ran].fillna(0) == 0).sum())  # every sample drawn at 0.001 (no acquired gene, or calls without an RPKM)
-    axes[1].scatter(depth[ran], load[ran].fillna(0) + 1e-3, c=c, s=6, lw=0)
+    axes[0].yaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
+    # a log axis has no 0: a sample without an acquired gene, or whose calls have no RPKM, is drawn at 0.001, and the
+    # caption says so (R5-10)
+    zero = int((load[ran].fillna(0) == 0).sum())
     axes[1].set_yscale("log")
-    axes[1].set_ylabel("total acquired RPKM (log)")
+    fs.log_axis(axes[1].yaxis, *axes[1].get_ylim())
+    axes[1].set_ylabel("total acquired RPKM (log scale)")
     for ax in axes:
         ax.set_xscale("log")
-        fs.count_axis(ax, 4)
-        ax.set_xlabel("clean read pairs (log)")
+        fs.count_axis(ax, 5)
+        ax.set_xlabel("clean read pairs (log scale)")
     if low:
-        fig.legend(handles=[Line2D([], [], ls="", marker="o", markersize=2.5, color=fs.CATEGORY[0], label="sample"),
-                            Line2D([], [], ls="", marker="o", markersize=2.5, color=fs.LOW_DEPTH,
-                                   label=f"low depth ({fs.DAGGER})")], loc="outside lower center", ncol=2)
+        fig.legend(handles=[Line2D([], [], ls="", marker=marker, markersize=3.5, mew=0, color=color, label=name)
+                            for name, _, color, marker in kinds], loc="outside lower center", ncol=2)
     src = pd.DataFrame({"sample": ran, "group": [groups[cols.index(s)] for s in ran],
                         "low_depth": [s in low for s in ran], "clean_pairs": depth[ran].values,
                         "acquired_genes": n_genes[ran].values, "acquired_rpkm": load[ran].fillna(0).values})
@@ -504,12 +615,10 @@ def fig_args(fw, arg, tables, samples, cols, groups, low, status, top_n, method=
             "Acquired genes (tiers 1-2) per sample against its clean read pairs. If the number of genes found rises "
             "with depth (left), shallow samples under-report ARGs: compare presence and absence only between samples "
             "of similar depth. Total RPKM (right) is normalised to depth and plotted as RPKM + 0.001, so a sample "
-            "with total RPKM 0 (no acquired gene, or calls without an RPKM) sits at 0.001" + (f" ({zero} here)" if zero else "")
-            + "; the source data hold the unshifted values. Red: below the low-depth threshold.",
+            "with total RPKM 0 (no acquired gene, or calls without an RPKM) sits at 0.001"
+            + (f" ({zero} here)" if zero else "")
+            + "; the source data hold the unshifted values. Red triangles: below the low-depth threshold.",
             src, "args")
-
-
-TIER_COLORS = fs.TIERS
 
 
 def fig_method_upset(fw, comp, gene_sets, methods):
@@ -523,7 +632,7 @@ def fig_method_upset(fw, comp, gene_sets, methods):
     combos = sorted(inter, key=lambda c: (-len(inter[c]), -len(c)))
     names = [METHOD_LABELS.get(m, m) for m in methods]
     nc = len(combos)
-    fig = plt.figure(figsize=fs.figsize("single", 55 + 4 * len(methods)), layout="constrained")
+    fig = plt.figure(figsize=fs.figsize("one_half", 55 + 4 * len(methods)), layout="constrained")
     gs = fig.add_gridspec(2, 2, width_ratios=[1, max(1.6, 0.7 * nc)], height_ratios=[3, 0.3 * len(methods) + 0.2])
     bar = fig.add_subplot(gs[0, 1])
     dots = fig.add_subplot(gs[1, 1], sharex=bar)
@@ -536,7 +645,8 @@ def fig_method_upset(fw, comp, gene_sets, methods):
             rows.append({"methods": " + ".join(METHOD_LABELS.get(m, m) for m in methods if m in c), "tier": t,
                          "genes": int(v)})
         if h.any():
-            bar.bar(range(nc), h, bottom=bottom, color=TIER_COLORS[t], width=0.6, label=f"tier {t}", lw=0)
+            bar.bar(range(nc), h, bottom=bottom, color=fs.TIERS[t], width=0.62, label=f"tier {t}", ec=fs.INK,
+                    lw=fs.LW_THIN)
             bottom += h
     for x, total in enumerate(bottom):
         bar.text(x, total, f"{int(total)}", ha="center", va="bottom", fontsize=fs.SMALL_PT)
@@ -591,19 +701,19 @@ def fig_method_by_category(fw, comp, methods):
     flags["below"] = comp.groupby("gene")["rgi_below_cutoff"].any() if "rgi_below_cutoff" in comp else False
     flags["label"] = "T" + flags["tier"].astype(str) + " " + flags["category"]
     allm = flags[methods].all(axis=1)
-    parts = [(" + ".join(METHOD_LABELS.get(m, m) for m in methods), allm, fs.MUTED, None)]
+    parts = [(" + ".join(METHOD_LABELS.get(m, m) for m in methods), allm, fs.MUTED, False)]
     if len(methods) > 2:
         # with ARGs-OAP beside the two CARD methods: genes two of the three found
         some = (flags[methods].sum(axis=1) > 1) & ~allm
-        parts.append(("two of the methods", some, fs.OTHER, None))
-    colors = [fs.CATEGORY[0], fs.CATEGORY[1], fs.CATEGORY[2], fs.CATEGORY[3]]
+        parts.append(("two of the methods", some, fs.OTHER, False))
+    colors = fs.CATEGORY
     for i, m in enumerate(methods):
         only = flags[m] & ~flags[[x for x in methods if x != m]].any(axis=1)
         if m == "kmarvel" and "rgi" in methods:
-            parts.append((f"{METHOD_LABELS[m]} only, RGI below cutoff", only & flags["below"], colors[i], "////"))
-            parts.append((f"{METHOD_LABELS[m]} only, RGI no reads", only & ~flags["below"], colors[i], None))
+            parts.append((f"{METHOD_LABELS[m]} only, RGI below cutoff", only & flags["below"], colors[i], True))
+            parts.append((f"{METHOD_LABELS[m]} only, RGI no reads", only & ~flags["below"], colors[i], False))
         else:
-            parts.append((f"{METHOD_LABELS.get(m, m)} only", only, colors[i], None))
+            parts.append((f"{METHOD_LABELS.get(m, m)} only", only, colors[i], False))
     cats = flags.groupby("label").agg(tier=("tier", "first"), n=("tier", "size"))
     cats = cats.sort_values(["tier", "n"], ascending=[True, False])
     labels = list(cats.index)
@@ -611,24 +721,30 @@ def fig_method_by_category(fw, comp, methods):
     fig, ax = plt.subplots(figsize=fs.figsize("double", n * 2.6 + 24), layout="constrained")
     left = np.zeros(n)
     rows = []
-    for name, mask, color, hatch in parts:
+    handles = []
+    for name, mask, color, hatched in parts:
         vals = np.array([int((mask & (flags["label"] == lab)).sum()) for lab in labels])
         rows += [{"category": lab, "found_by": name, "genes": int(v)} for lab, v in zip(labels, vals)]
         # an empty part is not drawn: its outline would look like a count; the part keeps its legend entry
-        ax.barh(range(n), np.where(vals > 0, vals, np.nan), left=left, color=color if hatch is None else "white",
-                edgecolor=color, hatch=hatch, label=name, height=0.7, lw=0.5 if hatch else 0)
+        face = fs.tint(color) if hatched else color
+        ax.barh(range(n), np.where(vals > 0, vals, np.nan), left=left, color=face, height=0.7, ec="white",
+                lw=fs.LW_THIN)
+        if hatched:
+            for i in np.flatnonzero(vals):
+                fs.hatch(ax, left[i], left[i] + vals[i], i - 0.35, i + 0.35)
+        handles.append(fs.HatchPatch(name, face) if hatched else Patch(fc=face, label=name))
         left += vals
     ax.set_yticks(range(n), [plain_label(x) for x in labels])
-    for lab, t in zip(ax.get_yticklabels(), cats["tier"]):
-        lab.set_color(TIER_COLORS[t] if t < 3 else fs.MUTED)
+    for i in np.flatnonzero(np.diff(cats["tier"].values)):  # a line between two tiers
+        ax.axhline(i + 0.5, color=fs.MUTED, lw=0.5)
     ax.tick_params(axis="y", length=0)
     ax.set_ylim(n - 0.5, -0.5)
     ax.set_xlabel("distinct genes")
-    fig.legend(loc="outside lower center", ncol=len(parts), handlelength=1.2, columnspacing=1.0)
+    fs.legend(fig, handles, loc="outside lower center", ncol=len(parts), handlelength=1.2, columnspacing=1.0)
     fw.save(fig, "arg_method_by_category", "ARG method agreement by tier and category",
             "Distinct genes per reporting tier and category, split by which methods found them in at least one "
             "sample.[[kmarvel&rgi| Hatched: K-MARVEL calls where RGI had reads below the coverage cutoff (partial "
-            "coverage, not absence).]] Category labels are coloured by tier." + ARGS_OAP_NOTE * ("args_oap" in methods),
+            "coverage, not absence).]] T1 to T4: the reporting tier, with a line between two tiers." + ARGS_OAP_NOTE * ("args_oap" in methods),
             pd.DataFrame(rows), "compare")
 
 
@@ -642,11 +758,11 @@ def fig_sarg(fw, mat, cols, groups, low, hatch):
         return
     num = num.loc[num.max(axis=1).sort_values(ascending=False, kind="stable").index]
     heatmap(fw, "arg_sarg_type_heatmap", "ARGs-OAP (SARG): resistance gene copies per cell by type",
-            "log10 copies per cell: SARG copies (reads weighted by the share of the reference they cover) summed "
-            "per type, divided by the ARGs-OAP cell estimate; types ordered by their highest value. "
-            "White: not detected; hatched: low depth, ARGs-OAP not run or no cell estimate.",
-            num, [str(t).replace("_", " ") for t in num.index], cols, groups, low, hatch, "log10 copies per cell",
+            "Copies per cell: SARG copies (reads weighted by the share of the reference they cover) summed "
+            "per type, divided by the ARGs-OAP cell estimate; types ordered by their highest value.",
+            num, [str(t).replace("_", " ") for t in num.index], cols, groups, low, hatch, "copies per cell",
             "sarg", feature_name="sarg_type", value_name="copies_per_cell",
+            hatched="low depth, ARGs-OAP not run or no cell estimate",
             hatch_label=f"{fs.DAGGER} low depth, not run or not normalised")
 
 
@@ -663,14 +779,14 @@ def fig_metal_biocide_reads(fw, long, cols, groups, low, hatch):
     if mat.empty:
         return
     heatmap(fw, "metal_biocide_read_heatmap", "Metal and biocide resistance genes in the reads, by compound",
-            "log10 copies per cell (ARGs-OAP on the metal / biocide proteins of PanRes), summed over the genes of "
+            "Copies per cell (ARGs-OAP on the metal / biocide proteins of PanRes), summed over the genes of "
             "each compound. A gene with several compounds counts in full under each, so rows do not add up to the "
             "class totals. Antimicrobial drug classes are not shown: they come from multidrug pumps that PanRes "
-            "also types as biocide, which still count under their biocide compound. White: not detected; hatched: "
-            "not run on the sample, or ARGs-OAP could not normalise it.",
-            mat, [compound_label(c) for c in mat.index], cols, groups, low, hatch, "log10 copies per cell",
+            "also types as biocide, which still count under their biocide compound.",
+            mat, [compound_label(c) for c in mat.index], cols, groups, low, hatch, "copies per cell",
             "metal_biocide", row_groups=row_groups, row_group_title="", feature_name="compound",
-            value_name="copies_per_cell", hatch_label="not run or not normalised")
+            value_name="copies_per_cell", hatch_label="not run or not normalised",
+            hatched="not run on the sample, or ARGs-OAP could not normalise it")
 
 
 def fig_metal_biocide_contigs(fw, contig):
@@ -685,13 +801,13 @@ def fig_metal_biocide_contigs(fw, contig):
     mat, row_groups = res
     cols = list(dict.fromkeys(df["_asm"]))
     heatmap(fw, "metal_biocide_contig_heatmap", "Metal and biocide resistance genes on the contigs, by compound",
-            "log10 number of genes per compound and assembly (AMRFinderPlus stress genes and hits on PanRes). A "
+            "Number of genes per compound and assembly (AMRFinderPlus stress genes and hits on PanRes). A "
             "gene with several compounds counts under each; antimicrobial drug classes are not shown. Only "
-            "assemblies with a gene are drawn. White: no gene. Gene counts depend on how much of each community was "
+            "assemblies with a gene are drawn. Gene counts depend on how much of each community was "
             "assembled: compare assemblies with care. In the source data the column sample holds the assembly.",
-            mat, [compound_label(c) for c in mat.index], cols, [""] * len(cols), set(), set(), "log10 genes",
+            mat, [compound_label(c) for c in mat.index], cols, [""] * len(cols), set(), set(), "genes",
             "metal_biocide", row_groups=row_groups, row_group_title="", feature_name="compound",
-            value_name="genes")
+            value_name="genes", empty="no gene")
 
 
 def fig_cog(fw, mat, unit, cols, groups, low, hatch, backend, key="function_cog_heatmap", section="functional",
@@ -707,13 +823,13 @@ def fig_cog(fw, mat, unit, cols, groups, low, hatch, backend, key="function_cog_
             "the contig-level profile (eggNOG-mapper on the predicted genes)")
     heatmap(fw, key, f"Functional profile ({tool_label(backend)}): COG categories" if level == "read"
             else "Contig functional profile: COG categories",
-            f"log10 {unit_txt} of each COG functional category, from {what}. A gene in several categories counts in "
-            "each, so the categories do not add up. White: not found; hatched: low depth, "
-            + ("no MicrobeCensus estimate or no functional profile." if level == "read" else
-               "no MicrobeCensus estimate or no contig profile."),
-            num, labels, cols, groups, low, hatch, f"log10 {'CPGE' if unit == 'cpge' else unit_txt}", section,
+            f"{unit_txt[0].upper()}{unit_txt[1:]} of each COG functional category, from {what}. A gene in several categories counts in "
+            "each, so the categories do not add up.",
+            num, labels, cols, groups, low, hatch, 'CPGE' if unit == 'cpge' else unit_txt, section,
             domain="function", feature_name="cog_category", value_name=unit if unit in ("cpge", "tpm") else "abundance",
-            hatch_label=f"{fs.DAGGER} low depth or no estimate")
+            hatch_label=f"{fs.DAGGER} low depth or no estimate", empty="not found", label_chars=60,
+            hatched=f"low depth, no MicrobeCensus estimate or no {'functional' if level == 'read' else 'contig'} "
+                    "profile")
 
 
 def fig_mag_quality(fw, mags):
@@ -723,7 +839,7 @@ def fig_mag_quality(fw, mags):
     m = mags.copy()
     m["completeness_pct"] = pd.to_numeric(m["completeness_pct"], errors="coerce")
     m["contamination_pct"] = pd.to_numeric(m["contamination_pct"], errors="coerce")
-    fig, ax = plt.subplots(figsize=fs.figsize("single", 62), layout="constrained")
+    fig, ax = plt.subplots(figsize=fs.figsize("one_half", 74), layout="constrained")
     for tier in ("low", "medium", "high"):
         sub = m[m["quality_tier"] == tier]
         if len(sub):
@@ -751,14 +867,18 @@ def fig_mag_quality(fw, mags):
     ax.set_xlim(left=0)
     ax.set_ylim(top=101)
     # with GUNC the circles are in the legend too: the title names both
-    fig.legend(title="MIMAG tier; circles: GUNC fail" if gunc else "MIMAG tier", loc="outside right upper")
+    handles, names = ax.get_legend_handles_labels()
+    place = {"high": 0, "medium": 1, "low": 2}
+    at = sorted(range(len(names)), key=lambda i: place.get(names[i].split()[0], 3))
+    fig.legend([handles[i] for i in at], [names[i] for i in at], loc="outside right upper",
+               title="MIMAG tier; circles: GUNC fail" if gunc else "MIMAG tier")
     src = m[["assembly", "batch", "bin", "completeness_pct", "contamination_pct", "quality_tier", "tier_basis"]
             + (["gunc_pass"] if gunc else [])]
     n_ass = m["assembly"].nunique()
     fw.save(fig, "mag_quality", "MAG quality",
             f"CheckM2 completeness against contamination of the {len(m)} refined MAG{'' if len(m) == 1 else 's'} of "
             f"{n_ass} assembl{'y' if n_ass == 1 else 'ies'}, coloured by MIMAG tier (high: > 90 % complete, < 5 % "
-            "contaminated, with the 23S, 16S and 5S rRNA genes and at least 18 tRNA types; medium: >= 50 %, < 10 "
+            "contaminated, with the 23S, 16S and 5S rRNA genes and at least 18 tRNA types; medium: ≥ 50 %, < 10 "
             "%). Dotted lines: the MIMAG cutoffs. [[!mag_functional|rRNA and tRNA genes were not checked, so no MAG "
             "is high.]]" + note, src, "mags")
 
@@ -789,17 +909,23 @@ def fig_mag_abundance(fw, ab, mags, cols, groups, low, max_rows=80):
     genus = {k: strip_gtdb(str(info.at[k, "genus"])) if k in info.index and str(info.at[k, "genus"]) not in ("", "nan")
              else "" for k in rows}
     labels = [f"{k} {genus[k]}".strip() for k in rows]
+    several = len(mags[["batch", "assembly"]].drop_duplicates()) > 1
+
+    def short(k):
+        """The figure's label: genus first, then the assembly (where there are several) and the bin."""
+        return f"{genus[k] or 'no genus'}, {(k if several else k.split(' ', 1)[1]).replace('binette_', '')}"
     scols = list(mat.columns)
     sgroups = [groups[cols.index(s)] for s in scols]
     capped = len(mat) > max_rows
     heatmap(fw, "mag_abundance_heatmap", "MAG abundance per sample",
-            "Share of each sample's sequenced bases on each MAG (log10 colour scale), "
+            "Share of each sample's sequenced bases on each MAG, "
             + (f"the {max_rows} MAGs with the highest share of the {len(mat)}, " if capped else f"{len(mat)} MAG{'' if len(mat) == 1 else 's'}, ")
-            + "grouped by GTDB phylum (colour strip) and labelled by assembly, bin and genus. White: no reads of the "
-            "sample on the MAG, or (per-sample assembly) a MAG of another sample's assembly.",
-            mat.loc[rows], labels, scols, sgroups, low, set(), "log10 % of sample bases", "mags",
+            + "grouped by GTDB phylum (colour strip) and labelled by genus, "
+            + ("assembly and bin." if several else "and bin."),
+            mat.loc[rows], labels, scols, sgroups, low, set(), "% of sample bases", "mags",
             row_groups=[ph[k] for k in rows], row_group_title="phylum", domain="taxonomy", feature_name="mag",
-            value_name="pct_sample_bases")
+            value_name="pct_sample_bases", display=[short(k) for k in rows],
+            empty="no reads on the MAG, or (per-sample assembly) a MAG of another sample's assembly")
 
 
 def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
@@ -814,6 +940,7 @@ def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
     by_host = h.groupby("host")["arg_genes"].sum().sort_values(ascending=False, kind="stable")
     hosts_kept = [x for x in by_host.index if x != "unclassified"][:top]
     n_hosts = len(hosts_kept)  # counted before the 'unclassified' row is added (R5-11)
+    largest = by_host[hosts_kept].max() if hosts_kept else 0
     unclassified = "unclassified" in by_host.index
     if unclassified:
         hosts_kept.append("unclassified")
@@ -824,28 +951,40 @@ def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
                                                     fill_value=0)
     mat = mat.reindex(index=hosts_kept, columns=keep_cls + (["other"] if "other" in set(h["class"]) else []),
                       fill_value=0)
-    n = len(mat)
-    fig, ax = plt.subplots(figsize=fs.figsize("single", n * 3.0 + 28), layout="constrained")
+    # a bar of the unclassified contigs far longer than every host's would squeeze the hosts: the caption has its number
+    apart = unclassified and 0 < 1.5 * largest < by_host["unclassified"]
+    drawn = mat.drop(index="unclassified") if apart else mat
+    n = len(drawn)
+    fig, ax = plt.subplots(figsize=fs.figsize("one_half", n * 3.0 + 28), layout="constrained")
     pal = fs.category_colors(list(mat.columns))
+    if {"other", "unclassified"} <= set(mat.columns):  # DeepARG's 'unclassified' is a class of its own
+        pal["other"] = fs.MUTED
     left = np.zeros(n)
     for c in mat.columns:
-        ax.barh(range(n), mat[c].values, left=left, color=pal[c], height=0.75, label=plain_label(c), lw=0)
-        left += mat[c].values
-    ax.set_yticks(range(n), mat.index)
+        ax.barh(range(n), drawn[c].values, left=left, color=pal[c], height=0.75, label=plain_label(c), ec="white",
+                lw=fs.LW_THIN)
+        left += drawn[c].values
+    for i, v in enumerate(left):
+        ax.annotate(f"{v:.0f}", (v, i), xytext=(2, 0), textcoords="offset points", va="center", fontsize=fs.SMALL_PT)
+    ax.margins(x=0.08)
+    ax.set_xlim(left=0)
+    ax.set_yticks(range(n), drawn.index)
     for t in ax.get_yticklabels():
         if t.get_text() != "unclassified" and "(" not in t.get_text():
             t.set_fontstyle("italic")
     ax.set_ylim(n - 0.5, -0.5)
     ax.tick_params(axis="y", length=0)
     ax.set_xlabel("ARG genes on contigs")
-    fig.legend(title="ARG class (DeepARG)", loc="outside lower center", ncol=3, handlelength=1.0, columnspacing=0.8)
+    fig.legend(title="ARG class (DeepARG)", loc="outside lower center", handlelength=1.0, columnspacing=0.8,
+               ncol=fs.legend_columns([plain_label(c) for c in mat.columns], "one_half", 4))
     src = mat.rename_axis("host").reset_index().melt(id_vars="host", var_name="arg_class", value_name="arg_genes")
     fw.save(fig, "arg_contig_hosts", "ARG genes on contigs by host",
             f"ARG genes (DeepARG) on assembled contigs per host genus (Metabuli, the contig's lowest rank at genus or "
             f"above in brackets), summed over the assemblies: the {n_hosts} host{'' if n_hosts == 1 else 's'} with "
-            f"the most genes{', plus contigs without a classification' if unclassified else ''}; colour: the "
-            f"{len(keep_cls)} most common ARG classes, "
-            "the rest as 'other'. Physical linkage on one contig, counted in genes, not reads.", src, "contig_args")
+            f"the most genes{', plus contigs without a classification' if unclassified and not apart else ''}; colour: "
+            f"the {len(keep_cls)} most common ARG classes, the rest as 'other'."
+            + (f" {by_host['unclassified']:.0f} more genes are on contigs without a classification (not drawn)."
+               if apart else "") + " Physical linkage on one contig, counted in genes, not reads.", src, "contig_args")
 
 
 def fig_nonpareil(fw, npar, cols, groups, low, threshold):
@@ -886,7 +1025,7 @@ def fig_nonpareil(fw, npar, cols, groups, low, threshold):
             ax.plot(mod["x_pairs"], mod["coverage"], color=color[s], lw=0.7, ls="--", alpha=alpha)
         r, cov = vals.at[s, "reads"], vals.at[s, "coverage"]
         if np.isfinite(r) and np.isfinite(cov):
-            ax.plot([r], [cov], mark[s], color=color[s], ms=3.6, mec="white", mew=0.4, alpha=alpha, zorder=3)
+            ax.plot([r], [cov], mark[s], color=color[s], ms=4.2, mec="white", mew=0.4, alpha=alpha, zorder=3)
             xs.append(r)
         xs += list(obs.loc[obs["coverage"] > 0.001, "x_pairs"])  # the axis starts where a curve leaves 0
         for kind, d in (("observed", obs), ("model", mod)):
@@ -908,25 +1047,26 @@ def fig_nonpareil(fw, npar, cols, groups, low, threshold):
     fs.count_axis(ax)
     ax.set_ylim(0, 1.02)
     ax.axhline(0.95, color=fs.MUTED, ls=":", lw=0.6)
-    ax.text(1.0, 0.95, " 95 %", transform=ax.get_yaxis_transform(), color=fs.MUTED, fontsize=5, va="center",
+    ax.text(1.0, 0.95, " 95 %", transform=ax.get_yaxis_transform(), color=fs.MUTED, fontsize=fs.SMALL_PT, va="center",
             ha="left", clip_on=False)
     if threshold > 0:
         ax.axhline(threshold, color=fs.LOW_DEPTH, ls="--", lw=0.6)
         ax.text(1.0, threshold, f" {threshold:g}", transform=ax.get_yaxis_transform(), color=fs.LOW_DEPTH,
-                fontsize=5, va="center", ha="left", clip_on=False)
+                fontsize=fs.SMALL_PT, va="center", ha="left", clip_on=False)
     ax.set_xlabel("read pairs (R1 reads, log scale)")
     ax.set_ylabel("estimated average coverage")
     if by_sample:
-        handles = [Line2D([], [], color=color[s], lw=1.2, marker=mark[s], ms=3.6, label=fs.label_text(s, low)) for s in samples]
+        handles = [Line2D([], [], color=color[s], lw=1.2, marker=mark[s], ms=4.2, label=fs.label_text(s, low))
+                   for s in samples]
     elif gnames:
-        handles = [Line2D([], [], color=pal[g], lw=1.2, marker=gmark[g], ms=3.6, label=g) for g in gnames]
+        handles = [Line2D([], [], color=pal[g], lw=1.2, marker=gmark[g], ms=4.2, label=g) for g in gnames]
     else:
         handles = []
     handles += [Line2D([], [], color=fs.MUTED, lw=0.9, label="observed"),
                 Line2D([], [], color=fs.MUTED, lw=0.7, ls="--", label="model"),
                 Line2D([], [], color=fs.MUTED, marker="o", ls="", ms=3.2, label="sequenced depth")]
-    fig.legend(handles=handles, loc="outside lower center", ncol=min(6, len(handles)), handlelength=1.6,
-               columnspacing=1.0)
+    fig.legend(handles=handles, loc="outside lower center", handlelength=1.6, columnspacing=1.0,
+               ncol=fs.legend_columns([h.get_label() for h in handles], "double", 6, 1.6))
     src = pd.DataFrame(rows)
     n_low = sum(1 for s in samples if vals.at[s, "coverage"] < threshold)
     fw.save(fig, "nonpareil_curves", "Sequencing coverage per sample (Nonpareil)",
@@ -987,7 +1127,7 @@ def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold
             ax.plot(x, c["expected_richness"], color=color[s], lw=0.9, alpha=alpha)
             flagged = bool(m in ringed and np.isfinite(sat.get(s, np.nan)) and sat[s] < threshold)
             n_low += flagged
-            ax.plot([x.iloc[-1]], [c["expected_richness"].iloc[-1]], mark[s], color=color[s], ms=3.6,
+            ax.plot([x.iloc[-1]], [c["expected_richness"].iloc[-1]], mark[s], color=color[s], ms=4.2,
                     mec=fs.LOW_DEPTH if flagged else "white", mew=0.9 if flagged else 0.4, alpha=alpha, zorder=3)
             for f, xv, y in zip(c["fraction"], c["read_pairs"], c["expected_richness"]):
                 rows.append({"sample": s, "group": group_of[s], "method": METHOD_LABELS[m], "fraction": f,
@@ -1005,9 +1145,10 @@ def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold
             ax.set_xlabel("share of the reads kept")
     axes[0][0].set_ylabel("expected genes reported")
     if by_sample:
-        handles = [Line2D([], [], color=color[s], lw=1.2, marker=mark[s], ms=3.6, label=fs.label_text(s, low)) for s in samples]
+        handles = [Line2D([], [], color=color[s], lw=1.2, marker=mark[s], ms=4.2, label=fs.label_text(s, low))
+                   for s in samples]
     elif gnames:
-        handles = [Line2D([], [], color=pal[g], lw=1.2, marker=gmark[g], ms=3.6, label=g) for g in gnames]
+        handles = [Line2D([], [], color=pal[g], lw=1.2, marker=gmark[g], ms=4.2, label=g) for g in gnames]
     else:
         handles = []
     handles.append(Line2D([], [], color=fs.MUTED, marker="o", ls="", ms=3.2, label="full depth"))
@@ -1015,8 +1156,8 @@ def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold
     if ringed:
         handles.append(Line2D([], [], color=fs.MUTED, marker="o", ls="", ms=3.2, mec=fs.LOW_DEPTH, mew=0.9,
                               label=f"{ring_names} half-depth ratio < {threshold:g}"))
-    fig.legend(handles=handles, loc="outside lower center", ncol=min(6, len(handles)), handlelength=1.6,
-               columnspacing=1.0)
+    fig.legend(handles=handles, loc="outside lower center", handlelength=1.6, columnspacing=1.0,
+               ncol=fs.legend_columns([h.get_label() for h in handles], "double", 6, 1.6))
     src = pd.DataFrame(rows)
     names = ", ".join(METHOD_LABELS[m] for m in methods)
     fw.save(fig, "arg_rarefaction_curves", "ARG richness against sequencing depth",

@@ -357,9 +357,9 @@ resistance", built by `metal_biocide_section()` in `bin/summary_report.py` when 
   contigs `metal_biocide_contig`, `metal_biocide_cooccurrence`, `metal_biocide_contig_identity`; MAGs
   `metal_biocide_mags` and the `mags` columns `n_metal_genes` / `n_biocide_genes`. The MAG tables exist only when
   the MAG stage's own file does, never from the contig table's `bin` column.
-- **Figures:** `metal_biocide_read_heatmap` (log10 copies per cell, compounds as rows, samples as columns; hatched
+- **Figures:** `metal_biocide_read_heatmap` (copies per cell on a log scale, compounds as rows, samples as columns; hatched
   only for a sample the stage did not run on or that could not be normalised) and
-  `metal_biocide_contig_heatmap` (log10 gene counts, compounds as rows, assemblies as columns). Both are drawn by
+  `metal_biocide_contig_heatmap` (gene counts on a log scale, compounds as rows, assemblies as columns). Both are drawn by
   the shared `heatmap()` of `bin/summary_figures.py`, so each has its CSV and its interactive version.
 - **Compound rows:** a gene counts in full under each of its compounds, so rows do not add up to the class totals
   (as a metal+biocide gene counts in both totals). A metal is one of PanRes's element names; any other compound

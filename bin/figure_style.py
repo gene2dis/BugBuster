@@ -374,6 +374,24 @@ class _HatchHandler:
             box.add_artist(Line2D([x + xa, x + xb], [y + xa - c, y + xb - c], color=MUTED, lw=0.45, transform=t))
 
 
+def legend_columns(labels, width, most, handle_em=1.1, gap_em=1.0):
+    """The number of legend columns, at most `most`, with which the labels fit a figure of that width (WIDTH_MM name):
+    names from the data (species, samples) can be longer than any fixed number of columns has room for. handle_em,
+    gap_em: the legend's handlelength and columnspacing."""
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import TextPath
+    labels = [str(x) for x in labels if str(x)]
+    font = FontProperties(size=SMALL_PT)
+    size = [TextPath((0, 0), x, prop=font).get_extents().width for x in labels]
+    room = WIDTH_MM[width] / 25.4 * 72 - 2 * SMALL_PT
+    for n in range(min(most, len(labels)), 1, -1):
+        rows = math.ceil(len(size) / n)  # matplotlib fills column by column
+        columns = [max(size[i:i + rows]) for i in range(0, len(size), rows)]
+        if sum(columns) * 1.03 + len(columns) * SMALL_PT * (handle_em + 0.8 + gap_em) <= room:
+            return n
+    return 1
+
+
 def legend(fig, handles, **kw):
     """fig.legend for handles that can hold a HatchPatch."""
     kw.setdefault("handler_map", {HatchPatch: _HatchHandler()})

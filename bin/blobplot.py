@@ -25,7 +25,6 @@ import figure_style as fs  # noqa: E402
 fs.setup()
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
-from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 TOP_PHYLA = 8
 
@@ -65,7 +64,7 @@ def blob_figure(data, order, group_title, share_label, share):
                 if len(data) else 100)
     ax.set_xlabel("GC content (%)")
     ax.set_ylabel("coverage (log scale)")
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    fs.log_axis(ax.yaxis, *ax.get_ylim())
     yy = np.arange(len(order))
     bx.barh(yy, [share.get(g, 0) for g in order], color=[pal[g] for g in order], height=0.7, lw=fs.LW_THIN,
             edgecolor=fs.INK)
@@ -78,7 +77,7 @@ def blob_figure(data, order, group_title, share_label, share):
     bx.set_xlabel(share_label)
     handles = [Line2D([], [], ls="", marker=mark[g], markersize=4, color=pal[g], markeredgewidth=0.3,
                       markeredgecolor=fs.MUTED if g == "no-hit" else pal[g], label=g) for g in order]
-    fig.legend(handles=handles, title=group_title, loc="outside lower center", ncol=min(5, len(order)),
+    fig.legend(handles=handles, title=group_title, loc="outside lower center", ncol=fs.legend_columns(order, "double", 5),
                handletextpad=0.3, columnspacing=1.0)
     return fig
 
