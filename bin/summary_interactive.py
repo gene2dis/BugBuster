@@ -47,7 +47,7 @@ def _low_expr(low):
 
 def _sample_axis(alt, low, angle):
     return alt.Axis(labelExpr=f"{_low_expr(low)} ? datum.value + ' {fs.DAGGER}' : datum.value",
-                    labelColor={"condition": {"test": _low_expr(low), "value": fs.LOW_DEPTH}, "value": "black"},
+                    labelColor={"condition": {"test": _low_expr(low), "value": fs.LOW_DEPTH}, "value": fs.INK},
                     ticks=False, domain=False, labelAngle=angle, labelOverlap=False)
 
 
@@ -59,14 +59,26 @@ def _group_select(alt, groups):
         options=[None] + names, labels=["all"] + names, name="Group "))
 
 
+# figure_style.MARKERS as Vega symbols (a plus and a cross are one shape there, turned by 45 degrees)
+SHAPES = ["circle", "square", "triangle-up", "diamond", "triangle-down", "cross",
+          "M-1,-0.6L-0.6,-1L0,-0.4L0.6,-1L1,-0.6L0.4,0L1,0.6L0.6,1L0,0.4L-0.6,1L-1,0.6L-0.4,0Z"]
+
+
+def _shape(alt, d, samples):
+    """The marker of each sample's point, where the samples have a colour each."""
+    if not d.get("by_sample", True) or len(samples) > len(SHAPES):
+        return {}
+    return {"shape": alt.Shape("sample:N", sort=samples, legend=None,
+                               scale=alt.Scale(domain=samples, range=SHAPES[:len(samples)]))}
+
+
 def heatmap(d):
-    """Heatmap: samples as columns (rows above 60 samples), grey 'not detected' cells, a white diagonal over the
+    """Heatmap: samples as columns (rows above 60 samples), framed white 'not detected' cells, a diagonal over the
     cells of hatched samples (Vega-Lite has no fill patterns), tooltips, a group menu."""
     import altair as alt
     df = d["frame"].copy()
     feat, val = d["feature"], d["value"]
     samples, features = d["samples"], d["features"]
-    df["log10"] = np.where(df[val] > 0, np.log10(df[val].where(df[val] > 0)), np.nan)
     df[feat] = df[feat].astype(str)
     vertical = len(samples) > fs.VERTICAL_ABOVE
     step = 9 * SCALE  # a feature row: the 6 pt label height at screen scale
@@ -89,11 +101,13 @@ def heatmap(d):
     tip.append(alt.Tooltip(f"{val}:Q", format=".3g"))
     base = alt.Chart(df)
     sel = _group_select(alt, d["groups"])
-    bg = base.mark_rect(color=fs.NOT_DETECTED).encode(**enc, tooltip=tip)
-    cells = base.transform_filter("isValid(datum.log10)").mark_rect().encode(
+    bg = base.mark_rect(color=fs.NOT_DETECTED, stroke=fs.GRID, strokeWidth=0.7).encode(**enc, tooltip=tip)
+    cells = base.transform_filter(alt.FieldGTPredicate(field=val, gt=0)).mark_rect().encode(
         **enc, tooltip=tip,
-        color=alt.Color("log10:Q", scale=alt.Scale(scheme="viridis", domain=d["domain"], clamp=True),
-                        legend=alt.Legend(title=d["legend"], orient="bottom", direction="horizontal",
+        color=alt.Color(f"{val}:Q", scale=alt.Scale(type="log", range=fs.RAMPS[d["ramp"]], interpolate="lab",
+                                                    domain=d["domain"], clamp=True),
+                        legend=alt.Legend(title=f"{d['legend']}, log scale", orient="bottom", direction="horizontal",
+                                          values=fs.log_ticks(*d["domain"]), format="~g",
                                           gradientLength=160)))
     layers = [bg, cells]
     if df["hatched"].any():
@@ -104,8 +118,9 @@ def heatmap(d):
         else:
             dg = {"x": alt.X(**s_enc, **b0), "x2": alt.X2("sample", **b1), "y": alt.Y(**f_enc, **b1),
                   "y2": alt.Y2(feat, **b0)}
-        layers.append(base.transform_filter("datum.hatched").mark_rule(color="white", strokeWidth=1, opacity=0.9)
-                      .encode(**dg))
+        for color, width in (("white", 2.4), (fs.MUTED, 1)):  # readable on white and on every colour of the ramp
+            layers.append(base.transform_filter("datum.hatched").mark_rule(color=color, strokeWidth=width)
+                          .encode(**dg))
     if sel is not None:
         layers = [layers[0].add_params(sel).transform_filter(sel)] + [x.transform_filter(sel) for x in layers[1:]]
     chart = alt.layer(*layers).properties(width=alt.Step(step if vertical else sstep),
@@ -150,7 +165,7 @@ def read_fate(d):
         x=alt.X("pct:Q", stack="zero", title="% of raw read pairs", scale=alt.Scale(domain=[0, 100])),
         y=y, order="order:Q",
         color=alt.Color("fate:N", scale=alt.Scale(domain=list(names.values()),
-                                                  range=[fs.CATEGORY[0], fs.CATEGORY[1], "#9A9A9A"]),
+                                                  range=[fs.CATEGORY[0], fs.CATEGORY[1], fs.OTHER]),
                         legend=alt.Legend(title=None, orient="bottom", columns=3, labelLimit=400,
                                           columnPadding=18)),
         tooltip=[alt.Tooltip("sample:N")] + tip_g + [alt.Tooltip("fate:N"), alt.Tooltip("pct:Q", format=".2f")]
@@ -166,7 +181,7 @@ def read_fate(d):
                 axis=alt.Axis(labelExpr=COUNT_LABEL)),
         x2=alt.X2(datum=lo),
         y=alt.Y("sample:O", sort=samples, axis=None),
-        color=alt.condition("datum.low_depth", alt.value("#9A9A9A"), alt.value(fs.CATEGORY[0])),
+        color=alt.condition("datum.low_depth", alt.value(fs.OTHER), alt.value(fs.CATEGORY[0])),
         tooltip=[alt.Tooltip("sample:N")] + tip_g + [alt.Tooltip("clean_pairs:Q", format=","),
                                                      alt.Tooltip("raw_pairs:Q", format=",")]).add_params(zoom)
     layers = [bars]
@@ -177,7 +192,7 @@ def read_fate(d):
         layers = [x.transform_filter(sel) for x in layers]
     if marks:  # the caption's dotted lines; one row per mark, outside the group menu's filter
         layers.append(alt.Chart(pd.DataFrame({"mark": marks, "label": [fs.short_count(m) for m in marks]}))
-                      .mark_rule(color="#555555", strokeDash=[2, 2], strokeWidth=1)
+                      .mark_rule(color=fs.MUTED, strokeDash=[2, 2], strokeWidth=1)
                       .encode(x="mark:Q", tooltip=[alt.Tooltip("label:N", title="clean read pairs")]))
     if sel is not None:
         left = left.add_params(sel).transform_filter(sel)
@@ -222,10 +237,10 @@ def nonpareil(d):
         x=x, y=y, color=color, detail="kind:N", tooltip=tips,
         strokeDash=alt.StrokeDash("kind:N", scale=alt.Scale(domain=["observed", "model"], range=[[1, 0], [5, 3]]),
                                   legend=alt.Legend(title=None, orient="bottom")))
-    points = alt.Chart(f[f["kind"] == "sequenced"]).mark_point(filled=True, size=50).encode(
-        x=x, y=y, color=color, tooltip=tips)
+    points = alt.Chart(f[f["kind"] == "sequenced"]).mark_point(filled=True, size=70, opacity=1).encode(
+        x=x, y=y, color=color, tooltip=tips, **_shape(alt, d, samples))
     layers = [lines.add_params(zoom), points]
-    rules = [{"y": 0.95, "color": "#555555", "dash": [2, 2]}]
+    rules = [{"y": 0.95, "color": fs.MUTED, "dash": [2, 2]}]
     if d.get("threshold"):
         rules.append({"y": d["threshold"], "color": fs.LOW_DEPTH, "dash": [4, 3]})
     for r in rules:  # one row each: a rule per data row would repeat the frame
@@ -270,8 +285,8 @@ def arg_rarefaction(d):
         y = alt.Y("expected_richness:Q", title="expected genes reported")
         lines = alt.Chart(sub).mark_line(strokeWidth=1.6).encode(x=x, y=y, color=color, detail="sample:N",
                                                                  tooltip=tips)
-        points = alt.Chart(sub[sub["fraction"] >= 1]).mark_point(filled=True, size=50).encode(
-            x=x, y=y, color=color, tooltip=tips,
+        points = alt.Chart(sub[sub["fraction"] >= 1]).mark_point(filled=True, size=70, opacity=1).encode(
+            x=x, y=y, color=color, tooltip=tips, **_shape(alt, d, samples),
             stroke=alt.condition("datum.below_cutoff", alt.value(fs.LOW_DEPTH), alt.value("white")))
         if sel is not None:
             lines, points = lines.transform_filter(sel), points.transform_filter(sel)

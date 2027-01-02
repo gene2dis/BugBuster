@@ -25,7 +25,6 @@ import figure_style as fs  # noqa: E402
 fs.setup()
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
-from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 TOP_PHYLA = 8
 
@@ -48,7 +47,7 @@ def label_phyla(data, top=TOP_PHYLA):
 
 def blob_figure(data, order, group_title, share_label, share):
     """Scatter of GC against coverage (area ~ length) and a bar of each group's share. share: {group: %}."""
-    pal = fs.category_colors(order)
+    pal, mark = fs.category_colors(order), fs.category_markers(order)
     fig, (ax, bx) = plt.subplots(1, 2, figsize=fs.figsize("double", 80), layout="constrained",
                                  gridspec_kw={"width_ratios": [1.7, 1]})
     cov = data["coverage"].where(data["coverage"] > 0)
@@ -58,17 +57,17 @@ def blob_figure(data, order, group_title, share_label, share):
     for g in reversed(order):  # the largest groups on top
         m = data["group"] == g
         if m.any():
-            ax.scatter(data.loc[m, "gc"] * 100, y[m], s=size[m], color=pal[g], alpha=0.75, lw=0.2,
-                       edgecolors="#555555" if g == "no-hit" else "none", label=g, rasterized=len(data) > 5000)
+            ax.scatter(data.loc[m, "gc"] * 100, y[m], s=size[m], color=pal[g], alpha=0.8, lw=0.25, marker=mark[g],
+                       edgecolors=fs.MUTED if g == "no-hit" else "none", label=g, rasterized=len(data) > 5000)
     ax.set_yscale("log")
     ax.set_xlim(max(0, data["gc"].min() * 100 - 5) if len(data) else 0, min(100, data["gc"].max() * 100 + 5)
                 if len(data) else 100)
     ax.set_xlabel("GC content (%)")
     ax.set_ylabel("coverage (log scale)")
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    fs.log_axis(ax.yaxis, *ax.get_ylim())
     yy = np.arange(len(order))
-    bx.barh(yy, [share.get(g, 0) for g in order], color=[pal[g] for g in order], height=0.7, lw=0.3,
-            edgecolor=["#555555" if g == "no-hit" else "none" for g in order])
+    bx.barh(yy, [share.get(g, 0) for g in order], color=[pal[g] for g in order], height=0.7, lw=fs.LW_THIN,
+            edgecolor=fs.INK)
     for i, g in enumerate(order):
         bx.text(share.get(g, 0) + 1, i, f"{share.get(g, 0):.1f}", va="center", fontsize=fs.SMALL_PT)
     bx.set_yticks(yy, order)
@@ -76,9 +75,9 @@ def blob_figure(data, order, group_title, share_label, share):
     bx.set_xlim(0, max(share.values(), default=1) * 1.18)
     bx.tick_params(axis="y", length=0)
     bx.set_xlabel(share_label)
-    handles = [Line2D([], [], ls="", marker="o", markersize=4, color=pal[g], markeredgewidth=0.3,
-                      markeredgecolor="#555555" if g == "no-hit" else pal[g], label=g) for g in order]
-    fig.legend(handles=handles, title=group_title, loc="outside lower center", ncol=min(5, len(order)),
+    handles = [Line2D([], [], ls="", marker=mark[g], markersize=4, color=pal[g], markeredgewidth=0.3,
+                      markeredgecolor=fs.MUTED if g == "no-hit" else pal[g], label=g) for g in order]
+    fig.legend(handles=handles, title=group_title, loc="outside lower center", ncol=fs.legend_columns(order, "double", 5),
                handletextpad=0.3, columnspacing=1.0)
     return fig
 

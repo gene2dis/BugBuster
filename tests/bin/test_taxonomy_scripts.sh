@@ -782,6 +782,13 @@ else
     echo "✗ taxonomy_phyloseq: the docstring says _read_counts.tsv is written for sylph and mOTUs"; FAIL=$((FAIL + 1))
 fi
 
+# every figure the suite drew (roadmap Phase 45d): width, text size, font, cut text, operators, column names
+if "${SCRIPT_DIR}/figure_check.sh" "${WORK}"; then
+    echo "✓ every figure passes the figure check"; PASS=$((PASS + 1))
+else
+    echo "✗ every figure passes the figure check"; FAIL=$((FAIL + 1))
+fi
+
 echo ""
 echo "=== Results: ${PASS} passed, ${FAIL} failed ==="
 [ "${FAIL}" -eq 0 ]

@@ -1816,10 +1816,13 @@ How the summary reports the results:
   quantitative axis), tables sort and filter, and every figure links its static PDF, SVG, PNG and CSV. The Vega
   libraries and the Inter font are bundled, so nothing is loaded from the network. `results_summary.pdf` holds the same
   sections, figures and numbering, typeset by Typst; long tables stop at 60 rows with a pointer to the TSV. Figures
-  share one style with the pipeline's stage figures: 89 or 183 mm wide at their exact size, Inter embedded, the
-  Okabe-Ito and viridis palettes, samples in natural order inside their group (`--summary_group_by`, else the batch
+  share one style with the pipeline's stage figures: 89, 120 or 183 mm wide at their exact size, Inter embedded,
+  colours that stay apart with colour blindness (blue scales for taxonomy and MAGs, brown for ARGs and metals, purple
+  for functions; red only for low depth, cutoffs and failed checks), samples in natural order inside their group (`--summary_group_by`, else the batch
   when several results directories are merged), low-depth samples hatched and marked with a dagger, and samples as
-  rows above 60 samples (sample labels drop above about 110, where only the groups are labelled). Figures and
+  rows above 60 samples. Above 80 samples only the groups are labelled, and the caption names the low-depth samples. A
+  heatmap draws at most 60 taxa, genes or MAGs (the caption says when it leaves some out and how many its CSV holds), gives its
+  colours in the values' own unit on a log scale, and becomes a bar chart when there is one sample. Figures and
   documents follow the run's data: their content changes with every run, their layout does not.
 - **README and LLM guide.** `README.md` lists the stages that ran in each results directory, every table and figure with its rows and meaning, the units, the tiers, the caveats and the software versions. `LLM_GUIDE.md` describes the summary folder for a language model or a script: run facts as YAML, the stages that ran, methods, every table column and figure, pitfalls (single reads vs pairs, non-comparable units, NA codes) and recipes. The summary folder is the part meant to be shared, so neither file names a local path: paths are relative to the folder, batches appear by label and input files by name. Which stages ran is read from `software_versions.yml`; a stage that ran without its table in the results directory is reported as "ran, no table found".
 - **Interpretation in the report.** Each section has a "How to interpret" box with three lines: what the value means, what makes it high or low, and what not to conclude from it. Under the title, one sentence in bold gives the section's main result. It is made by a fixed rule from the summary tables, with the limits the report already uses, so it can be checked against them: for example the lowest and highest acquired ARG load and the samples they belong to, or the number of MAGs above 90 % completeness and below 5 % contamination. Low-depth samples and samples without a value are left out of a range and counted in brackets (the share of reads on the contigs covers every sample with an assembly); a section without values has no such sentence. The overview (and the resistance gene page) has a key to the four ARG tiers. None of these texts compares a sample with reference ranges or makes a clinical statement.
@@ -1918,7 +1921,7 @@ corrects it and fits a model that projects it to larger efforts. Three values co
 25th-75th percentiles when there are few samples) and the model's projection (dashed) against read pairs on a log
 axis. The point is the sample's sequenced depth at its coverage. Where the dashed line crosses the dotted 95 % line
 is `nonpareil_depth_95pct`. A curve that is still climbing steeply at its point would gain much from more
-sequencing, and a flat one would gain little. The dashed vermillion line is the low-coverage cutoff,
+sequencing, and a flat one would gain little. The dashed red line is the low-coverage cutoff,
 `--summary_min_nonpareil_coverage` (0.6 by default). Samples below it are listed under Attention and in the README: a
 taxon or gene missing there is weak evidence, and an assembly recovers mainly the dominant populations. The
 low-depth flag (`--summary_min_clean_pairs`) stays a read count and is not changed by Nonpareil.

@@ -124,8 +124,9 @@ def main():
     refined_data = all_data[all_data['Binner'] == 'Binette'].copy()
     
     # The plot: CheckM2 completeness against contamination, raw and refined bins side by side
-    fig, axes = plt.subplots(1, 2, figsize=fs.figsize('single', 62), sharey=True, layout='constrained')
-    colors = {'Low': '#9A9A9A', 'Mid': fs.CATEGORY[1], 'High': fs.CATEGORY[2]}
+    fig, axes = plt.subplots(1, 2, figsize=fs.figsize('one_half', 74), sharey=True, layout='constrained')
+    colors = dict(zip(('High', 'Mid', 'Low'), fs.QUALITY.values()))
+    marks = dict(zip(('High', 'Mid', 'Low'), fs.QUALITY_MARKERS.values()))
     # a few very contaminated bins would squeeze every other bin against the axis: above 25 % they are drawn
     # at the edge as triangles
     worst = float(quality_data['Contamination'].max())
@@ -141,26 +142,27 @@ def main():
                 inside = subset['Contamination'] <= xmax
                 above = subset['Contamination'] > xmax
                 ax.scatter(subset.loc[inside, 'Contamination'], subset.loc[inside, 'Completeness'],
-                           color=colors[quality], s=6, lw=0, alpha=0.8)
+                           color=colors[quality], marker=marks[quality], s=9, lw=0.3, ec='white',
+                           clip_on=False, zorder=3)
                 ax.scatter([xmax] * int(above.sum()), subset.loc[above, 'Completeness'], marker='>',
                            color=colors[quality], s=10, lw=0, clip_on=False)
         for x in (5, 10):
-            ax.axvline(x=x, color='#555555', linestyle=':', linewidth=0.5, zorder=0)
+            ax.axvline(x=x, color=fs.MUTED, linestyle=':', linewidth=0.5, zorder=0)
         for y in (50, 90):
-            ax.axhline(y=y, color='#555555', linestyle=':', linewidth=0.5, zorder=0)
+            ax.axhline(y=y, color=fs.MUTED, linestyle=':', linewidth=0.5, zorder=0)
         ax.set_xlim(0, xmax)
         ax.set_ylim(0, 101)
         ax.set_xlabel('contamination (%)')
         ax.set_title(f'{bin_type.split()[0].lower()} bins ({len(data_subset)})', fontsize=fs.BASE_PT,
                      fontweight='normal')
     axes[0].set_ylabel('completeness (%)')
-    legend_labels = ['High (completeness >= 90 %, contamination <= 5 %)',
-                     'Mid (not High; completeness >= 50 %, contamination < 10 %)',
-                     'Low (completeness < 50 % or contamination >= 10 %)']
-    handles = [Line2D([], [], ls='', marker='o', markersize=3, color=colors[q], label=lab)
+    legend_labels = ['High (completeness ≥ 90 %, contamination ≤ 5 %)',
+                     'Mid (not High; completeness ≥ 50 %, contamination < 10 %)',
+                     'Low (completeness < 50 % or contamination ≥ 10 %)']
+    handles = [Line2D([], [], ls='', marker=marks[q], markersize=3.5, color=colors[q], label=lab)
                for q, lab in zip(['High', 'Mid', 'Low'], legend_labels)]
     if worst > xmax:
-        handles.append(Line2D([], [], ls='', marker='>', markersize=3, color='#555555',
+        handles.append(Line2D([], [], ls='', marker='>', markersize=3, color=fs.MUTED,
                               label='contamination above 25 % (at the edge)'))
     fig.legend(handles=handles, title='Quality class (not MIMAG)', loc='outside lower left', ncol=1,
                alignment='left')

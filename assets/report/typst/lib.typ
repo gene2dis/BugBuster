@@ -2,7 +2,7 @@
 // bin/summary_report.py (numbers, captions, table rows, figure and table numbers); the section files hold the
 // prose only.
 #let d = json("data.json")
-#let accent = rgb("#0072B2")
+#let accent = rgb("#0D6ABB")
 #let muted = luma(95)
 #let sec(id) = d.sections.find(x => x.id == id)
 #let has(s, kind, key) = s.at(kind).at(key, default: none) != none
@@ -78,7 +78,7 @@
   if p.landscape { page(flipped: true, body) } else { block(above: 8pt, below: 10pt, body) }
 }
 
-// a figure from its SVG at the size it was drawn (89 or 183 mm), caption below, never split from it
+// a figure from its SVG at the size it was drawn (89, 120 or 183 mm), caption below, never split from it
 #let fig(s, key) = {
   if not has(s, "figures", key) { return }
   let f = s.figures.at(key)

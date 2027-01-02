@@ -2691,7 +2691,7 @@ for d in ("out", "st_merge", "st_asm_out"):
         for ext in ("svg", "png", "csv"):
             assert os.path.getsize(f"{d}/figures/{k}.{ext}") > 0, (d, k, ext)
 PYEOF
-check "figure PNGs at 600 dpi and 89 or 183 mm wide" py - <<'PYEOF'
+check "figure PNGs at 600 dpi and 89, 120 or 183 mm wide" py - <<'PYEOF'
 import glob, struct
 for p in glob.glob("out/figures/*.png") + glob.glob("st_merge/figures/*.png"):
     data = open(p, "rb").read()
@@ -2701,8 +2701,10 @@ for p in glob.glob("out/figures/*.png") + glob.glob("st_merge/figures/*.png"):
     dpi = round(ppm * 0.0254)
     mm = width / dpi * 25.4
     assert dpi == 600, (p, dpi)
-    assert min(abs(mm - 89), abs(mm - 183)) < 0.2, (p, mm)
+    assert min(abs(mm - w) for w in (89, 120, 183)) < 0.2, (p, mm)
 PYEOF
+check "every figure passes the figure check (size, font, cut text, operators, column names)" \
+    "${SCRIPT_DIR}/figure_check.sh" .
 POPPLER_IMG=community.wave.seqera.io/library/poppler:26.10.0--96c1e0f2336a684e
 poppler() {
     docker run --rm -i -u "$(id -u):$(id -g)" -v "${TMP_DIR}:${TMP_DIR}" -w "$(pwd)" "${POPPLER_IMG}" "$@"
@@ -2749,8 +2751,8 @@ label = "a</script><b>&"
 f = pd.DataFrame({"feature": [label], "sample": ["s1"], "group": [""], "low_depth": [False], "hatched": [False],
                   "value": [1.0]})
 spec = si.spec_json("k", {"kind": "heatmap", "frame": f, "feature": "feature", "value": "value", "features": [label],
-                          "samples": ["s1"], "groups": [""], "low": [], "domain": [-1, 1], "legend": "x",
-                          "row_group": None})
+                          "samples": ["s1"], "groups": [""], "low": [], "domain": [0.1, 10], "legend": "x",
+                          "ramp": "arg", "row_group": None})
 assert spec and not set("<>&") & set(spec), spec[:200]
 assert label in json.dumps(json.loads(spec))
 PYEOF
@@ -2992,7 +2994,10 @@ hosts = [h for h in src["host"].unique() if h != "unclassified"]
 cap = re.sub(r"\s+", " ", html.unescape(open("st_asm_out/report/contig_args.html").read()))
 word = "host" if len(hosts) == 1 else "hosts"
 assert f"the {len(hosts)} {word} with the most genes" in cap, (len(hosts), cap[:2000])
-assert ("plus contigs without a classification" in cap) == ("unclassified" in set(src["host"]))
+# contigs without a host are counted in the caption, not drawn beside the hosts
+no_host = src.loc[src["host"] == "unclassified", "arg_genes"].sum()
+said = f" {no_host:.0f} more genes are on contigs without a classification (not drawn)" in cap
+assert hosts and said == (no_host > 0), (no_host, cap[:2000])
 PYEOF
 
 check "README.md and LLM_GUIDE.md: no bare <placeholder> a Markdown viewer would hide (R5-12)" py - <<'PYEOF'
@@ -3788,7 +3793,8 @@ o = page("out", "sampleA")
 assert top in o and "most abundant taxa" in o
 # the two graphics are inline: no file per sample in figures/
 raw = open("an_out/report/samples/sampleA.html").read()
-assert raw.count("<svg") == 2 and "<img" not in raw and "<script" not in raw.split("<main>")[1].split("</main>")[0]
+assert raw.count('role="img"') == 2 and raw.count("<svg") == 2 + raw.count('<svg class="key"')  # the legend's markers
+assert "<img" not in raw and "<script" not in raw.split("<main>")[1].split("</main>")[0]
 import os
 assert not [f for f in os.listdir("an_out/figures") if "sampleA" in f]
 PYEOF
