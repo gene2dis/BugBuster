@@ -1991,7 +1991,7 @@ sat = [l for l in open("an_base_out/LLM_GUIDE.md").read().splitlines() if l.star
 assert len(sat) == 1 and "ARGs-OAP did not run" not in sat[0] and "no sample has an ARGs-OAP gene count" in sat[0], sat
 for s in ("sampleA", "sampleB"):
     t = page("an_base_out", s)
-    assert "arg_richness_args_oap ran; no SARG hit mapped to CARD in this sample, so no gene counted" in t, s
+    assert "arg_richness_args_oap ran; the results hold no CARD mapping of its hits, so no gene counted" in t, s
     assert "arg_richness_args_oap not run" not in t, s
 # with the tables: 5 / 0, as before (sampleB found no SARG hit in a directory where argNorm ran)
 d = tsv("an_out/tables/sequencing_depth.tsv")
@@ -2006,7 +2006,7 @@ assert d.at["sampleA", "arg_richness_args_oap"] == "5" and d.at["sampleB", "arg_
 q = tsv("an_mix_out/tables/samples_qc.tsv")
 assert q.at["sampleB", "args_oap_n16S"] != "" and q.at["sampleB", "n_genes_args_oap"] == ""
 t = page("an_mix_out", "sampleB")
-assert "ran; no SARG hit mapped to CARD in this sample, so no gene counted" in t and "arg_richness_args_oap not run" not in t
+assert "ran; the results hold no CARD mapping of its hits, so no gene counted" in t and "arg_richness_args_oap not run" not in t
 PYEOF
 # ARGs-OAP the only read-level ARG method, with no argNorm table: the guide still says why nothing was evaluated
 mkdir -p an_base_oap && cp -r an_base/results an_base_oap/results
@@ -2018,7 +2018,7 @@ check "ARGs-OAP alone without argNorm: the guide says ARGs-OAP ran and no sample
 check "ARGs-OAP alone without argNorm: the page says it ran; K-MARVEL and RGI, which did not run, have no line" py - <<'PYEOF'
 import html, re
 t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open("an_base_oap_out/report/samples/sampleB.html").read())))
-assert "arg_richness_args_oap ran; no SARG hit mapped to CARD in this sample, so no gene counted" in t
+assert "arg_richness_args_oap ran; the results hold no CARD mapping of its hits, so no gene counted" in t
 assert "arg_richness_rgi" not in t and "arg_richness_kmarvel" not in t
 PYEOF
 # ARGs-OAP and contig DeepARG with neither K-MARVEL nor RGI: CARD tables, no comparison, and no text claiming one
@@ -4166,8 +4166,8 @@ for col, out in (("read_hits (arg_sarg_card)", "an_out"), ("args_oap_read_hits",
     for f in (f"{out}/README.md", f"{out}/LLM_GUIDE.md"):
         assert col in open(f).read(), (col, f)
 m = text("out/report/methods.html")
-assert ("Counts are read pairs, except for ARGs-OAP's reads, RGI's mapped reads and the read functional profile, which "
-        "count single reads: halve those before comparing them with read pairs.") in m, m[:900]
+assert ("Counts are read pairs, except for ARGs-OAP's reads, RGI's mapped reads and the reads assigned in the read "
+        "functional profile, which count single reads: halve those before comparing them with read pairs.") in m, m[:900]
 # named in the units and pitfall lines only where the stage ran (the catalog's stage list names every stage)
 for f in ("out/README.md", "out/LLM_GUIDE.md"):
     units = [l for l in open(f).read().splitlines() if "count single reads" in l]
@@ -4198,6 +4198,53 @@ for path in ("args_oap/argnorm/", "deeparg.argnorm.tsv", "amrfinderplus.argnorm.
              "metal_biocide_read_{genes,cells}.tsv", "Contig_metal_biocide_{genes,identity_bands}.tsv",
              "Mag_metal_biocide_genes.tsv", "taxonomic_profilers.tsv", "Reads_report_taxonomy_<profiler>.csv"):
     assert path in h, path
+PYEOF
+# the units sentence of Methods has words for every column that is not read pairs (one stage at a time)
+check "Methods names every count that is not read pairs, whatever ran" py - "${REPO_DIR}/bin" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+from summary_docs import NOT_READ_COUNTS, SINGLE_READ_COLUMNS, set_run
+from summary_report import reading_guide
+ctx = {"summary": {}, "min_pairs": 10000}
+for cond, col in SINGLE_READ_COLUMNS + NOT_READ_COUNTS:
+    for key in cond.split(","):
+        # a read functional backend and ARGs-OAP in the comparison come with their stage
+        ran = set(key.split("&")) | ({"read_functional"} if key in ("woltka", "superfocus") else set()) | \
+            ({"args_oap"} if key == "args_oap_compared" else set())
+        set_run(ran, {})
+        said = reading_guide(ctx)[0][0]
+        assert said != "Counts are read pairs.", (cond, col)
+        assert ("count single reads" in said) == ((cond, col) in SINGLE_READ_COLUMNS), (cond, said)
+set_run({"kmarvel"}, {})
+assert reading_guide(ctx)[0][0] == "Counts are read pairs."
+PYEOF
+# a stage that ran without the table it adds to (a tool on the contigs without the contig ARG table, ARGs-OAP without
+# argNorm, no ARG in any sample) lists no table that is not there
+make_results toolonly/results sampleA
+rm -f toolonly/results/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv
+add_versions toolonly/results "CONTIG_AMR_MOBILE:NFCORE_AMRFINDERPLUS_RUN" amrfinderplus 4.2.7
+add_versions toolonly/results "NFCORE_GENOMAD_ENDTOEND" genomad 1.13.0
+check "summary of a run with contig tools and no contig ARG table" \
+    py "${SUMMARY}" --results toolonly/results --outdir toolonly_out --min-clean-pairs 10000 --no-excel --no-pdf
+check "the LLM guides list only tables that are in their folder" py - "${REPO_DIR}/bin" <<'PYEOF'
+import glob, os, re, sys
+sys.path.insert(0, sys.argv[1])
+from summary_docs import TABLE_DOCS
+n = 0
+for g in sorted(glob.glob("*_out/LLM_GUIDE.md") + ["out/LLM_GUIDE.md"]):
+    have = {os.path.basename(x)[:-4] for x in glob.glob(os.path.dirname(g) + "/tables/*.tsv")}
+    for stage in re.split(r"\n### ", open(g).read().split("## Stages that ran")[1].split("\n## ")[0])[1:]:
+        if "no table found" in stage:
+            continue
+        said = re.search(r"- In this folder: (.*)", stage)[1]
+        assert said.strip(), (g, stage)
+        missing = [w for w in re.findall(r"[a-z_0-9]+", said) if w in TABLE_DOCS and w not in have]
+        assert not missing, (g, stage.split("\n")[0], missing)
+        n += 1
+assert n > 300, n
+assert open("toolonly_out/LLM_GUIDE.md").read().count("no table in this summary, which lists") == 2
+# the host call is two columns of arg_long, not a table: it stays in the list
+assert "rgi_kmer_hosts / rgi_host_check" in open("out/LLM_GUIDE.md").read().split("## Stages that ran")[1].split("\n## ")[0]
 PYEOF
 
 echo

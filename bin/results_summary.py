@@ -675,7 +675,8 @@ def method_notes(ctx):
 def tools_ran(batches, stage_by_batch, tables, ctx_units, comparison, other_tx, tx, backend):
     """The keys of what ran and gave a table in at least one results directory, for summary_docs.set_run(): the stages of
     summary_catalog.STAGES, the profilers and read functional backends by name, and what a sentence can depend on
-    besides them (argnorm, deeparg, card, cpge, rpkg, coassembly, comparison, merge, metadata, ...)."""
+    besides them (argnorm, deeparg, card, cpge, rpkg, coassembly, comparison, merge, metadata, ...), and the names of the
+    tables this summary writes."""
     ran = set().union(*(b["found"] for b in batches))
     ran |= {st["key"] for statuses in stage_by_batch.values() for st, status in statuses if status == "ran"}
     if not any("qc" in b["found"] for b in batches):
@@ -695,7 +696,7 @@ def tools_ran(batches, stage_by_batch, tables, ctx_units, comparison, other_tx, 
         "comparison": comparison is not None,
         "args_oap_compared": bool(comparison and "args_oap" in comparison["methods"]),
     }
-    return ran | {k for k, on in flags.items() if on}
+    return ran | {k for k, on in flags.items() if on} | set(tables)
 
 
 def parse_args(argv=None):

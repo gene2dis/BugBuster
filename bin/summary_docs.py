@@ -1191,7 +1191,8 @@ def _raw_table_doc(name, group_by=None):
         return None
     if name == "group_arg_detection":
         doc = dict(doc, columns=[
-            (group_by or "<group>", "the {group_by or 'group'} of the samples"), ("gene, tier, category", "gene and its annotation"),
+            (group_by or "<group>", f"the {group_by or 'group'} of the samples"),
+            ("gene, tier, category", "gene and its annotation"),
             ("n_detected, n_evaluable, n_samples", "samples of the group with the gene; samples where absence is "
                                                    "informative (or the gene was found); all samples of the group"),
             ("first_detected, last_detected", "first and last sample, in the samples' order, with the gene"),
@@ -1375,6 +1376,13 @@ SINGLE_READ_COLUMNS = [("args_oap", "ARGs-OAP's read_count and ppm"), ("args_oap
 SINGLE_READ_SCALE = [("rgi", "arg_detection_reads_rgi"), ("args_oap&argnorm", "arg_detection_reads_args_oap")]
 NOT_READ_COUNTS = [("motus", "motus_count (mOTUs' scaled marker-gene inserts)"),
                    ("humann", "abundance_native (HUMAnN's RPK)")]
+# the same in words, for the report's Methods: a condition of the lists above needs its words here
+SINGLE_READ_WORDS = [("args_oap", "ARGs-OAP's reads"), ("rgi", "RGI's mapped reads"),
+                     ("metal_biocide_reads", "the reads on metal and biocide resistance genes"),
+                     ("read_functional", "the reads assigned in the read functional profile"),
+                     ("contig_functional", "the reads on contigs and genes")]
+NOT_READ_WORDS = [("motus", "mOTUs' counts are scaled marker-gene inserts"),
+                  ("humann", "HUMAnN's own abundance is reads per kb of gene")]
 
 
 NOT_READ_PAIRS = "{not_read_pairs}"  # placeholder in UNITS, filled when a document is written

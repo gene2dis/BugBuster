@@ -10,6 +10,10 @@ earlier releases still count the stage when merged.
 
 from summary_common import IS_NEAR_KB
 
+# the stages whose tables are made from the contig ARG table, in a run without it
+NO_ARG_TABLE = "[[!contig_arg|no table in this summary, which lists these results by contig ARG gene (contig taxonomy " \
+               "and ARGs did not run)]]"
+
 STAGES = [
     {
         "key": "qc", "title": "Read QC and host/contaminant removal",
@@ -30,31 +34,32 @@ STAGES = [
         "params": "--taxonomic_profiler (sylph | kraken2 | sourmash | motus, one or a comma-separated list; none)",
         "processes": ["SYLPH_PROFILE", "SYLPH_TAXPROF", "KRAKEN2", "BRACKEN", "SOURMASH", "MOTUS_PROFILE",
                       "TAXONOMY_PHYLOSEQ"],
-        "summary": "taxonomy_long, taxonomy_<rank>_wide, taxonomy_species_prevalence, watchlist; taxonomy heatmaps; "
-                   "diversity",
+        "summary": "taxonomy_long, taxonomy_<rank>_wide[[taxonomy_species_prevalence|, taxonomy_species_prevalence]]"
+                   "[[watchlist|, watchlist]]; taxonomy heatmaps[[diversity|; diversity]]",
     },
     {
         "key": "kmarvel", "title": "Read-level ARGs: K-MARVEL (CARD)", "params": "--kmarvel_prediction (--kmarvel_min_coverage)",
         "processes": ["KMARVEL"],
-        "summary": "arg_long, arg_gene_rpkm and the other ARG matrices[[comparison|, arg_method_comparison]]; "
-                   "diversity, sequencing_depth, arg_rarefaction",
+        "summary": "arg_long[[arg_gene_rpkm|, arg_gene_rpkm and the other ARG matrices]]"
+                   "[[comparison|, arg_method_comparison]][[arg_rarefaction|; diversity, sequencing_depth, "
+                   "arg_rarefaction]]",
     },
     {
         "key": "rgi", "title": "Read-level ARGs: RGI bwt + k-mer pathogen of origin (CARD + WildCARD)",
         "params": "--rgi_prediction (--rgi_include_wildcard, --rgi_summary_min_coverage)",
         "processes": ["RGI_BWT", "RGI_KMER", "RGI_REPORT"],
         "summary": "arg_long (genes covered over at least <<rgi_cov>> % of their length)[[comparison|, "
-                   "arg_method_comparison]], rgi_kmer_hosts / rgi_host_check; diversity, sequencing_depth, "
-                   "arg_rarefaction",
+                   "arg_method_comparison]], rgi_kmer_hosts / rgi_host_check[[arg_rarefaction|; "
+                   "diversity, sequencing_depth, arg_rarefaction]]",
     },
     {
         "key": "args_oap", "title": "Read-level ARGs: ARGs-OAP (SARG)",
         "params": "--args_oap_prediction",
         "processes": ["ARGS_OAP", "ARGS_OAP_REPORT", "ARGNORM_SARG"],
-        "summary": "arg_sarg_long, arg_sarg_type_cpc, arg_sarg_subtype_cpc; samples_qc args_oap_n16S, "
-                   "args_oap_ncell, sarg_*; figure arg_sarg_type_heatmap[[argnorm|; arg_sarg_card (the CARD genes "
-                   "of its hits)]][[args_oap_compared|, arg_method_comparison]]; diversity, sequencing_depth, "
-                   "arg_rarefaction",
+        "summary": "arg_sarg_long[[arg_sarg_type_cpc|, arg_sarg_type_cpc, arg_sarg_subtype_cpc]]; samples_qc "
+                   "args_oap_n16S, args_oap_ncell, sarg_*[[arg_sarg_type_cpc|; figure arg_sarg_type_heatmap]]"
+                   "[[arg_sarg_card|; arg_sarg_card (the CARD genes of its hits)]][[args_oap_compared|, "
+                   "arg_method_comparison]][[arg_rarefaction|; diversity, sequencing_depth, arg_rarefaction]]",
     },
     {
         "key": "read_functional", "title": "Read-level functional profile",
@@ -84,7 +89,8 @@ STAGES = [
         "params": "--include_binning, --binners (Binette refinement with >= 2 binners)",
         "processes": ["SEMIBIN", "METABAT2", "COMEBIN", "BINETTE", "CHECKM2_BATCH", "GTDB_TK_BATCH",
                       "CALCULATE_DEPTH", "BIN_DEPTH"],
-        "summary": "mags (CheckM2, MIMAG quality_tier, GTDB-Tk lineage); mag_abundance (depth per sample)",
+        "summary": "mags (CheckM2, MIMAG quality_tier, GTDB-Tk lineage)[[mag_abundance|; mag_abundance (depth per "
+                   "sample)]]",
     },
     {
         "key": "multisample", "title": "Multi-sample binning (MetaBAT2 depth columns from every sample of the group)",
@@ -97,8 +103,8 @@ STAGES = [
         "key": "dereplication", "title": "Run-level MAG dereplication and abundance (galah, CoverM)",
         "params": "--dereplicate_mags (needs binning with >= 2 binners), --dereplicate_ani",
         "processes": ["GALAH_CLUSTER", "COVERM_GENOME"],
-        "summary": "mag_clusters (clusters of the MAGs and their representatives); mag_cluster_abundance (each "
-                   "representative's share of every sample's reads)",
+        "summary": "mag_clusters (clusters of the MAGs and their representatives)[[mag_cluster_abundance|; "
+                   "mag_cluster_abundance (each representative's share of every sample's reads)]]",
     },
     {
         "key": "gunc", "title": "MAG chimerism (GUNC)",
@@ -115,14 +121,15 @@ STAGES = [
         # not DEEPARG_CONTIGS or ARGNORM_DEEPARG: they also run for the bin ARGs alone
         "processes": ["METABULI_CLASSIFY", "BLOBTOOLS", "ARG_CONTIG_LEVEL_REPORT"],
         "summary": "arg_contig_long (each contig ARG with its taxon[[binning|, bin]][[genomad|, geNomad class]]), "
-                   "arg_contig_hosts[[contig_functional|; arg_contig_abundance]][[argnorm|; arg_deeparg_card (every "
+                   "arg_contig_hosts[[contig_functional|; arg_contig_abundance]][[arg_deeparg_card|; arg_deeparg_card (every "
                    "DeepARG hit with its CARD gene and tier)]]",
     },
     {
         "key": "genomad", "title": "Plasmid / virus classification of contigs (geNomad)",
         "params": "--genomad_prediction (needs an assembly; ARG columns with --contig_tax_and_arg)",
         "processes": ["NFCORE_GENOMAD_ENDTOEND"],
-        "summary": "arg_contig_mobile (ARG genes on plasmid / virus contigs and in proviruses)",
+        "summary": "[[contig_arg|arg_contig_mobile (ARG genes on plasmid / virus contigs and in proviruses)]]"
+                   + NO_ARG_TABLE,
         # its table comes from the contig stage's table: without that table, geNomad ran with nothing to summarise
         "needs": "contig_arg",
     },
@@ -130,8 +137,8 @@ STAGES = [
         "key": "checkv", "title": "Virus quality (CheckV)",
         "params": "--checkv_prediction (needs --genomad_prediction; ARG columns with --contig_tax_and_arg), --checkv_db",
         "processes": ["CHECKV_ENDTOEND"],
-        "summary": "arg_contig_mobile columns arg_genes_viral_checkv_* (ARG genes on virus contigs and in "
-                   "proviruses by CheckV tier)",
+        "summary": "[[contig_arg|arg_contig_mobile columns arg_genes_viral_checkv_* (ARG genes on virus contigs and in "
+                   "proviruses by CheckV tier)]]" + NO_ARG_TABLE,
         # its columns come with the contig stage's table, as geNomad's do
         "needs": "contig_arg",
     },
@@ -140,8 +147,9 @@ STAGES = [
         "params": "--amrfinderplus_prediction (needs an assembly; ARG columns with --contig_tax_and_arg), "
                   "--amrfinderplus_db",
         "processes": ["NFCORE_AMRFINDERPLUS_RUN", "ARGNORM_AMRFINDERPLUS"],
-        "summary": "arg_contig_amrfinderplus (each AMRFinderPlus gene with its CARD gene and tier), "
-                   "arg_contig_method_overlap (genes by the contig ARG tools that found them)",
+        "summary": "[[contig_arg|[[arg_contig_amrfinderplus|arg_contig_amrfinderplus (each AMRFinderPlus gene with its "
+                   "CARD gene and tier), ]]"
+                   "arg_contig_method_overlap (genes by the contig ARG tools that found them)]]" + NO_ARG_TABLE,
         # its tables come from the contig stage's table, as geNomad's do
         "needs": "contig_arg",
     },
@@ -150,8 +158,8 @@ STAGES = [
         "params": "--rgi_contig_prediction (needs an assembly; ARG columns with --contig_tax_and_arg), "
                   "--rgi_card_version",
         "processes": ["RGI_MAIN"],
-        "summary": "arg_contig_rgi (each Perfect or Strict hit with its CARD gene and tier), "
-                   "arg_contig_method_overlap (genes by the contig ARG tools that found them)",
+        "summary": "[[contig_arg|[[arg_contig_rgi|arg_contig_rgi (each Perfect or Strict hit with its CARD gene and tier), ]]"
+                   "arg_contig_method_overlap (genes by the contig ARG tools that found them)]]" + NO_ARG_TABLE,
         # its tables come from the contig stage's table, as geNomad's do
         "needs": "contig_arg",
     },

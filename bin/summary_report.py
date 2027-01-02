@@ -19,8 +19,8 @@ from summary_args import METHOD_LABELS
 from summary_common import (CPGE_LABEL, IS_NEAR_BP, IS_NEAR_KB, NA_LOW_DEPTH, die, first_value, generated_date,
                             warn)
 from summary_contigs import CHECKV_COUNTS, CHECKV_TIER_ORDER
-from summary_docs import (IN_SECTION, TIER_MEANING, holds, not_run_sentence, ontology_words, pitfall,  # noqa: E402
-                          profile_words, resolve, stage_pitfalls, stage_rows, table_columns, table_doc, tier_basis,
+from summary_docs import (IN_SECTION, NOT_READ_WORDS, SINGLE_READ_WORDS, TIER_MEANING, holds,  # noqa: E402
+                          not_run_sentence, ontology_words, pitfall, profile_words, resolve, stage_pitfalls, stage_rows, table_columns, table_doc, tier_basis,
                           tier_categories, tool_label, unit_label)
 from summary_figures import short_count
 from summary_metal_biocide import (ACID_COMPOUND, NOT_NORMALISED, READ_STATUS_COLUMN, READ_TOTAL_COLUMNS,
@@ -173,12 +173,12 @@ def reading_guide(ctx):
     """Units, ARG method notes and tier rows for the methods section."""
     s = ctx["summary"]
     am = s.get("arg_methods", [])
-    singles = [name for cond, name in (("args_oap", "ARGs-OAP's reads"), ("rgi", "RGI's mapped reads"),
-                                       ("read_functional", "the read functional profile"),
-                                       ("contig_functional", "the reads on contigs and genes")) if holds(cond)]
+    singles = [name for cond, name in SINGLE_READ_WORDS if holds(cond)]
+    others = [name for cond, name in NOT_READ_WORDS if holds(cond)]
     units = ["Counts are read pairs"
              + (f", except for {' and '.join([', '.join(singles[:-1]), singles[-1]] if len(singles) > 1 else singles)}, "
-                "which count single reads: halve those before comparing them with read pairs" if singles else "") + ".",
+                "which count single reads: halve those before comparing them with read pairs" if singles else "") + "."
+             + (f" {' and '.join(others)}, not read counts." if others else ""),
              f"Samples with fewer than {ctx['min_pairs']:,} clean read pairs are low depth: a gene or taxon not "
              f"found there is unknown ({NA_LOW_DEPTH}), not absent."]
     if am:

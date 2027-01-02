@@ -139,7 +139,7 @@ def uncounted(method, qc_row):
         return "not run"
     if "sarg_copies_per_cell" in qc_row.index and num(qc_row["sarg_copies_per_cell"]) is None:
         return "ran; not normalised (no 16S or cell estimate), so no gene count"
-    return "ran; no SARG hit mapped to CARD in this sample, so no gene counted"
+    return "ran; the results hold no CARD mapping of its hits, so no gene counted"
 
 
 def by_sample(df):
