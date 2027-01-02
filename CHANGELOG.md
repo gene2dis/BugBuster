@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Two tables of `00_summary/tables/` change: the KO names of `function_contig_ko` and `function_contig_long` are filled in. On `-resume` only `RESULTS_SUMMARY` runs again.
+Two tables of `00_summary/tables/` change: the KO names of `function_contig_ko` and `function_contig_long` are filled in. On `-resume` the steps that draw figures run again: `READS_REPORT`, `TAXONOMY_REPORT`, `TAXONOMY_PHYLOSEQ`, `BLOBPLOT`, `ARG_BLOBPLOT`, `BIN_QUALITY_REPORT`, `BIN_TAX_REPORT` and `RESULTS_SUMMARY`. The tables and the plotted values of the figures (`.csv`) do not change.
 
 ### Added
 
@@ -17,6 +17,7 @@ Two tables of `00_summary/tables/` change: the KO names of `function_contig_ko` 
 
 ### Changed
 
+- **Figures, colours and type**: the run summary's figures, the stage figures and the report pages have new palettes in place of Okabe-Ito and viridis: seven category colours that stay apart under simulated colour blindness, with a marker shape each, and one colour scale per kind of data (blue for taxonomy and MAGs, brown for ARGs and metals, purple for functions). ARG tiers and MAG quality run from dark to light. Red marks only low depth, cutoffs and failed checks. A cell without a detection is white.
 - **Results summary, language**: the sentences of the HTML report, the PDF, `README.md`, `LLM_GUIDE.md` and the data dictionary are written for a reader who did not build the pipeline. They no longer name command-line flags or column names (exact names stay in the data dictionary, the table descriptions and one list of settings, "Settings" in the report's Methods), earlier versions of the pipeline, or methods it does not use. Text about a tool is printed only when the tool ran; the stages without results are in one sentence, "Did not run: ...". The data dictionary lists the columns the run's tables have. Methods and caveats are shorter. Profiles are named in words ("sylph with database gtdb_r232").
 
 ### Fixed

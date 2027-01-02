@@ -300,6 +300,10 @@ jobs:
         run: |
           tests/bin/test_summary_report_pages.sh
 
+      - name: Run figure style tests (roadmap Phase 45d)
+        run: |
+          tests/bin/test_figure_style.sh
+
       - name: Run summary language tests (roadmap Phase 45b)
         run: |
           tests/bin/test_summary_report_language.sh

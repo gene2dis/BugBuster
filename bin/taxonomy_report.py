@@ -302,7 +302,7 @@ class TaxonomyReportGenerator:
         motus = self.profiler == 'motus'
         ax.barh(y, classified, color=fs.CATEGORY[0], height=0.8, lw=0,
                 label='assigned to a mOTU' if motus else 'classified')
-        ax.barh(y, unclassified, left=classified, color=fs.NOT_DETECTED, height=0.8, lw=0,
+        ax.barh(y, unclassified, left=classified, color=fs.OTHER, height=0.8, lw=0,
                 label='unassigned' if motus else 'unclassified')
         fs.sample_ticks(ax, samples, set(), 'y', lay['fs'])
         ax.tick_params(axis='y', length=0)

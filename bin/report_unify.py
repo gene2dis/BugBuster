@@ -172,7 +172,7 @@ def create_boxplot(data_plot, key="Box_plot_reads"):
         return
     read_types = sorted(data_plot['Read_type'].unique())
     processes = list(data_plot['Process'].cat.categories)
-    pal = dict(zip(processes, (fs.CATEGORY * 3)[:len(processes)]))
+    pal, mark = fs.category_colors(processes), fs.category_markers(processes)
     width = "single" if len(read_types) * len(processes) <= 8 else "double"
     fig, axes = plt.subplots(1, len(read_types), figsize=fs.figsize(width, 62), sharey=True, layout="constrained",
                              squeeze=False)
@@ -182,14 +182,15 @@ def create_boxplot(data_plot, key="Box_plot_reads"):
         box_data = [subset[subset['Process'] == proc]['Reads'].values for proc in processes]
         bp = ax.boxplot(box_data, positions=range(len(processes)), widths=0.55, patch_artist=True,
                         showfliers=False, boxprops={"linewidth": 0.5}, whiskerprops={"linewidth": 0.5},
-                        capprops={"linewidth": 0.5}, medianprops={"linewidth": 0.8, "color": "black"})
+                        capprops={"linewidth": 0.5}, medianprops={"linewidth": 0.8, "color": fs.INK})
         for patch, process in zip(bp['boxes'], processes):
             patch.set_facecolor(pal[process])
             patch.set_alpha(0.35)
         for i, process in enumerate(processes):
             y = subset[subset['Process'] == process]['Reads'].values
             if len(y):
-                ax.scatter(i + rng.uniform(-0.12, 0.12, len(y)), y, s=5, lw=0, color=pal[process], zorder=3)
+                ax.scatter(i + rng.uniform(-0.12, 0.12, len(y)), y, s=6, lw=0, color=pal[process], marker=mark[process],
+                           zorder=3)
         ax.set_ylim(bottom=0)
         ax.yaxis.set_major_locator(MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
         ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: fs.short_count(y) if y else "0"))

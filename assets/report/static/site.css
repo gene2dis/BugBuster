@@ -3,7 +3,7 @@
 @font-face { font-family: "Inter"; font-weight: 600; font-style: normal; src: url("fonts/Inter-SemiBold.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-weight: 700; font-style: normal; src: url("fonts/Inter-Bold.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-weight: 400; font-style: italic; src: url("fonts/Inter-Italic.woff2") format("woff2"); }
-:root { --fg: #1d1f23; --muted: #5f6368; --rule: #d9dbe0; --accent: #0072B2; --warn: #b8470b; --bg: #ffffff; --panel: #f5f6f8; }
+:root { --fg: #1d1f23; --muted: #5f6368; --rule: #d9dbe0; --accent: #0D6ABB; --warn: #C4122F; --bg: #ffffff; --panel: #f5f6f8; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 15px/1.55 Inter, system-ui, sans-serif; color: var(--fg); background: var(--bg); }
@@ -75,4 +75,5 @@ svg.curve text { font-size: 10px; fill: var(--muted); font-family: inherit; }
 svg.curve .axis { stroke: var(--rule); stroke-width: 1; }
 p.legend { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; }
 p.legend span { margin-right: 14px; white-space: nowrap; }
+p.legend svg.key { margin-right: 4px; vertical-align: -1px; }
 p.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }

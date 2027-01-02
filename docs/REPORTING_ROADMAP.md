@@ -26,7 +26,7 @@ These problems were found on real data in the Sylph and K-MARVEL outputs. They a
 - **Low-depth flag.** "Not detected" in a shallow sample is unknown, not absent (`NA_low_depth` in the summary).
 - **Names, not IDs.** Name the rows of a table by taxon or gene, not by accession or taxid.
 - **"Other" in bar plots.** Picking the global top N by mean abundance hides taxa that dominate a few samples. Use the union of each sample's top-k, and use heatmaps for detail.
-- **Figure layout.** Use natural sample order (V2 before V10), height that scales with the sample count, and the legend outside the plot. Since Phase 11d every figure follows `bin/figure_style.py` (journal widths, Inter, Okabe-Ito / viridis, 600 dpi PNG, a CSV of the plotted values, samples as rows above 60).
+- **Figure layout.** Use natural sample order (V2 before V10), height that scales with the sample count, and the legend outside the plot. Since Phase 11d every figure follows `bin/figure_style.py` (journal widths, Inter, one set of palettes (Phase 45d), 600 dpi PNG, a CSV of the plotted values, samples as rows above 60).
 - **Mutation-dependent ARG hits.** Detecting the gene is not detecting resistance. Check the mutations against CARD `snps.txt` (or the database's equivalent).
 - **Alleles share reads.** Close alleles of one gene take the same reads, so represent the gene by its best-supported allele and never sum them.
 - **Cross-batch merge.** Large studies run in batches: a summary must outer-join taxa and genes across results directories.

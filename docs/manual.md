@@ -1816,8 +1816,9 @@ How the summary reports the results:
   quantitative axis), tables sort and filter, and every figure links its static PDF, SVG, PNG and CSV. The Vega
   libraries and the Inter font are bundled, so nothing is loaded from the network. `results_summary.pdf` holds the same
   sections, figures and numbering, typeset by Typst; long tables stop at 60 rows with a pointer to the TSV. Figures
-  share one style with the pipeline's stage figures: 89 or 183 mm wide at their exact size, Inter embedded, the
-  Okabe-Ito and viridis palettes, samples in natural order inside their group (`--summary_group_by`, else the batch
+  share one style with the pipeline's stage figures: 89, 120 or 183 mm wide at their exact size, Inter embedded,
+  colours that stay apart with colour blindness (blue scales for taxonomy and MAGs, brown for ARGs and metals, purple
+  for functions; red only for low depth, cutoffs and failed checks), samples in natural order inside their group (`--summary_group_by`, else the batch
   when several results directories are merged), low-depth samples hatched and marked with a dagger, and samples as
   rows above 60 samples (sample labels drop above about 110, where only the groups are labelled). Figures and
   documents follow the run's data: their content changes with every run, their layout does not.
@@ -1918,7 +1919,7 @@ corrects it and fits a model that projects it to larger efforts. Three values co
 25th-75th percentiles when there are few samples) and the model's projection (dashed) against read pairs on a log
 axis. The point is the sample's sequenced depth at its coverage. Where the dashed line crosses the dotted 95 % line
 is `nonpareil_depth_95pct`. A curve that is still climbing steeply at its point would gain much from more
-sequencing, and a flat one would gain little. The dashed vermillion line is the low-coverage cutoff,
+sequencing, and a flat one would gain little. The dashed red line is the low-coverage cutoff,
 `--summary_min_nonpareil_coverage` (0.6 by default). Samples below it are listed under Attention and in the README: a
 taxon or gene missing there is weak evidence, and an assembly recovers mainly the dominant populations. The
 low-depth flag (`--summary_min_clean_pairs`) stays a read count and is not changed by Nonpareil.

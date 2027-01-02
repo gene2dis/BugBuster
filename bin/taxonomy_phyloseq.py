@@ -703,7 +703,8 @@ class PhyloseqTableGenerator:
             left = [0.0] * n_samples
             for taxon in names:
                 vals = plot_data.loc[taxon].values
-                ax.barh(y, vals, left=left, color=pal[taxon], height=0.85, lw=0, label=taxon)
+                ax.barh(y, vals, left=left, color=pal[taxon], height=0.85, label=taxon, ec='white',
+                        lw=fs.LW_THIN)
                 left = [a + b for a, b in zip(left, vals)]
             fs.sample_ticks(ax, samples, set(), 'y', lay['fs'])
             ax.tick_params(axis='y', length=0)

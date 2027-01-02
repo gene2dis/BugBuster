@@ -24,6 +24,8 @@ TOP_SPECIES = 10
 MAX_ARG_ROWS = 40
 TOP_SARG = 15
 METHODS = ("kmarvel", "rgi", "args_oap")
+# the marker at the end of each method's curve: circle, square, triangle (figure_style.MARKERS as SVG paths)
+SHAPES = ("M-3.2 0a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0 -6.4 0z", "M-3 -3h6v6h-6z", "M0 -3.8l3.7 6.6h-7.4z")
 NOT_RUN = "Not run in this sample's results directory."
 # samples_qc cannot tell a profiler that did not run on the sample from one whose tables hold no profile for it
 NO_PROFILE = "No profile of this sample: the profiler did not run on it, or found no taxon in it."
@@ -113,12 +115,13 @@ def rarefaction_svg(curves):
     for m in METHODS:
         if m not in curves:
             continue
-        colour = fs.CATEGORY[METHODS.index(m)]
+        colour, shape = fs.CATEGORY[METHODS.index(m)], SHAPES[METHODS.index(m)]
         pts = " ".join(px(x, y) for x, y in curves[m])
         out.append(f'<polyline points="{pts}" fill="none" stroke="{colour}" stroke-width="1.6"/>')
         lx, ly = px(*curves[m][-1]).split(",")
-        out.append(f'<circle cx="{lx}" cy="{ly}" r="2.6" fill="{colour}"/>')
-        legend.append(f'<span><i style="background:{colour}"></i>{html.escape(METHOD_LABELS[m])}</span>')
+        out.append(f'<path transform="translate({lx} {ly})" d="{shape}" fill="{colour}"/>')
+        legend.append(f'<span><svg class="key" viewBox="-5 -5 10 10" width="10" height="10"><path d="{shape}" '
+                      f'fill="{colour}"/></svg>{html.escape(METHOD_LABELS[m])}</span>')
     return (f'<svg class="curve" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
             f'aria-label="Expected number of resistance genes against read pairs kept">{"".join(out)}</svg>'
             f'<p class="legend">{"".join(legend)}</p>')
