@@ -131,6 +131,20 @@ def odd(fw):
     keep, each = sf.pick_rows(pd.DataFrame(m), 60)
     assert len(keep) == 60 and each >= 1 and 89 in keep, (each, keep)
     assert sf.pick_rows(pd.DataFrame(np.eye(90)), 60)[1] == 0
+    draw("many_rows", m, [f"s{i}" for i in range(10)])
+    said = fw.records[-1]["caption"]
+    assert f"Only 60 rows are drawn (every sample's {each} highest, then the highest of all)" in said, (each, said)
+    # contigs without a host are in the caption, not a bar, where there are hosts; a bar when there are none
+    hosts = pd.DataFrame({"host_taxon": ["Escherichia", "Enterobacterales", "", ""], "arg_genes": [5, 2, 40, 3],
+                          "host_rank": ["genus", "order", "", ""],
+                          "arg_class": ["beta_lactam", "unclassified", "beta_lactam", "multidrug"]})
+    for some, drawn in ((hosts, False), (hosts[2:], True)):
+        sf.fig_arg_contig_hosts(fw, some)
+        labels = (fw.dir / "arg_contig_hosts.svg").read_text()
+        assert ("43 more genes are on contigs without a classification" in fw.records[-1]["caption"]) != drawn
+        assert (">43<" in labels) == drawn
+        assert ("no contig with an ARG has a host" in fw.records[-1]["caption"]) == drawn
+        assert "unclassified" in (fw.dir / "arg_contig_hosts.csv").read_text()
     before = len(fw.records)
     draw("nothing", [[0, 0, 0], [0, np.nan, 0]])
     assert len(fw.records) == before, "a heatmap without a value was drawn"

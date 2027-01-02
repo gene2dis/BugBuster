@@ -958,7 +958,6 @@ def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
     by_host = h.groupby("host")["arg_genes"].sum().sort_values(ascending=False, kind="stable")
     hosts_kept = [x for x in by_host.index if x != "unclassified"][:top]
     n_hosts = len(hosts_kept)  # counted before the 'unclassified' row is added (R5-11)
-    largest = by_host[hosts_kept].max() if hosts_kept else 0
     unclassified = "unclassified" in by_host.index
     if unclassified:
         hosts_kept.append("unclassified")
@@ -969,8 +968,8 @@ def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
                                                     fill_value=0)
     mat = mat.reindex(index=hosts_kept, columns=keep_cls + (["other"] if "other" in set(h["class"]) else []),
                       fill_value=0)
-    # a bar of the unclassified contigs far longer than every host's would squeeze the hosts: the caption has its number
-    apart = unclassified and 0 < 1.5 * largest < by_host["unclassified"]
+    # contigs without a host are not a host: where there are hosts, the caption has their number, not the figure
+    apart = unclassified and n_hosts > 0
     drawn = mat.drop(index="unclassified") if apart else mat
     n = len(drawn)
     fig, ax = plt.subplots(figsize=fs.figsize("one_half", n * 3.0 + 28), layout="constrained")
@@ -996,9 +995,10 @@ def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
     src = mat.rename_axis("host").reset_index().melt(id_vars="host", var_name="arg_class", value_name="arg_genes")
     fw.save(fig, "arg_contig_hosts", "ARG genes on contigs by host",
             f"ARG genes (DeepARG) on assembled contigs per host genus (Metabuli, the contig's lowest rank at genus or "
-            f"above in brackets), summed over the assemblies: the {n_hosts} host{'' if n_hosts == 1 else 's'} with "
-            f"the most genes{', plus contigs without a classification' if unclassified and not apart else ''}; colour: "
-            f"the {len(keep_cls)} most common ARG classes, the rest as 'other'."
+            f"above in brackets), summed over the assemblies: "
+            + (f"the {n_hosts} host{'' if n_hosts == 1 else 's'} with the most genes" if n_hosts else
+               "no contig with an ARG has a host")
+            + f"; colour: the {len(keep_cls)} most common ARG classes, the rest as 'other'."
             + (f" {by_host['unclassified']:.0f} more genes are on contigs without a classification (not drawn)."
                if apart else "") + " Physical linkage on one contig, counted in genes, not reads.", src, "contig_args")
 
