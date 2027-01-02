@@ -282,6 +282,21 @@ One page per sample in the HTML report (`report/samples/<sample>.html`, index `r
 - **Not shown:** assembly, MAG, contig-level ARG and functional values (they are keyed by assembly or bin, and are
   in their sections); nothing in the PDF.
 
+## Interpretation: boxes, takeaways and tier key (roadmap Phase 45c)
+
+All the text is in `bin/summary_interpret.py`; the HTML and PDF templates only place it.
+
+- **Boxes:** `BOXES` has one entry per section (three in Sequencing depth), each with three texts: what it means, high
+  or low, do not conclude. `[[condition|text]]` clauses keep out tools that did not run, as in the table descriptions;
+  a key that starts with `here_` is set by the section. `{@key}` cites an entry of `assets/report/references.yml`; the
+  references are numbered in the order of the sections, before the tools'.
+- **Said once:** a sentence a box takes over is removed from the section, its captions and the Methods page.
+  `tests/bin/report_interpret.py` fails when a box sentence is also in the prose. `README.md` and `LLM_GUIDE.md` have
+  no boxes and keep their caveats.
+- **Takeaways:** at most one sentence per section, each from a function that takes the table's values and returns ""
+  when they are missing. A limit is always one the summary already uses. Low-depth samples are left out of ranges.
+- **Not written:** reference ranges of a habitat, and any statement on health, cause or treatment (owner decision).
+
 ## Diversity and ARG sequencing depth (roadmap Phase 34e)
 
 Computed by the summary itself (`bin/summary_depth.py`) from tables it already reads; no process.

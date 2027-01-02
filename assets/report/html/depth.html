@@ -2,6 +2,7 @@
 {% set f = s.facts %}
 {% block body %}
 <h1>Sequencing depth</h1>
+{{ m.takeaway(s) }}
 <p>Whether a sample was sequenced deeply enough depends on the question: its community as a whole{% if f.nonpareil %} (Nonpareil){% endif %}{% if f.arg %}, or the resistance genes a read-level method reports ({{ f.method_names }}){% endif %}. Every value here is computed per sample{{ m.refs(s, tabs=["depth"]) }}.</p>
 {% if f.nonpareil %}
 <h2>Coverage of the community (Nonpareil)</h2>

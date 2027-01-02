@@ -2,6 +2,7 @@
 #let s = sec("contig_args")
 
 = ARGs on contigs
+#takeaway(s)
 #if s.facts.deeparg [DeepARG found #s.facts.n_genes ARG #pl(s.facts.n_genes, "gene") on the contigs of #s.facts.n_assemblies assembl#if s.facts.n_assemblies == 1 [y] else [ies]. Each is shown with its contig's #s.facts.context: the gene and its host are on one contig. These are gene counts on contigs, not read abundances#refs(s, figs: ("arg_contig_hosts",), tabs: ("hosts",)).]
 
 #let f = s.facts

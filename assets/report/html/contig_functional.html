@@ -2,6 +2,7 @@
 {% set f = s.facts %}
 {% block body %}
 <h1>Functional profile (contig level)</h1>
+{{ m.takeaway(s) }}
 <p>eggNOG-mapper and dbCAN annotated the predicted genes of the assemblies; featureCounts counted them per sample ({{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }}; {{ f.ontologies }}) in {{ f.unit }}{{ m.refs(s, figs=["function_contig_cog_heatmap"], tabs=["per_sample"]) }}. A gene with several terms counts for each.</p>
 {{ m.box(s) }}
 {{ m.figure(s, "function_contig_cog_heatmap", specs) }}

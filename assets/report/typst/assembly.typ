@@ -2,6 +2,7 @@
 #let s = sec("assembly")
 
 = Assembly
+#takeaway(s)
 #s.facts.n_assemblies MEGAHIT assembl#if s.facts.n_assemblies == 1 [y] else [ies]#refs(s, tabs: ("stats",)). Only contigs kept by the length filter go on to binning, contig taxonomy, ARGs and functions, and reads that are not on contigs are outside every contig-based table#refs(s, tabs: ("read_use",)).
 
 #if "n_empty" in s.facts [

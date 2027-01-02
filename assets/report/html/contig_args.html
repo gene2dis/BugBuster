@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% import "macros.html" as m %}
 {% block body %}
 <h1>ARGs on contigs</h1>
+{{ m.takeaway(s) }}
 {% if s.facts.deeparg %}<p>DeepARG found {{ s.facts.n_genes }} ARG {{ m.pl(s.facts.n_genes, "gene") }} on the contigs of {{ s.facts.n_assemblies }} assembl{{ "y" if s.facts.n_assemblies == 1 else "ies" }}. Each is shown with its contig's {{ s.facts.context }}: the gene and its host are on one contig. These are gene counts on contigs, not read abundances{{ m.refs(s, figs=["arg_contig_hosts"], tabs=["hosts"]) }}.</p>{% endif %}
 {% set f = s.facts %}
 {% if f.mobile_genes is defined %}

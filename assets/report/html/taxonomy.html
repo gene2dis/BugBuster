@@ -2,6 +2,7 @@
 {% block body %}
 {% set k = s.facts["keys"] %}
 <h1>{{ s.title }}</h1>
+{{ m.takeaway(s) }}
 <p>Community composition from {{ s.facts.db }}{% if s.facts.n_species is not none %}; {{ s.facts.n_species }} species {{ m.pl(s.facts.n_species, "was", "were") }} detected in at least one sample{% endif %}{% set stop = s.facts.get("stops_at") %}{% if stop %}. The profile stops at {{ stop }} level, as the run was set, so there is no species count, diversity or species table, and species of the watchlist are not evaluated{% endif %}. The heatmaps show the union of each sample's most abundant taxa on a log scale{{ m.refs(s, figs=[k.species, k.genus]) }}; the bars show proportions{{ m.refs(s, figs=[k.bars]) }}.</p>
 {% if s.facts.several %}
 <p>{% if s.facts.primary %}{{ s.facts.profiler }} is the primary profiler of this summary (the first one the run lists): the sample table{% if not s.facts.get("motus") %}, the read fate{% endif %} and the overview use it.{% else %}{{ s.facts.profiler }} is a further profiler of this run; the primary one is {{ s.facts.primary_profiler }}. Its tables and sample columns carry its name.{% endif %} Each profiler has its own reference database and its own definition of abundance, so their tables are reported side by side and never combined.</p>

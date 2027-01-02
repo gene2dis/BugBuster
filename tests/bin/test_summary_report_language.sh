@@ -6,6 +6,9 @@
 #   - a command-line flag (--word) or a column name (snake_case) in a sentence,
 #   - a remark on an older version or on how the pipeline was developed,
 #   - the name of a tool that did not run.
+# and on the help text (roadmap Phase 45c): the "How to interpret" boxes, the
+# takeaway sentences and the ARG tier legend are the same in both documents, and
+# no sentence is said twice (tests/bin/report_interpret.py).
 # The rules, their word lists and the allowed exceptions are in
 # tests/bin/report_language.py. The summaries: a full run (every stage, two
 # profilers), a full run merged with a smaller one, a minimal run (read QC and
@@ -184,6 +187,19 @@ for r in "${RUNS[@]}"; do
         head -60 "${r}.found" | cut -c1-240 | sed 's/^/  | /'
         tail -1 "${r}.found" | sed 's/^/  | /'
         echo "✗ ${r}: a word the documents may not use"
+        FAIL=$((FAIL + 1))
+    fi
+done
+
+# the help text (roadmap Phase 45c): boxes, takeaways and tier legend, in both documents and said once
+for r in "${RUNS[@]}"; do
+    [ -s "${r}_out/report.txt" ] || continue  # counted above
+    if python3 -I "${SCRIPT_DIR}/report_interpret.py" "${r}_out" "${r}" "${r}_out/report.txt" > "${r}.help" 2>&1; then
+        echo "✓ ${r}: interpretation in the HTML and the PDF: $(cat "${r}.help")"
+        PASS=$((PASS + 1))
+    else
+        tail -3 "${r}.help" | cut -c1-600 | sed 's/^/  | /'
+        echo "✗ ${r}: the boxes, takeaways or tier legend are not as expected"
         FAIL=$((FAIL + 1))
     fi
 done

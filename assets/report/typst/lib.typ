@@ -95,8 +95,9 @@
 
 #let bullets(items) = list(..items.map(x => [#x]))
 
-// the section's "How to interpret" box and the ARG tier legend (texts from
+// the section's one-sentence takeaway, its "How to interpret" box and the ARG tier legend (texts from
 // bin/summary_interpret.py)
+#let takeaway(s) = if s.takeaway != "" { block(above: 0.9em, below: 1em, text(weight: "semibold", s.takeaway)) }
 #let guide(title, rows) = block(breakable: false, above: 10pt, below: 12pt, width: 100%, fill: luma(245), radius: 3pt,
   inset: (x: 9pt, y: 8pt), {
     set text(8pt)

@@ -47,7 +47,8 @@
 {%- if ns.out %} ({{ ns.out | join(", ") }}){% endif -%}
 {%- endmacro %}
 
-{# a "How to interpret" box (bin/summary_interpret.py) #}
+{# the section's one-sentence takeaway, and a "How to interpret" box (bin/summary_interpret.py) #}
+{% macro takeaway(s) -%}{% if s.takeaway %}<p class="takeaway">{{ s.takeaway }}</p>{% endif %}{%- endmacro %}
 {% macro box(s, slot="box") -%}
 {% if s.boxes.get(slot) %}
 <aside class="guide"><p class="gt">How to interpret</p>

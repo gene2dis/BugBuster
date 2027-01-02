@@ -150,7 +150,7 @@ class Section:
         self.template = template or sid
         self.nums, self.records = nums, records
         self.facts, self.figures, self.tables, self.lists = {}, {}, {}, {}
-        self.boxes = {}  # the help text (summary_interpret.py)
+        self.boxes, self.takeaway = {}, ""  # the help text (summary_interpret.py)
 
     def fig(self, key):
         e = figure_entry(self.nums, self.records, key)
@@ -175,7 +175,7 @@ class Section:
     def as_dict(self):
         return {"id": self.id, "title": self.title, "page": self.page, "template": self.template,
                 "facts": self.facts, "figures": self.figures, "tables": self.tables, "lists": self.lists,
-                "boxes": self.boxes}
+                "boxes": self.boxes, "takeaway": self.takeaway}
 
 
 # ---- text shared by both documents (lists, captions, notes): one copy here
@@ -403,6 +403,10 @@ def metal_biocide_section(ctx, nums, records):
     sec.lists["intro"] = intro
     sec.box("metal_biocide", here=[k for k, on in (("here_reads", long is not None),
                                                    ("here_contigs", contig is not None or mags is not None)) if on])
+    if long is not None and {"metal_copies_per_cell", "biocide_copies_per_cell"} <= set(t["samples_qc"][0].columns):
+        by = t["samples_qc"][0].set_index("sample")
+        sec.takeaway = si.metal_biocide_takeaway(by["metal_copies_per_cell"], by["biocide_copies_per_cell"],
+                                                 ctx["summary"].get("low_depth_samples", []), fmt)
 
     # ---- reads
     if long is not None:
@@ -622,10 +626,12 @@ def build(ctx, assets):
     secs = []
     present = {r["section"] for r in records}
     units, mnotes, tier_rows = reading_guide(ctx)
+    low = s.get("low_depth_samples", [])
 
     # overview
     ov = Section("overview", nums, records)
     qc = t["samples_qc"][0]
+    by_sample = qc.set_index("sample")
     ov.lists["tier_legend"] = si.TIER_LEGEND if tier_rows else []
     ov.box("reads")
     ov.facts = {"n_samples": s["n_samples"], "n_batches": s["n_batches"], "n_low": s["n_low_depth"],
@@ -701,6 +707,16 @@ def build(ctx, assets):
             dp.box("coverage", "coverage")
             dp.fig("nonpareil_curves")
         sd = t["sequencing_depth"][0]
+        # the limits the summary flags samples by (Attention), each only when its tool ran and it is not turned off
+        limits = []
+        if s.get("nonpareil") and s["min_nonpareil_coverage"] > 0:
+            limits.append(("Nonpareil coverage", s["min_nonpareil_coverage"],
+                           sd.set_index("sample")["nonpareil_coverage"]))
+        for m in (ad["methods"] if ad else []):
+            if ad["threshold"] > 0 and m in ad.get("flag_methods", ()):
+                limits.append((f"{METHOD_LABELS[m]} half-depth ratio", ad["threshold"],
+                               sd.set_index("sample")[f"arg_saturation_{m}"]))
+        dp.takeaway = si.depth_takeaway(limits)
         if ad:
             dp.box("arg_depth", "arg")
             per = []
@@ -810,6 +826,8 @@ def build(ctx, assets):
         profiler = profiler_of(entry["label"] if several else first_value(qc, "taxonomy_db"))
         tx.box("taxonomy", here=[k for k, on in (("here_motus", profiler == "motus"), ("here_sylph", profiler == "sylph"),
                                                  ("here_watchlist", watch_name in t)) if on])
+        if not stop and "Species" in t[f"{stem}long"][0].columns:
+            tx.takeaway = si.taxonomy_takeaway(t[f"{stem}long"][0], "Species", qc["sample"], low)
         for k in tx.facts["keys"].values():
             tx.fig(k)
         of = f" ({tool_label(entry['profiler'])})" if several else ""
@@ -837,6 +855,8 @@ def build(ctx, assets):
                     "n_tier1_other": s.get("n_tier1_other"), "tier1_other_methods": s.get("tier1_other_methods", "")}
         ar.lists["tier_legend"] = si.TIER_LEGEND
         ar.box("args")
+        if "acquired_rpkm" in qc.columns:
+            ar.takeaway = si.args_takeaway(by_sample["acquired_rpkm"], low, fmt)
         for k in ("arg_priority_heatmap", "arg_drug_class_heatmap", "arg_vs_depth"):
             ar.fig(k)
         al = t["arg_long"][0]
@@ -883,6 +903,7 @@ def build(ctx, assets):
                     "args_oap": "args_oap" in comp["methods"], "kmarvel": "kmarvel" in comp["methods"],
                     "rgi": "rgi" in comp["methods"], "min_hits": ctx.get("args_oap_min_hits", 3)}
         co.box("compare")
+        co.takeaway = si.compare_takeaway(comp["comp"], "args_oap" in comp["methods"])
         co.fig("arg_method_upset")
         co.fig("arg_method_by_category")
         co.table("overlap", comp["overlap"], "arg_method_overlap", "Distinct genes by the methods that found them.")
@@ -901,6 +922,8 @@ def build(ctx, assets):
                     "card_methods": " and ".join(s.get("arg_methods", [])),
                     "compared": bool(ctx.get("args_oap_compared"))}
         sg.box("sarg")
+        if "sarg_copies_per_cell" in qc.columns:
+            sg.takeaway = si.sarg_takeaway(by_sample["sarg_copies_per_cell"], low, fmt)
         sg.fig("arg_sarg_type_heatmap")
         if "arg_sarg_type_cpc" in t:
             sg.table("types", t["arg_sarg_type_cpc"][0], "arg_sarg_type_cpc", "Copies per cell by SARG type.",
@@ -927,6 +950,8 @@ def build(ctx, assets):
                     "contig_too": bool(ctx.get("contig_functional"))}
         fn.box("functional", here=[k for k, on in (("here_cpge", f["unit"] == "cpge"),
                                                    ("here_woltka", f["backend"] == "woltka")) if on])
+        if "func_fraction_annotated" in qc.columns:
+            fn.takeaway = si.functional_takeaway(by_sample["func_fraction_annotated"], f["backend"], low)
         fn.fig("function_cog_heatmap")
         cols = [c for c in ("sample", "func_reads_assigned", "func_fraction_annotated", "mc_avg_genome_size_bp",
                             "mc_genome_equivalents", "args_oap_ncell") if c in qc.columns]
@@ -942,6 +967,9 @@ def build(ctx, assets):
         asm.facts = {"n_assemblies": len(t["assembly_stats"][0])}
         partial = ctx.get("partial", {})
         asm.box("assembly", here=["here_read_use"] if "assembly_read_use" in t else [])
+        if "assembly_read_use" in t:
+            asm.takeaway = si.assembly_takeaway(
+                t["assembly_read_use"][0].set_index("sample")["pct_reads_on_contigs"])
         if ctx.get("n_coassembly_groups"):
             asm.facts.update({"n_groups": ctx["n_coassembly_groups"], "groups_partial": partial.get("groups", False)})
         if ctx.get("bbnorm"):
@@ -967,6 +995,7 @@ def build(ctx, assets):
         mg.facts = {"n_mags": len(m), "high": int(tiers.get("high", 0)), "medium": int(tiers.get("medium", 0)),
                     "low": int(tiers.get("low", 0))}
         mg.box("mags")
+        mg.takeaway = si.mags_takeaway(m)
         if "gunc_pass" in m.columns:
             # boolean with NA: not scored, or a MAG of a batch without GUNC
             g = m["gunc_pass"]
@@ -1027,6 +1056,9 @@ def build(ctx, assets):
         arg_tools = [{"contig_arg", "amrfinderplus", "rgi_contig"} & set(b["found"]) for b in ctx["batches"]]
         if any(arg_tools):
             ca.box("contig_args", here=["here_several"] if any(len(x) > 1 for x in arg_tools) else [])
+        if "arg_contig_method_overlap" in t:
+            ca.takeaway = si.contig_args_takeaway(t["arg_contig_method_overlap"][0],
+                                                  any(len(x) == 1 for x in arg_tools))
         ca.fig("arg_contig_hosts")
         if "arg_contig_hosts" in t:
             ca.table("hosts", t["arg_contig_hosts"][0], "arg_contig_hosts", "ARG genes per host taxon, ARG class and "
@@ -1175,6 +1207,8 @@ def build(ctx, assets):
         cf.facts = {"n_samples": c["n_samples"], "ontologies": ontology_words(c["ontologies"]),
                     "unit": CPGE_LABEL if c["unit"] == "cpge" else "TPM", "read_too": bool(ctx.get("functional"))}
         cf.box("contig_functional", here=["here_cpge" if c["unit"] == "cpge" else "here_tpm"])
+        if "pct_reads_on_genes" in qc.columns:
+            cf.takeaway = si.contig_functional_takeaway(by_sample["pct_reads_on_genes"], low)
         cf.fig("function_contig_cog_heatmap")
         cols = [x for x in ("sample", "pct_reads_on_genes", "func_contig_genes_annotated_pct",
                             "func_contig_annotated_by_abundance_pct") if x in qc.columns]

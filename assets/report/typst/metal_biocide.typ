@@ -3,6 +3,7 @@
 #let f = s.facts
 
 = Metal and biocide resistance
+#takeaway(s)
 #for p in s.lists.intro [
   #p
 

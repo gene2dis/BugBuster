@@ -3,6 +3,7 @@
 #let f = s.facts
 
 = Sequencing depth
+#takeaway(s)
 Whether a sample was sequenced deeply enough depends on the question: its community as a whole#if f.nonpareil [ (Nonpareil)]#if f.arg [, or the resistance genes a read-level method reports (#f.method_names)]. Every value here is computed per sample#refs(s, tabs: ("depth",)).
 
 #if f.nonpareil [

@@ -6,6 +6,7 @@
   let k = s.facts.keys
   [
 = #s.title
+#takeaway(s)
 Community composition from #s.facts.db#if s.facts.n_species != none [; #s.facts.n_species species #pl(s.facts.n_species, "was", many: "were") detected in at least one sample]#if s.facts.at("stops_at", default: none) != none [. The profile stops at #s.facts.stops_at level, as the run was set, so there is no species count, diversity or species table, and species of the watchlist are not evaluated]. The heatmaps show the union of each sample's most abundant taxa on a log scale#refs(s, figs: (k.species, k.genus))\; the bars show proportions#refs(s, figs: (k.bars,)).
 
 #if s.facts.several [

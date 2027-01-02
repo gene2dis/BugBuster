@@ -32,6 +32,7 @@ details.attention ul ul { padding-left: 18px; font-size: 14px; }
 details.attention li.homolog > b, details.attention li.single > b { color: var(--warn); }
 details.attention a { color: inherit; text-decoration: none; }
 details.attention a:hover { text-decoration: underline; }
+p.takeaway { font-size: 16px; font-weight: 600; margin: 8px 0 12px; max-width: 980px; }
 aside.guide { background: var(--panel); border-radius: 6px; padding: 10px 14px; margin: 14px 0; max-width: 980px; font-size: 14px; }
 aside.guide .gt { font-weight: 600; margin: 0 0 6px; }
 aside.guide dl { margin: 0; display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 6px 14px; }

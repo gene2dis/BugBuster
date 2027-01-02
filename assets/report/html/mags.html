@@ -2,6 +2,7 @@
 {% set f = s.facts %}
 {% block body %}
 <h1>MAGs</h1>
+{{ m.takeaway(s) }}
 <p>{{ f.n_mags }} refined {{ m.pl(f.n_mags, "MAG") }}: {{ f.high }} high, {{ f.medium }} medium and {{ f.low }} low quality by MIMAG{{ m.refs(s, figs=["mag_quality"], tabs=["mags"]) }}. The High / Mid / Low classes in the run's binning plots use CheckM2 alone, so High there is not the high MIMAG tier.{% if s.figures.get("mag_abundance_heatmap") %} {{ m.figref(s, "mag_abundance_heatmap") }} shows the share of each sample's sequenced bases on each MAG.{% endif %}</p>
 {% if f.gunc_fail is defined %}
 <p>GUNC flags {{ f.gunc_fail }} of {{ f.n_mags }} {{ m.pl(f.n_mags, "MAG") }} as {{ m.pl(f.gunc_fail, "a likely chimera", "likely chimeras") }} of distant lineages{% if f.gunc_fail and s.figures.get("mag_quality") %} (circled in {{ m.figref(s, "mag_quality") }}){% endif %}; {{ f.gunc_pass }} {{ m.pl(f.gunc_pass, "passes", "pass") }}{% if f.gunc_unscored %}, and {{ f.gunc_unscored }} {{ m.pl(f.gunc_unscored, "has", "have") }} no GUNC result (not scored, or from a results directory without GUNC){% endif %}. A fail does not change the MIMAG tier: check such a MAG before using it.</p>
