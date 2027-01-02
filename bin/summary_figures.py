@@ -111,6 +111,20 @@ def one_sample_bars(fw, key, title, caption, data, shown, sample, domain, value_
     fw.save(fig, key, title, caption, src, section)
 
 
+def pick_rows(data, limit):
+    """(positions of the rows to draw, k): every sample's k highest rows for the largest k that fits the limit, then
+    the rows with the highest values; k is 0 when one row per sample is already too many."""
+    values = data.fillna(0).values
+    rank = np.argsort(np.argsort(-values, axis=0, kind="stable"), axis=0, kind="stable")
+    best = np.where(values > 0, rank, len(data)).min(axis=1)  # a row's best place in any sample
+    k = 0
+    while (best <= k).sum() <= limit and k < len(data):
+        k += 1
+    first = np.flatnonzero(best < k)
+    rest = [i for i in np.argsort(-values.max(axis=1), kind="stable") if best[i] >= k]
+    return np.sort(np.concatenate([first, rest[:limit - len(first)]]).astype(int)), k
+
+
 def heatmap(fw, key, title, caption, mat, row_labels, cols, groups, low, hatch_cols, cbar_label, section,
             vmin=None, vmax=None, row_groups=None, row_group_title="", feature_name="feature", value_name="value",
             italic=False, hatch_label=None, domain="arg", display=None, strip=None, empty="not detected",
@@ -119,8 +133,8 @@ def heatmap(fw, key, title, caption, mat, row_labels, cols, groups, low, hatch_c
     samples they are columns, above that rows; one sample is drawn as bars. Low-depth and not-run samples
     (hatch_cols) are hatched; domain names the colour ramp (figure_style.RAMPS); row_groups (one label per feature,
     e.g. phylum) adds a colour strip with its legend; strip = (labels, {label: colour}) does so without a column in
-    the source data; display: row labels of the figure, when they are not row_labels. Above MAX_ROWS the rows with the
-    highest values are drawn (ranked: the rows come in order of importance, and the first are drawn). The caption gets
+    the source data; display: row labels of the figure, when they are not row_labels. Above MAX_ROWS pick_rows()
+    chooses the rows that are drawn (ranked: the rows come in order of importance, and the first are drawn). The caption gets
     the key of what was drawn: empty and hatched say what a cell without a colour and a hatched one mean. The source
     data and the interactive version keep every row."""
     data = mat.reindex(columns=cols).apply(pd.to_numeric, errors="coerce").astype(float)
@@ -159,19 +173,23 @@ def heatmap(fw, key, title, caption, mat, row_labels, cols, groups, low, hatch_c
                     + (f"; {fs.DAGGER} and red labels: low-depth samples" if low and fs.sample_layout(n)["labels"]
                        else "") + "." + low_note(cols, low))
     elif hatched and hatch_cols:
-        caption += f" {hatched[0].upper()}{hatched[1:]}."
+        caption += f" {fs.DAGGER}: {hatched}."
+    elif cols[0] in low:
+        caption += f" {fs.DAGGER}: low-depth sample, where '{empty.split(',')[0]}' can mean missed."
     if len(data) > fs.MAX_ROWS:
-        keep = (np.arange(fs.MAX_ROWS) if ranked else
-                np.sort(np.argsort(-data.max(axis=1).fillna(0).values, kind="stable")[:fs.MAX_ROWS]))
-        caption += (f" Only {'the first' if ranked else 'the'} {fs.MAX_ROWS} rows"
-                    f"{'' if ranked else ' with the highest values'} are drawn; the source data hold all {len(data)}.")
+        keep, each = (np.arange(fs.MAX_ROWS), 0) if ranked else pick_rows(data, fs.MAX_ROWS)
+        which = f"the first {fs.MAX_ROWS} rows" if ranked else f"{fs.MAX_ROWS} rows" if each else \
+            f"the {fs.MAX_ROWS} rows with the highest values"
+        more = "" if not each else \
+            f" (every sample's {f'{each} highest' if each > 1 else 'highest'}, then the highest of all)"
+        caption += f" Only {which} are drawn{more}; the source data hold all {len(data)}."
         data, shown = data.iloc[keep], [shown[i] for i in keep]
         sgroups = [sgroups[i] for i in keep] if sgroups is not None else None
     shown = [fs.clip_label(x, label_chars) for x in shown]
     m = len(data)
     if n == 1:
         one_sample_bars(fw, key, title, caption, data, shown, cols[0], domain, cbar_label, section, src,
-                        sgroups, pal, italic, cols[0] in hatch_cols, empty.split(",")[0])
+                        sgroups, pal, italic, cols[0] in hatch_cols or cols[0] in low, empty.split(",")[0])
         return
     lay = fs.sample_layout(n)
     vertical = lay["vertical"]
@@ -416,7 +434,7 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
         taxa, phyla, phylum_label = lineage_order(taxa, tx, rank)
         heatmap(fw, key, f"{rank} relative abundance ({profile_words(label)})",
                 f"Union of each sample's {per_sample} most abundant {rank.lower()} taxa ({len(taxa)} row"
-                f"{'s' if len(taxa) != 1 else ''}), so every sample's dominant taxa are shown, grouped by "
+                f"{'s' if len(taxa) != 1 else ''}), grouped by "
                 f"{phylum_label.lower()} (colour strip, largest group first) and alphabetical within each.",
                 wide.loc[taxa], display_names(taxa), cols, groups, low, set(), "relative abundance (%)",
                 section, vmin=-2, vmax=2, row_groups=phyla, row_group_title=phylum_label,
@@ -957,8 +975,6 @@ def fig_arg_contig_hosts(fw, hosts, top=20, top_classes=8):
     n = len(drawn)
     fig, ax = plt.subplots(figsize=fs.figsize("one_half", n * 3.0 + 28), layout="constrained")
     pal = fs.category_colors(list(mat.columns))
-    if {"other", "unclassified"} <= set(mat.columns):  # DeepARG's 'unclassified' is a class of its own
-        pal["other"] = fs.MUTED
     left = np.zeros(n)
     for c in mat.columns:
         ax.barh(range(n), drawn[c].values, left=left, color=pal[c], height=0.75, label=plain_label(c), ec="white",

@@ -68,6 +68,7 @@ start "categories: told apart by every sight, 3:1 on white, none black, a marker
 start "ramps, ARG tiers and MAG quality: even steps, ordered in greyscale, clear of an empty cell" py "${PALETTE}" ramps
 start "one source of colours: no script has its own; the report pages use the same accent" py "${PALETTE}" one_source
 start "widths of 89, 120 and 183 mm; no sample label under 6 pt" py "${PALETTE}" sizes
+start "log axes: two to six ticks, inside the axis, in a narrow range too" py "${PALETTE}" ticks
 join
 
 CASES="${SCRIPT_DIR}/figure_cases.py"

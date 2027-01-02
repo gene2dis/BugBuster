@@ -150,7 +150,7 @@ def number_label(v):
 
 def log_ticks(lo, hi, most=6):
     """Round tick values of a log scale from lo to hi: decades, thinned to `most`; between decades too (1-2-5, 1-3 or
-    every digit) when the scale holds fewer than three. At least two ticks."""
+    every digit) when the scale holds fewer than three. At least two ticks, all inside the scale."""
     a, b = math.floor(math.log10(lo)), math.ceil(math.log10(hi))
 
     def inside(ms):
@@ -162,7 +162,16 @@ def log_ticks(lo, hi, most=6):
         t = inside(ms)
         if 2 <= len(t) <= most:
             return t
-    return decades if len(decades) == 2 else [float(f"{lo:.2g}"), float(f"{hi:.2g}")]
+    if len(decades) == 2:
+        return decades
+    # a narrow range without round values (11.3M to 19.6M): steps of 5, 2 or 1 in the first digit, or a later one
+    for digit in range(6):
+        for base in (5, 2, 1):
+            step = base * 10.0 ** (math.floor(math.log10(lo)) - digit)
+            t = [float(f"{k * step:.9g}") for k in range(math.ceil(lo / step), math.floor(hi / step) + 1)]
+            if 2 <= len(t) <= most:
+                return t
+    return [lo]
 
 
 def log_axis(axis, lo, hi, label=number_label, most=6):
@@ -179,11 +188,12 @@ REST = ("Other", "other", "no-hit", "unassigned", "unclassified", "multiple clas
 
 def category_colors(names, other=REST):
     """A colour per name in the order given, then the same colours in a lighter tint; names meaning 'the rest' are
-    grey and take no slot."""
+    grey and take no slot ('unclassified' a darker grey than the pooled 'other': a figure can have both)."""
     out, i = {}, 0
     for n in names:
         if n in other:
-            out[n] = {"no-hit": "#E3E5E9", "multiple classes": "#6B7280"}.get(n, OTHER)
+            out[n] = {"no-hit": "#E3E5E9", "multiple classes": "#6B7280", "unclassified": "#9AA1AB",
+                      "unassigned": "#9AA1AB"}.get(n, OTHER)
             continue
         out[n] = tint(CATEGORY[i % len(CATEGORY)], min(0.7, 0.45 * (i // len(CATEGORY))))
         i += 1

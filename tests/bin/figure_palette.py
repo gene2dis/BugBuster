@@ -62,6 +62,8 @@ def categories():
     assert len(set(col.values())) == len(names), col
     for a, b in zip(names, names[len(fs.CATEGORY):]):  # a colour and its lighter tint
         assert mark[a] != mark[b], (a, b, mark[a])
+    grey = fs.category_colors(["other", "unclassified", "multiple classes", "no-hit"])
+    assert closest(list(grey.values()))[0] >= 8, f"two kinds of 'the rest' look alike: {grey}"
     assert fs.category_colors(["a", "Other", "b"])["b"].upper() == fs.CATEGORY[1], "'Other' takes no colour slot"
 
 
@@ -94,6 +96,15 @@ def one_source(code):
     assert f'accent = rgb("{fs.CATEGORY[0]}")' in (code / "assets/report/typst/lib.typ").read_text(), "lib.typ: accent"
 
 
+def ticks():
+    """Every log axis has at least two ticks, inside its range, and at most six."""
+    for lo, hi in ((1.13e7, 1.96e7), (3.05e7, 3.9e7), (1.13e7, 1.15e7), (4.1, 4.3), (9.7, 10.4), (1, 1e6), (1e-9, 1e6),
+                   (0.0021, 0.0099), (2, 2.9e3), (980, 1.01e3), (5, 7)):
+        t = fs.log_ticks(lo, hi)
+        assert 2 <= len(t) <= 6 and t == sorted(set(t)), (lo, hi, t)
+        assert lo * 0.999 <= t[0] and t[-1] <= hi * 1.001, f"ticks outside {lo:g} to {hi:g}: {t}"
+
+
 def sizes():
     assert fs.WIDTH_MM == {"single": 89, "one_half": 120, "double": 183}
     for n in (1, 60, 61, 80, 81, 110, 400):
@@ -104,5 +115,5 @@ def sizes():
 if __name__ == "__main__":
     import os
     import sys
-    {"categories": categories, "ramps": ramps, "sizes": sizes,
+    {"categories": categories, "ramps": ramps, "sizes": sizes, "ticks": ticks,
      "one_source": lambda: one_source(Path(os.environ["CODE_DIR"]))}[sys.argv[1]]()

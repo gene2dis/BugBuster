@@ -113,12 +113,24 @@ def odd(fw):
     draw("one_sample", [[0.002], [0], [150]], ["A"])
     draw("one_sample_counts", [[3], [0], [12]], ["A"])
     draw("one_sample_one_value", [[1]], ["A"])
+    # a low-depth sample on its own keeps its mark, also where no sample is hatched (taxonomy, MAGs)
+    sf.heatmap(fw, "one_low_sample", "t", "c", pd.DataFrame({"A": [0.2, 0]}, ["x", "y"]), ["x", "y"], ["A"], [""],
+               {"A"}, set(), "RPKM", "x")
+    assert fs.DAGGER in fw.records[-1]["caption"], fw.records[-1]["caption"]
+    assert fs.DAGGER in (fw.dir / "one_low_sample.svg").read_text()
     draw("all_hatched", [[1, 2, 3], [0, 0, 5]], hatched=s)
     draw("long_names", [[1, 2, 3], [4, 5, 6]], ["a_sample_name_of_more_than_thirty_characters", "B", "C"],
          labels=["a feature with a name that goes on for much longer than any figure has room for", "short"])
     long_taxa = [f"Pseudobutyricicoccus intestinisimiarum{i}" for i in range(8)]
     assert fs.legend_columns(long_taxa, "single", 3) == 1 and fs.legend_columns(["a", "b", "c"], "single", 3) == 3
     draw("long_groups", [[i + 1, 2, 3] for i in range(8)], row_groups=long_taxa, row_group_title="phylum")
+    # the row limit keeps every sample's highest row, however small its value is next to other samples'
+    m = np.zeros((90, 10))
+    m[:80, :9] = np.random.default_rng(1).uniform(50, 99, (80, 9))
+    m[80:, 9] = np.linspace(0.1, 1, 10)
+    keep, each = sf.pick_rows(pd.DataFrame(m), 60)
+    assert len(keep) == 60 and each >= 1 and 89 in keep, (each, keep)
+    assert sf.pick_rows(pd.DataFrame(np.eye(90)), 60)[1] == 0
     before = len(fw.records)
     draw("nothing", [[0, 0, 0], [0, np.nan, 0]])
     assert len(fw.records) == before, "a heatmap without a value was drawn"
