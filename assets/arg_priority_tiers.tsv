@@ -3,9 +3,7 @@
 # is there: "consistent with WHO BPPL 2024" where its genes give a resistance of the WHO Bacterial Priority
 # Pathogens List 2024 (the list was not used to write the rules, and its critical third-generation
 # cephalosporin-resistant Enterobacterales, ESBL / AmpC genes, are tier 2 here), "pipeline judgement" otherwise
-# (resistance to a last-resort drug, usually on mobile elements). The omics-based risk rank of Zhang et al. 2021
-# (Nat Commun 12:4765; Rank I-IV from human association, mobility and pathogen hosts) is a different scheme and is
-# not used (roadmap Phase 27a: KPC, vanA and mecA are Rank IV in its current table).
+# (resistance to a last-resort drug, usually on mobile elements).
 # Columns: match (name = regex searched in the ARO name, family = regex searched in the CARD AMR gene family),
 #          pattern, tier, category, note, basis (optional; tier 1 rules).
 # Rules are tried top to bottom and the first match wins, so put name rules before the family rule they refine.

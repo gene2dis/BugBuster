@@ -300,6 +300,10 @@ jobs:
         run: |
           tests/bin/test_summary_report_pages.sh
 
+      - name: Run summary language tests (roadmap Phase 45b)
+        run: |
+          tests/bin/test_summary_report_language.sh
+
       - name: Run summary depth and diversity estimator tests (roadmap Phase 34e)
         run: |
           tests/bin/test_summary_depth.sh

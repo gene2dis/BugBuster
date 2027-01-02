@@ -2,7 +2,7 @@
 #let s = sec("contig_args")
 
 = ARGs on contigs
-#if s.facts.deeparg [DeepARG found #s.facts.n_genes ARG #pl(s.facts.n_genes, "gene") on the contigs of #s.facts.n_assemblies assembl#if s.facts.n_assemblies == 1 [y] else [ies]. Each is shown with its contig's taxon (Metabuli), bin and geNomad class: physical linkage, unlike the read-level candidate hosts. These are gene counts on contigs, not read abundances#refs(s, figs: ("arg_contig_hosts",), tabs: ("hosts",)).]
+#if s.facts.deeparg [DeepARG found #s.facts.n_genes ARG #pl(s.facts.n_genes, "gene") on the contigs of #s.facts.n_assemblies assembl#if s.facts.n_assemblies == 1 [y] else [ies]. Each is shown with its contig's #s.facts.context: the gene and its host are on one contig. These are gene counts on contigs, not read abundances#refs(s, figs: ("arg_contig_hosts",), tabs: ("hosts",)).]
 
 #let f = s.facts
 #if "mobile_genes" in f [
@@ -10,7 +10,7 @@
 ]
 
 #if f.at("card", default: false) [
-  argNorm maps each DeepARG hit's best database hit to a CARD ARO: #f.n_card_mapped #pl(f.n_card_mapped, "hit") by a Perfect, Strict or Manual mapping, which gives #pl(f.n_card_mapped, "it", many: "them") the CARD gene and reporting tier of the read-level calls#if f.tier1_genes != "" [ (tier 1: #f.tier1_genes)], and #f.n_card_loose by a Loose mapping (often a homolog), which #pl(f.n_card_loose, "gets", many: "get") no tier#refs(s, tabs: ("card",)).
+  argNorm maps each DeepARG hit's best database hit to a CARD term: #f.n_card_mapped #pl(f.n_card_mapped, "hit") by a Perfect, Strict or Manual mapping, which gives #pl(f.n_card_mapped, "it", many: "them") the CARD gene and reporting tier#if f.tier1_genes != "" [ (tier 1: #f.tier1_genes)], and #f.n_card_loose by a Loose mapping (often a homolog), which #pl(f.n_card_loose, "gets", many: "get") no tier#refs(s, tabs: ("card",)).
 ]
 
 #if "integrons_complete" in f [
@@ -26,10 +26,10 @@
 ]
 
 #if "rgi_genes" in f and f.rgi_genes == 0 [
-  RGI#if f.rgi_partial [, in the results directories where it ran,] (rgi main on the predicted proteins, CARD) reported no Perfect or Strict hit on the genes of the contigs.
+  RGI#if f.rgi_partial [, in the results directories where it ran,] searched the predicted proteins against CARD and reported no Perfect or Strict hit on the genes of the contigs.
 ]
 #if "rgi_genes" in f and f.rgi_genes > 0 [
-  RGI#if f.rgi_partial [, in the results directories where it ran,] (rgi main on the predicted proteins, CARD) reported #f.rgi_genes gene#if f.rgi_genes != 1 [s] on the contigs of #f.rgi_assemblies assembl#if f.rgi_assemblies == 1 [y] else [ies], #f.rgi_perfect as #pl(f.rgi_perfect, "a Perfect hit", many: "Perfect hits") and the rest as Strict hits#refs(s, tabs: ("rgi",)).#if f.rgi_alone > 0 [ #f.rgi_alone of them #pl(f.rgi_alone, "is", many: "are") called by no other contig ARG tool#if f.rgi_alone_identity != "" [; #pl(f.rgi_alone, "its", many: "their median") identity to the CARD reference is #f.rgi_alone_identity %]#refs(s, tabs: ("overlap",)).] A Strict hit passes the model's bit-score cutoff whatever its identity, so a low-identity hit is a distant homolog of the named gene.
+  RGI#if f.rgi_partial [, in the results directories where it ran,] searched the predicted proteins against CARD and reported #f.rgi_genes gene#if f.rgi_genes != 1 [s] on the contigs of #f.rgi_assemblies assembl#if f.rgi_assemblies == 1 [y] else [ies], #f.rgi_perfect as #pl(f.rgi_perfect, "a Perfect hit", many: "Perfect hits") and the rest as Strict hits#refs(s, tabs: ("rgi",)).#if f.rgi_alone > 0 [ #f.rgi_alone of them #pl(f.rgi_alone, "is", many: "are") called by no other contig ARG tool#if f.rgi_alone_identity != "" [; #pl(f.rgi_alone, "its", many: "their median") identity to the CARD reference is #f.rgi_alone_identity %]#refs(s, tabs: ("overlap",)).] A Strict hit passes the model's bit-score cutoff whatever its identity, so a low-identity hit is a distant homolog of the named gene. For counts, prefer the genes that two tools agree on.
 ]
 
 #fig(s, "arg_contig_hosts")

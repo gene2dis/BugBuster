@@ -20,6 +20,8 @@ This summary covers #f.n_samples #pl(f.n_samples, "sample") from #f.n_batches re
   (24%,) + (calc.min(12%, 48% / nb),) * nb + (1fr,)
 } else { auto })
 
+#f.not_run
+
 == Samples and sequencing depth
 #f.n_low of #f.n_samples #pl(f.n_samples, "sample") #pl(f.n_low, "has", many: "have") fewer than #f.min_pairs clean read pairs#if f.n_low > 0 [ (#f.low_samples)]#[;] a gene or taxon missing from a low-depth sample is unknown, not absent#refs(s, figs: ("qc_read_fate",), tabs: ("samples",)). The HTML report has one page per sample, listed in #raw("report/samples.html").
 

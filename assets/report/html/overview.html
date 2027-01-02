@@ -6,12 +6,12 @@
 <div class="cards">{% for c in s.lists.cards %}<div class="card{% if c.warn %} warn{% endif %}"><b>{{ c.value }}</b><span>{{ c.label }}</span></div>{% endfor %}</div>
 {% if s.lists.attention %}
 <details class="attention" open><summary>Attention</summary>
-<p class="note">Tiers, ARG methods and the RGI host are explained in <a href="methods.html">Methods</a>.</p>
+<p class="note">The terms used here are explained in <a href="methods.html">Methods</a>.</p>
 <ul>{% for a in s.lists.attention %}<li class="{{ a.kind }}"><b>{{ a.title }}</b><ul>{% for i in a["items"] %}<li><a href="{{ i.page }}">{{ i.text }}</a></li>{% endfor %}</ul></li>{% endfor %}</ul>
 </details>
 {% endif %}
 <h2>Pipeline stages</h2>
-{% if s.tables.get("stages") %}<p>{{ m.tabref(s, "stages") }} lists every stage, whether it ran and what this summary takes from it; a section of this report appears only when its stage ran.</p>{% endif %}
+{% if s.tables.get("stages") %}<p>{{ m.tabref(s, "stages") }} lists the stages that ran and what this summary takes from each.{% if f.not_run %} {{ f.not_run }}{% endif %}</p>{% endif %}
 {{ m.table(s, "stages", sample_links) }}
 <h2 id="qc">Samples and sequencing depth</h2>
 <p>{{ f.n_low }} of {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }} {{ m.pl(f.n_low, "has", "have") }} fewer than {{ f.min_pairs }} clean read pairs{% if f.n_low %} ({{ f.low_samples }}){% endif %}; a gene or taxon missing from a low-depth sample is unknown, not absent{{ m.refs(s, figs=["qc_read_fate"], tabs=["samples"]) }}. Each sample has a page of its own, listed in <a href="samples.html">Samples</a>; a sample name in a table links to it.</p>

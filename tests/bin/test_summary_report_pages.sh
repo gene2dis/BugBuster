@@ -377,9 +377,10 @@ for s in m["sections"]:
             s["facts"][k] = 1
 # a read functional profile and a taxonomy section: their templates on the facts alone
 base = {"figures": {}, "tables": {}, "lists": {}}
-more = [("functional", {"backend": "woltka", "n_samples": 1, "ontologies": "COG", "unit": "CPGE"}),
-        ("taxonomy", {"db": "gtdb", "n_species": 1, "several": False, "primary": True, "profiler": "", "table_stem":
-                      "taxonomy_", "primary_profiler": "", "keys": {"species": "a", "genus": "b", "bars": "c",
+more = [("functional", {"backend": "woltka", "n_samples": 1, "ontologies": "COG", "unit": "CPGE",
+                         "contig_too": False}),
+        ("taxonomy", {"db": "gtdb", "n_species": 1, "several": False, "primary": True, "profiler": "",
+                      "primary_profiler": "", "keys": {"species": "a", "genus": "b", "bars": "c",
                                                                     "watchlist": "d"}})]
 for sid, facts in more:
     if sid not in have:
@@ -513,7 +514,7 @@ poppler pdftotext -layout out/results_summary.pdf out/report.txt || true
 queue "PDF: the semicolons of the SARG and Methods text are printed" <<'PYEOF'
 import re
 t = re.sub(r"[\s\u200b]+", " ", open("out/report.txt", encoding="utf-8").read())
-assert re.search(r"CARD genes?(, tier 1: [^;]*)?; \d+ subtype x ARO", t), t[:200]
+assert re.search(r"CARD genes?(, tier 1: [^;]*)?; \d+ pairs? of SARG subtype and CARD term", t), t[:200]
 assert re.search(r"Pathogens List 2024 ?[\d,]*; the others rest", t)
 PYEOF
 queue "PDF: the contents start on the title page, each section on a page of its own" <<'PYEOF'

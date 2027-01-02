@@ -18,6 +18,7 @@ from matplotlib.patches import Patch  # noqa: E402
 
 from summary_args import METHOD_LABELS  # noqa: E402
 from summary_common import CPGE_LABEL, NA_NOT_RUN, strip_gtdb  # noqa: E402
+from summary_docs import profile_words, tool_label  # noqa: E402
 from summary_metal_biocide import compound_label, compound_matrix  # noqa: E402
 from summary_taxonomy import genus_rank, species_rank  # noqa: E402
 
@@ -317,7 +318,7 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
         if not taxa:
             continue
         taxa, phyla, phylum_label = lineage_order(taxa, tx, rank)
-        heatmap(fw, key, f"{rank} relative abundance ({label})",
+        heatmap(fw, key, f"{rank} relative abundance ({profile_words(label)})",
                 f"Union of each sample's {per_sample} most abundant {rank.lower()} taxa ({len(taxa)} row"
                 f"{'s' if len(taxa) != 1 else ''}), so every sample's dominant taxa are shown, grouped by "
                 f"{phylum_label.lower()} (colour strip, largest group first) and alphabetical within each. Colour: "
@@ -370,7 +371,7 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
                                                          value_name="relative_abundance_pct")
     src.insert(2, "group", src["sample"].map(dict(zip(cols, groups))))
     rest = "everything else is 'Other'" if has_other else "together they make up every sample"
-    fw.save(fig, f"{stem}genus_bars", f"{ge} composition ({label})",
+    fw.save(fig, f"{stem}genus_bars", f"{ge} composition ({profile_words(label)})",
             f"Stacked {ge.lower()} abundance on a linear scale: the {len(taxa)} {ge.lower()} "
             f"{'taxon is' if len(taxa) == 1 else 'taxa are'} the union of "
             f"each sample's 3 most abundant (at most 12, by maximum abundance), each with one colour; {rest}. "
@@ -378,7 +379,7 @@ def fig_taxonomy(fw, tx, cols, groups, low, per_sample, label, profiler=None):
             "sample and how much of the community the named taxa cover.", src, section)
 
 
-def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, source="", ani_interval=True, profiler=None):
+def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, ani_interval=True, profiler=None):
     if wl_wide is None or wl_wide.empty:
         return
     det = wl_wide[wl_wide["n_samples_detected"] > 0]
@@ -431,9 +432,9 @@ def fig_watchlist(fw, wl_wide, wl_long, cols, groups, low, source="", ani_interv
     fig.legend(handles=handles, title="relative abundance", loc="outside lower center", ncol=4, columnspacing=1.0)
     fw.save(fig, f"watchlist_{profiler}" if profiler else "watchlist",
             f"Watchlist taxa ({profiler})" if profiler else "Watchlist taxa",
-            f"Watchlist taxa found in at least one sample ({len(det)} of the {len(wl_wide)} listed in "
-            f"{source or 'the watchlist'}; the default list holds the ESKAPE pathogens and other WHO and CDC priority "
-            "bacteria, see Methods for each taxon's source). Dot area scales with log abundance."
+            f"Watchlist taxa found in at least one sample ({len(det)} of the {len(wl_wide)} on the watchlist; the "
+            "default list holds the ESKAPE pathogens and other WHO and CDC priority bacteria, see Methods for each "
+            "taxon's source). Dot area scales with log abundance."
             + (" Hollow dots: sylph's ANI interval reaches below 95 %, so the species-level call is uncertain."
                if ani_interval else "")
             + " Detection is not culture: low "
@@ -452,12 +453,12 @@ def fig_args(fw, arg, tables, samples, cols, groups, low, status, top_n, method=
     rows = t1 + t2
     if rows:
         labels = [f"{g} [T{int(gene.at[g, 'tier'])}]" for g in rows]
+        best = " (its best-supported allele)" if method == "K-MARVEL" else " (summed over its CARD terms)"
         heatmap(fw, "arg_priority_heatmap", "Acquired ARGs: tier 1 and the most prevalent tier 2 genes",
-                "log10 RPKM (supporting read pairs per kb of reference gene per million clean read pairs), one value "
-                "per gene (K-MARVEL: its best-supported allele; RGI: summed over the gene's AROs), from "
-                f"{method}; every tier 1 gene found, then the tier 2 genes found in the most samples (at most "
-                f"{top_n} rows). Grey: not detected; hatched: low depth or {method} not run, where 'not detected' "
-                "means unknown.",
+                "log10 RPKM (supporting read pairs per kb of reference gene per million clean read pairs), one "
+                f"value per gene{best}, from {method}; every tier 1 gene found, then the tier 2 genes found in the "
+                f"most samples (at most {top_n} rows). Grey: not detected; hatched: low depth or {method} not run, "
+                "where 'not detected' means unknown.",
                 num.loc[rows], labels, cols, groups, low, hatch, "log10 RPKM", "args",
                 feature_name="gene", value_name="rpkm", hatch_label=f"{fs.DAGGER} low depth or not run")
     dc = tables.get("arg_drug_class_rpkm")
@@ -570,17 +571,17 @@ def fig_method_upset(fw, comp, gene_sets, methods):
     sizes.spines["left"].set_visible(False)
     sizes.spines["right"].set_visible(True)
     fw.save(fig, "arg_method_upset", "Distinct ARGs found by each read-level method",
-            "UpSet plot: each column is one combination of methods (filled dots), and its bar counts the distinct genes "
-            "(alleles collapsed: KPC-2 and KPC-97 are both KPC) that exactly those methods detected in at least one "
-            "sample, coloured by tier. Left: genes per method. RGI counts a gene when reads cover at least the "
-            "--rgi_summary_min_coverage share of its best reference sequence; only samples every method ran on are compared."
+            "UpSet plot: each column is one combination of methods (filled dots), and its bar counts the distinct "
+            "genes (alleles collapsed: KPC-2 and KPC-97 are both KPC) that exactly those methods detected in at "
+            "least one sample, coloured by tier. Left: genes per method. [[rgi|RGI counts a gene when reads cover "
+            "at least <<rgi_cov>> % of its best reference sequence. ]]Only samples every CARD method ran on are "
+            "compared."
             + ARGS_OAP_NOTE * ("args_oap" in methods), pd.DataFrame(rows), "compare")
 
 
 # the comparison figures' caption note when ARGs-OAP is compared (roadmap Phase 27b)
-ARGS_OAP_NOTE = (" ARGs-OAP's SARG hits are mapped to CARD genes by argNorm: a gene counts when at least "
-                 "--summary_args_oap_min_hits hits map to it with a Perfect, Strict or Manual mapping (Loose mappings "
-                 "never count), on the samples the CARD methods ran on.")
+ARGS_OAP_NOTE = (" ARGs-OAP counts a CARD gene when at least <<min_hits>> of its hits map to it through argNorm (Loose "
+                 "mappings never count).")
 
 
 def fig_method_by_category(fw, comp, methods):
@@ -629,8 +630,8 @@ def fig_method_by_category(fw, comp, methods):
     fig.legend(loc="outside lower center", ncol=len(parts), handlelength=1.2, columnspacing=1.0)
     fw.save(fig, "arg_method_by_category", "ARG method agreement by tier and category",
             "Distinct genes per reporting tier and category, split by which methods found them in at least one "
-            "sample. Hatched: K-MARVEL calls where RGI had reads below the coverage cutoff (partial coverage, not "
-            "absence). Category labels are coloured by tier." + ARGS_OAP_NOTE * ("args_oap" in methods),
+            "sample.[[kmarvel&rgi| Hatched: K-MARVEL calls where RGI had reads below the coverage cutoff (partial "
+            "coverage, not absence).]] Category labels are coloured by tier." + ARGS_OAP_NOTE * ("args_oap" in methods),
             pd.DataFrame(rows), "compare")
 
 
@@ -644,10 +645,10 @@ def fig_sarg(fw, mat, cols, groups, low, hatch):
         return
     num = num.loc[num.max(axis=1).sort_values(ascending=False, kind="stable").index]
     heatmap(fw, "arg_sarg_type_heatmap", "ARGs-OAP (SARG): resistance gene copies per cell by type",
-            "log10 copies per cell: SARG copies (reads weighted by the share of the reference they cover) summed per "
-            "type, divided by the ARGs-OAP cell estimate; types ordered by their highest value. SARG types are not "
-            "CARD drug classes, and copies per cell is not RPKM: do not compare with the K-MARVEL / RGI figures. Grey: "
-            "not detected; hatched: low depth, ARGs-OAP not run or no cell estimate.",
+            "log10 copies per cell: SARG copies (reads weighted by the share of the reference they cover) summed "
+            "per type, divided by the ARGs-OAP cell estimate; types ordered by their highest value.[[kmarvel,rgi| "
+            "Copies per cell are not the RPKM of the <<kmarvel_rgi>> figures, and SARG types are not CARD drug "
+            "classes.]] Grey: not detected; hatched: low depth, ARGs-OAP not run or no cell estimate.",
             num, [str(t).replace("_", " ") for t in num.index], cols, groups, low, hatch, "log10 copies per cell",
             "sarg", feature_name="sarg_type", value_name="copies_per_cell",
             hatch_label=f"{fs.DAGGER} low depth, not run or not normalised")
@@ -670,7 +671,7 @@ def fig_metal_biocide_reads(fw, long, cols, groups, low, hatch):
             "each compound. A gene with several compounds counts in full under each, so rows do not add up to the "
             "class totals. Antimicrobial drug classes are not shown: they come from multidrug pumps that PanRes "
             "also types as biocide, which still count under their biocide compound. Grey: not detected; hatched: "
-            "the stage did not run on the sample, or ARGs-OAP could not normalise it.",
+            "not run on the sample, or ARGs-OAP could not normalise it.",
             mat, [compound_label(c) for c in mat.index], cols, groups, low, hatch, "log10 copies per cell",
             "metal_biocide", row_groups=row_groups, row_group_title="", feature_name="compound",
             value_name="copies_per_cell", hatch_label="not run or not normalised")
@@ -688,11 +689,10 @@ def fig_metal_biocide_contigs(fw, contig):
     mat, row_groups = res
     cols = list(dict.fromkeys(df["_asm"]))
     heatmap(fw, "metal_biocide_contig_heatmap", "Metal and biocide resistance genes on the contigs, by compound",
-            "log10 number of genes per compound and assembly (AMRFinderPlus stress genes and DIAMOND hits on PanRes, "
-            "one row of metal_biocide_contig per gene). A gene with several compounds counts under each; "
-            "antimicrobial drug classes are not shown. Only assemblies with a gene are drawn. Grey: no gene. Gene counts depend on how much of each "
-            "community was assembled: compare assemblies with care. In the source data the column sample "
-            "holds the assembly.",
+            "log10 number of genes per compound and assembly (AMRFinderPlus stress genes and hits on PanRes). A "
+            "gene with several compounds counts under each; antimicrobial drug classes are not shown. Only "
+            "assemblies with a gene are drawn. Grey: no gene. Gene counts depend on how much of each community was "
+            "assembled: compare assemblies with care. In the source data the column sample holds the assembly.",
             mat, [compound_label(c) for c in mat.index], cols, [""] * len(cols), set(), set(), "log10 genes",
             "metal_biocide", row_groups=row_groups, row_group_title="", feature_name="compound",
             value_name="genes")
@@ -707,9 +707,9 @@ def fig_cog(fw, mat, unit, cols, groups, low, hatch, backend, key="function_cog_
     unit_txt = CPGE_LABEL if unit == "cpge" else unit.upper() if unit == "tpm" else unit
     desc = mat["description"] if "description" in mat.columns else pd.Series("", index=mat.index)
     labels = [f"{a} {d}".strip() if isinstance(d, str) else str(a) for a, d in zip(mat.index, desc)]
-    what = (f"the read-level profile ({backend})" if level == "read" else
-            "the contig-level profile (eggNOG-mapper on the predicted genes, featureCounts per sample)")
-    heatmap(fw, key, f"Functional profile ({backend}): COG categories" if level == "read"
+    what = (f"the read-level profile ({tool_label(backend)})" if level == "read" else
+            "the contig-level profile (eggNOG-mapper on the predicted genes)")
+    heatmap(fw, key, f"Functional profile ({tool_label(backend)}): COG categories" if level == "read"
             else "Contig functional profile: COG categories",
             f"log10 {unit_txt} of each COG functional category, from {what}. A gene in several categories counts in "
             "each, so the categories do not add up. Grey: not found; hatched: low depth, "
@@ -762,10 +762,11 @@ def fig_mag_quality(fw, mags):
             + (["gunc_pass"] if gunc else [])]
     n_ass = m["assembly"].nunique()
     fw.save(fig, "mag_quality", "MAG quality",
-            f"CheckM2 completeness against contamination of the {len(m)} refined MAG{'' if len(m) == 1 else 's'} of {n_ass} assembl"
-            f"{'y' if n_ass == 1 else 'ies'}, coloured by MIMAG tier (high: > 90 % complete, < 5 % contaminated, with "
-            "the 23S, 16S and 5S rRNA genes and at least 18 tRNA types from Bakta; medium: >= 50 %, < 10 %). Dotted "
-            "lines: the MIMAG cutoffs. Without Bakta no MAG is high (tier_basis checkm2_only)." + note, src, "mags")
+            f"CheckM2 completeness against contamination of the {len(m)} refined MAG{'' if len(m) == 1 else 's'} of "
+            f"{n_ass} assembl{'y' if n_ass == 1 else 'ies'}, coloured by MIMAG tier (high: > 90 % complete, < 5 % "
+            "contaminated, with the 23S, 16S and 5S rRNA genes and at least 18 tRNA types; medium: >= 50 %, < 10 "
+            "%). Dotted lines: the MIMAG cutoffs. [[!mag_functional|rRNA and tRNA genes were not checked, so no MAG "
+            "is high.]]" + note, src, "mags")
 
 
 def fig_mag_abundance(fw, ab, mags, cols, groups, low, max_rows=80):
@@ -798,7 +799,7 @@ def fig_mag_abundance(fw, ab, mags, cols, groups, low, max_rows=80):
     sgroups = [groups[cols.index(s)] for s in scols]
     capped = len(mat) > max_rows
     heatmap(fw, "mag_abundance_heatmap", "MAG abundance per sample",
-            "Share of each sample's sequenced bases on each MAG (pct_sample_bases, log10 colour scale), "
+            "Share of each sample's sequenced bases on each MAG (log10 colour scale), "
             + (f"the {max_rows} MAGs with the highest share of the {len(mat)}, " if capped else f"{len(mat)} MAG{'' if len(mat) == 1 else 's'}, ")
             + "grouped by GTDB phylum (colour strip) and labelled by assembly, bin and genus. Grey: no reads of the "
             "sample on the MAG, or (per-sample assembly) a MAG of another sample's assembly.",
@@ -935,8 +936,10 @@ def fig_nonpareil(fw, npar, cols, groups, low, threshold):
             "Estimated average coverage of each sample's community against sequencing effort in read pairs (log "
             "scale), from the redundancy of R1 k-mers (Nonpareil): observed curve"
             + (" with its 25th-75th percentiles" if by_sample else "") + ", the fitted model (dashed) and the "
-            "sample's sequenced depth (point: its coverage, nonpareil_coverage in samples_qc). Where the dashed line "
-            "crosses the dotted 95 % line is the depth for 95 % coverage (nonpareil_depth_95pct); "
+                                                                         "sample's sequenced depth (point: its "
+                                                                         "coverage). Where the dashed line crosses "
+                                                                         "the dotted 95 % line is the depth for 95 "
+                                                                         "% coverage; "
             + (f"the dashed vermillion line is the low-coverage note's cutoff ({threshold:g}; {n_low} of "
                f"{len(samples)} sample{'' if len(samples) == 1 else 's'} below). " if threshold > 0 else "")
             + "No model is drawn for a sample whose curve Nonpareil could not fit.",
@@ -1018,11 +1021,11 @@ def fig_arg_rarefaction(fw, curves, depth, methods, cols, groups, low, threshold
     names = ", ".join(METHOD_LABELS[m] for m in methods)
     fw.save(fig, "arg_rarefaction_curves", "ARG richness against sequencing depth",
             f"Expected number of resistance genes each read-level method ({names}) would report with a share of the "
-            "sample's reads, against the read pairs kept; the point is the sample at its full depth (arg_rarefaction; "
-            "sequencing_depth arg_richness_<method>). ARGs-OAP: binomial thinning of each SARG subtype's read hits. "
-            "K-MARVEL and RGI: a coverage model, so their curves move in steps and are less exact. A curve that is "
-            "still rising at full depth means more reads would add genes; the half-depth ratio "
-            "(arg_saturation_<method>) is the curve's value at half the reads over its value at full depth"
+            "sample's reads, against the read pairs kept; the point is the sample at its full depth.[[args_oap| "
+            "ARGs-OAP: binomial thinning of each SARG subtype's read hits.]][[kmarvel,rgi| <<kmarvel_rgi>>: a "
+            "coverage model, which moves in steps and is less exact.]] A curve that is still rising at full depth "
+            "means more reads would add genes; the half-depth ratio is the curve's value at half the reads over its "
+            "value at full depth"
             + (f", and a ringed point marks an {ring_names} ratio below {threshold:g}, the one listed under "
                f"Attention ({n_low} sample{'s' if n_low != 1 else ''})." if ringed else "."),
             src, "depth", {"kind": "arg_rarefaction", "frame": src, "samples": samples,

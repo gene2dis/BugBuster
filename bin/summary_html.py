@@ -3,7 +3,7 @@
 import pandas as pd
 
 from summary_common import warn
-from summary_docs import table_doc
+from summary_docs import table_columns, table_doc
 
 
 def write_tables(outdir, tables):
@@ -29,7 +29,7 @@ def write_excel(outdir, tables, group_by=None, units=None):
     # README sheet: every table written, its description, then its documented columns
     readme = []
     for name in tables:
-        doc = table_doc(name, group_by)
+        doc = table_doc(name, group_by, table_columns(*tables[name]))
         if doc is None:
             continue
         unit = (units or {}).get(name)
