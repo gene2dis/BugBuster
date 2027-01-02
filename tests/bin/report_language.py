@@ -11,6 +11,7 @@ fixture prints. The reader of these documents did not build the pipeline and doe
   flag      a command-line option (--word) anywhere.
   snake     a name_with_underscores in running text (column, table and figure names).
   history   a remark on an older version of the pipeline, or on how it was developed (HISTORY below).
+  unfilled  a placeholder or a condition the code did not fill in ({name}, <<name>>, [[condition|text]]).
   not-run   the name of a tool (TOOLS below) that did not run in any results directory of the summary.
 
 Allowed, because the reader needs them there:
@@ -34,6 +35,7 @@ import sys
 from pathlib import Path
 
 FLAG = re.compile(r"(?<![\w)-])--[a-z][\w-]*")  # not the chemical NAD(+)--rifampin
+UNFILLED = re.compile(r"\{[a-z_]+(?: or [^{}]*|\[[^{}]*\])?\}|<<\w+>>|\[\[[!\w,&()]+\|")
 SNAKE = re.compile(r"(?<![\w./<-])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9<>]+)+_?")
 VALUES = re.compile(r"results_summary|NA_\w+")
 HISTORY = [
@@ -147,13 +149,14 @@ def scan(folder, ran, pdf_text=None, pdf_prose=None):
         src, where = Path(p).read_text(encoding="utf-8"), str(Path(p).relative_to(folder))
         everything = html_text(src)
         out += breaches(where, everything, "flag", FLAG)
-        out += breaches(where, everything, "history", HISTORY_RE)
+        out += breaches(where, everything, "history", HISTORY_RE) + breaches(where, everything, "unfilled", UNFILLED)
         dictionary = where.endswith("dictionary.html")
         if not dictionary:
             snake(where, html_text(src, cells=False, names=False))
         tools(where, everything if dictionary else html_text(src, cells=False))
     readme = (folder / "README.md").read_text(encoding="utf-8")
     body = md_text(readme, skip=["Settings"])
+    out += breaches("README.md", squeeze(readme), "unfilled", UNFILLED)
     out += breaches("README.md", body, "flag", FLAG) + breaches("README.md", body, "history", HISTORY_RE)
     snake("README.md", md_text(readme, skip=["Settings", "Tables"], names=False))
     tools("README.md", body)
@@ -161,6 +164,7 @@ def scan(folder, ran, pdf_text=None, pdf_prose=None):
     body = md_text(guide, skip=["Stages", "Settings"])
     out += breaches("LLM_GUIDE.md", body, "flag", FLAG)
     out += breaches("LLM_GUIDE.md", squeeze(guide), "history", HISTORY_RE)
+    out += breaches("LLM_GUIDE.md", squeeze(guide), "unfilled", UNFILLED)
     tools("LLM_GUIDE.md", body)
     if pdf_text:
         text = squeeze(re.sub(r"(?<=\w)-\n\s*(?=[a-z])", "", Path(pdf_text).read_text(encoding="utf-8")))
@@ -191,6 +195,8 @@ def scan_templates(folder):
 # each rule finds what it is for, and leaves the allowed text alone
 assert FLAG.search("the --min_reads option") and FLAG.search("(--a)") and not FLAG.search("a -- b") and not FLAG.search("x--y")
 assert SNAKE.search("its n_genes column") and SNAKE.search("arg_saturation_<method>") and not SNAKE.search("K-MARVEL 4.0")
+assert all(UNFILLED.search(x) for x in ("the {group_by or 'group'} of", "{n}", "<<rgi_cov>>", "[[!merge|a]]"))
+assert not UNFILLED.search("[x](y) {\"a\": 1} <sample> a|b")
 assert HISTORY_RE.search("another, older scheme") and not HISTORY_RE.search("a cholder holder")
 assert not SNAKE.search(html_text('<p>a <code>n_genes</code></p><table><tr><td>n_x</td></tr></table>', False, False))
 assert SNAKE.search(html_text("<p>its n_genes</p>", False, False))

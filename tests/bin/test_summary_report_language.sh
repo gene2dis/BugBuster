@@ -157,6 +157,8 @@ one() {
     [ "${run}" != merge ] || labels=(--batch-labels full groups)
     # the CARD metadata (the pipeline passes it when argNorm or K-MARVEL ran)
     case "${run}" in full|merge|only_kmarvel|only_args_oap) card=(--kmarvel-db "${FIX}/argnorm/card") ;; esac
+    # grouped samples: the sentences and the table of a group
+    case "${run}" in full|merge) card+=(--group-by subject --order-by visit) ;; esac
     mkdir -p "${run}_out"
     # shellcheck disable=SC2086  # two results directories are two arguments
     py summarise.py --results ${RESULTS[${run}]} "${labels[@]}" --outdir "${run}_out" --metadata "${FIX}/metadata.tsv" \
