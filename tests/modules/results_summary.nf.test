@@ -454,7 +454,7 @@ nextflow_process {
 
             def site = file(process.out.site.get(0))
             assert path("${site}/taxonomy.html").text.contains("Taxonomy (sylph)")
-            assert path("${site}/taxonomy_kraken2.html").text.contains("Taxonomy (kraken2)")
+            assert path("${site}/taxonomy_kraken2.html").text.contains("Taxonomy (Kraken2)")
             assert process.out.figures.get(0).any { f -> file(f).name == "taxonomy_kraken2_species_heatmap.svg" }
         }
     }

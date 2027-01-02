@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 No table of `00_summary/tables/` changes. On `-resume` only `RESULTS_SUMMARY` runs again.
 
+### Changed
+
+- **Results summary, language**: the sentences of the HTML report, the PDF, `README.md`, `LLM_GUIDE.md` and the data dictionary are written for a reader who did not build the pipeline. They no longer name command-line flags or column names (exact names stay in the data dictionary, the table descriptions and one list of settings, "Settings" in the report's Methods), earlier versions of the pipeline, or methods it does not use. Text about a tool is printed only when the tool ran; the stages without results are in one sentence, "Did not run: ...". The data dictionary lists the columns the run's tables have. Methods and caveats are shorter. Profiles are named in words ("sylph with database gtdb_r232").
+
 ### Fixed
 
 - **Results summary, report text**: the PDF no longer starts with an almost blank page (its contents are on the title page); two semicolons missing from the PDF's SARG and Methods text are back; long names in PDF tables also wrap after ":", "/" and ";", so "aminoglycoside:aminocoumarin" is no longer printed over the next column; counts of one are written in the singular in the HTML and the PDF ("1 lies inside an integron").

@@ -16,6 +16,7 @@ import pandas as pd
 
 import figure_style as fs
 from summary_args import METHOD_LABELS
+from summary_docs import tool_label
 from summary_figures import READ_FATE_PARTS
 from summary_metal_biocide import NOT_NORMALISED, READ_STATUS_COLUMN as MB_STATUS, READ_TOTAL_COLUMNS as MB_TOTALS
 
@@ -123,17 +124,22 @@ def rarefaction_svg(curves):
             f'<p class="legend">{"".join(legend)}</p>')
 
 
+def key_words(column):
+    """The abundance column a sample's rows are sorted by, in words."""
+    return {"copies_per_cell": "copies per cell", "read_count": "read count", "hits": "number of reads"}[column]
+
+
 def uncounted(method, qc_row):
     """What a blank arg_richness_<method> means on a sample page. K-MARVEL and RGI: the method did not run on the
     sample. ARGs-OAP (roadmap Phase 38a, RW2): its genes are counted from argNorm's per-hit table, so the richness
     is blank in three cases told apart by samples_qc (args_oap_n16S is blank only where ARGs-OAP did not run,
     sarg_copies_per_cell also where it could not normalise): not run; ran, not normalised; ran with no argNorm
-    table (no SARG hit, or a results directory made before argNorm)."""
+    table (no SARG hit, or a results directory without argNorm's tables)."""
     if method != "args_oap" or "args_oap_n16S" not in qc_row.index or num(qc_row["args_oap_n16S"]) is None:
         return "not run"
     if "sarg_copies_per_cell" in qc_row.index and num(qc_row["sarg_copies_per_cell"]) is None:
         return "ran; not normalised (no 16S or cell estimate), so no gene count"
-    return "ran; no argNorm table for this sample, so no SARG gene counted"
+    return "ran; no SARG hit mapped to CARD in this sample, so no gene counted"
 
 
 def by_sample(df):
@@ -182,7 +188,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                           "watch": t.get(f"watchlist_{other}" if other else "watchlist"),
                           "n_species": f"n_species_{other}" if other else "n_species",
                           "section": f"taxonomy_{other}" if other else "taxonomy",
-                          "title": f"Taxonomy ({entry['profiler']})" if several else "Taxonomy"})
+                          "title": f"Taxonomy ({tool_label(entry['profiler'])})" if several else "Taxonomy"})
 
     entries, index_rows = [], []
     for sample in order:
@@ -198,7 +204,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                           "warn": sample in low_cov})
         if "n_species" in r and num(r["n_species"]) is not None:
             cards.append({"value": fmt(int(r["n_species"])), "label": "species"
-                          + (f" ({profilers[0]['name']})" if several and profilers else ""), "warn": False})
+                          + (f" ({tool_label(profilers[0]['name'])})" if several and profilers else ""), "warn": False})
         if "n_arg_calls_tier1" in r and num(r["n_arg_calls_tier1"]) is not None:
             n1 = int(r["n_arg_calls_tier1"])
             cards.append({"value": fmt(n1), "label": f"tier 1 ARG calls ({s.get('arg_primary', '')})",
@@ -211,7 +217,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
         blocks.append({"id": "reads", "title": "Reads", "svg": read_fate_svg(r.get("raw_pairs"),
                                                                            r.get("qc_pass_pairs"),
                                                                            r.get("clean_pairs")),
-                       "header": ["samples_qc column", "value"], "rows": [[c, fmt(r[c])] for c in cols],
+                       "header": ["measure", "value"], "rows": [[c, fmt(r[c])] for c in cols],
                        "note": "", "source": "tables/samples_qc.tsv",
                        "links": links(("overview", "Overview: read fate of every sample"))})
 
@@ -292,8 +298,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                                  "identity", "assembly_coverage", "supporting_reads", "rpkm") if c in a.columns]
             rows = [[METHOD_LABELS.get(v, v) if c == "method" else fmt(v) for c, v in zip(acols, x)]
                     for x in shown[acols].itertuples(index=False)]
-            note = (f"The first {len(shown)} of this sample's {len(a):,} calls, tier 1 first, then by RPKM; all are "
-                    "in tables/arg_long.tsv." if len(shown) < len(a) else "")
+            note = (f"The first {len(shown)} of this sample's {len(a):,} calls, tier 1 first, then by RPKM." if len(shown) < len(a) else "")
             blocks.append({"id": "args", "title": "Resistance genes (read level)", "svg": None, "header": acols,
                            "rows": rows, "note": note if ran else NOT_RUN, "not_run": not ran,
                            "source": "tables/arg_long.tsv",
@@ -310,7 +315,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
             key = "copies_per_cell" if g["copies_per_cell"].notna().any() else "read_count"
             top = g.sort_values(key, ascending=False, kind="stable").head(TOP_SARG)
             gcols = [c for c in ("sarg_type", "sarg_subtype", "read_count", "copies_per_cell") if c in g.columns]
-            note = (f"The {TOP_SARG} subtypes with the highest {key} of this sample's {len(g):,}."
+            note = (f"The {TOP_SARG} subtypes with the highest {key_words(key)} of this sample's {len(g):,}."
                     if len(g) > TOP_SARG else "")
             blocks.append({"id": "sarg", "title": "ARGs-OAP (SARG) subtypes", "svg": None, "header": gcols,
                            "rows": [[fmt(v) for v in x] for x in top[gcols].itertuples(index=False)],
@@ -325,7 +330,7 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
             cols = [c for c in MB_TOTALS + [MB_STATUS] if c in r.index]
             mb_links = links(("metal_biocide", "Metal and biocide resistance"))
             blocks.append({"id": "metal_biocide", "title": "Metal and biocide resistance (read level)", "svg": None,
-                           "header": ["samples_qc column", "value"],
+                           "header": ["measure", "value"],
                            "rows": [[c, fmt(r[c])] for c in cols] if ran else [],
                            "note": ("" if state != NOT_NORMALISED else "ARGs-OAP had no 16S or no cell estimate "
                                     "for this sample, so the abundances are blank.") if ran else NOT_RUN,
@@ -339,7 +344,8 @@ def sample_pages(ctx, pages, fmt, flag_titles, flag_section):
                 blocks.append({"id": "metal_biocide_genes", "title": "Metal and biocide resistance genes", "svg": None,
                                "header": gcols,
                                "rows": [[fmt(v) for v in x] for x in top[gcols].itertuples(index=False)],
-                               "note": (f"The {TOP_SARG} genes with the highest {key} of this sample's {len(g):,}."
+                               "note": (f"The {TOP_SARG} genes with the highest {key_words(key)} of this sample's "
+                                        f"{len(g):,}."
                                         if len(g) > TOP_SARG else ""),
                                "source": "tables/metal_biocide_read_long.tsv", "links": mb_links})
 

@@ -9,7 +9,7 @@
   #list(..s.lists.arg_methods.map(m => [*#m.term* #m.text]))
 ]
 #if "tier_refs" in s.facts [
-  *ARG reporting tiers.* The tiers are pipeline-defined reporting rules, not a published ranking. A tier 1 rule whose basis says "consistent with WHO BPPL 2024" covers genes that give a resistance of the WHO Bacterial Priority Pathogens List 2024#if "who2024bppl" in s.facts.tier_refs [ #cite(label("who2024bppl"))]\; the others rest on the pipeline's judgement (resistance to a last-resort drug, usually on mobile elements). The omics-based risk rank of Zhang et al. (Rank I-IV, from human association, mobility and pathogen hosts)#if "zhang2021" in s.facts.tier_refs [ #cite(label("zhang2021"))] is a different scheme and is not used.
+  *ARG reporting tiers.* The tiers are the pipeline's own reporting rules, not a published ranking. A tier 1 rule whose basis says "consistent with WHO BPPL 2024" covers genes that give a resistance of the WHO Bacterial Priority Pathogens List 2024#if "who2024bppl" in s.facts.tier_refs [ #cite(label("who2024bppl"))]\; the others rest on the pipeline's judgement (resistance to a last-resort drug, usually on mobile elements).
 ]
 #datatable(s, "tiers", widths: (7%, 12%, 22%, 1fr, 22%))
 
@@ -21,7 +21,7 @@
 == Caveats
 #bullets(s.lists.caveats)
 
-== Inputs
+== Settings
 #for x in s.lists.inputs [#raw(x) \ ]
 
 == Software and databases

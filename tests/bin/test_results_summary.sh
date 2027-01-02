@@ -51,7 +51,9 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 REPO_DIR="$( cd "${SCRIPT_DIR}/../.." && pwd )"
 SUMMARY="${REPO_DIR}/bin/results_summary.py"
 FIX="${REPO_DIR}/tests/data/summary"
+# shellcheck disable=SC2034  # read by summary_fixtures.sh
 KM="${REPO_DIR}/tests/data/kmarvel"
+NP="${REPO_DIR}/tests/data/nonpareil"
 
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "${TMP_DIR}"' EXIT
@@ -115,52 +117,10 @@ stops_with() {
     fi
 }
 
-# make_results <dir> <samples...>: a BugBuster results directory for the samples
-make_results() {
-    local dir="$1"
-    shift
-    mkdir -p "${dir}/01_quality_control/summary" "${dir}/02_taxonomy/tables" "${dir}/02_taxonomy/sylph"
-    head -1 "${FIX}/Reads_report.csv" > "${dir}/01_quality_control/summary/Reads_report.csv"
-    for s in "$@"; do
-        grep "^${s}," "${FIX}/Reads_report.csv" >> "${dir}/01_quality_control/summary/Reads_report.csv"
-        mkdir -p "${dir}/05_arg_prediction/read_level/kmarvel/${s}"
-        cp "${KM}/${s}_kmarvel.tsv" "${dir}/05_arg_prediction/read_level/kmarvel/${s}/"
-        [ -e "${FIX}/${s}_sylph_gtdb.tsv" ] && cp "${FIX}/${s}_sylph_gtdb.tsv" "${dir}/02_taxonomy/sylph/"
-        if [ -e "${FIX}/rgi/${s}_rgi_bwt.allele_mapping_data.txt" ]; then
-            mkdir -p "${dir}/05_arg_prediction/read_level/rgi/${s}"
-            cp "${FIX}/rgi/${s}_rgi_bwt.allele_mapping_data.txt" "${dir}/05_arg_prediction/read_level/rgi/${s}/"
-        fi
-        if [ -e "${FIX}/rgi/${s}_rgi_kmer_61mer_analysis.gene.txt" ]; then
-            mkdir -p "${dir}/05_arg_prediction/read_level/rgi_kmer/${s}"
-            cp "${FIX}/rgi/${s}_rgi_kmer_61mer_analysis.gene.txt" "${dir}/05_arg_prediction/read_level/rgi_kmer/${s}/"
-        fi
-    done
-    # the tables hold sampleA only (sampleB has no sylph genome, so a run of
-    # sampleB alone has no taxonomy tables)
-    case " $* " in *" sampleA "*) cp "${FIX}"/sylph_gtdb_*.tsv "${dir}/02_taxonomy/tables/" ;; esac
-    # run-level ARGs-OAP and read functional tables, with this directory's samples only
-    local oap="${dir}/05_arg_prediction/read_level/args_oap_summary" func="${dir}/07_functional_annotation/summary"
-    mkdir -p "${oap}" "${func}"
-    for t in args_oap_long args_oap_cells; do
-        head -1 "${FIX}/args_oap/${t}.tsv" > "${oap}/${t}.tsv"
-        for s in "$@"; do grep "^${s}"$'\t' "${FIX}/args_oap/${t}.tsv" >> "${oap}/${t}.tsv" || true; done
-    done
-    for t in read_function_abundance read_annotated_fraction read_sample_summary; do
-        head -1 "${FIX}/functional/${t}.tsv" > "${func}/${t}.tsv"
-        for s in "$@"; do grep "^${s}"$'\t' "${FIX}/functional/${t}.tsv" >> "${func}/${t}.tsv" || true; done
-    done
-    for s in "$@"; do
-        if [ -e "${FIX}/functional/${s}.ags.tsv" ]; then
-            mkdir -p "${dir}/07_functional_annotation/microbecensus/${s}"
-            cp "${FIX}/functional/${s}.ags.tsv" "${dir}/07_functional_annotation/microbecensus/${s}/"
-        fi
-    done
-    # software_versions.yml as published by older runs: the (removed) KARGVA entry indented with its heredoc
-    # terminator left in (tab-indented module) and RGI's multi-line junk, so it is not valid YAML
-    mkdir -p "${dir}/pipeline_info"
-    printf '       "KARGVA":\n           kargva: 1.0\n       END_VERSIONS\n"KARGA":\n    karga: 1.1\n"KMARVEL":\n    kmarvel: 1.0.0\n"ARGS_OAP":\n    args_oap: 4.0.0\n"RGI_BWT":\n    rgi:\n\n\nunknown\n    kma:  Invalid option:\t--version\n"QC:FASTP":\n    fastp: 1.0.1\n"READ_FUNCTIONAL:WOLTKA_CLASSIFY":\n    woltka: 0.1.7\n"TAXONOMY:SYLPH_PROFILE":\n    sylph: 1.0.0\n' \
-        > "${dir}/pipeline_info/software_versions.yml"
-}
+
+# make_results and the add_<stage> functions
+# shellcheck source=tests/bin/summary_fixtures.sh
+. "${SCRIPT_DIR}/summary_fixtures.sh"
 
 echo "=== results_summary.py test suite ==="
 [ "${RS_TEST_HOST:-0}" = "1" ] && echo "python: host" || echo "image: ${SUMMARY_IMG}"
@@ -359,13 +319,13 @@ for text in ("## What ran", "## Tables", "## Figures", "## Units and missing val
 # stage table: the fixture's versions file lists RGI_BWT and the RGI table is there; no assembly
 row = next(l for l in md.splitlines() if l.startswith("| Read-level ARGs: RGI"))
 assert "| ran |" in row, row
-assert re.search(r"\| Assembly \(MEGAHIT\) \| not run \|", md)
+assert re.search(r"Did not run: [^.]*; Assembly;", md) and "| Assembly" not in md
 # versions read line by line from the invalid YAML
 assert "| KARGVA | kargva | 1.0 |" in md and "| RGI_BWT | kma | unknown |" in md
 assert not os.path.exists("out/README.docx")
 guide = open("out/LLM_GUIDE.md").read()
 for text in ("## Run facts", "n_samples: 2", "## Pitfalls", "### arg_long.tsv", "### arg_sarg_long.tsv", "### samples_qc.tsv",
-             "`tables/samples_qc.tsv`", "## Figures (figures/)", "### Binning and MAGs", "## Recipes"):
+             "`tables/samples_qc.tsv`", "## Figures (figures/)", "Did not run: ", "## Recipes"):
     assert text in guide, text
 # the summary folder is what gets shared: paths relative to it, no local path, inputs by file name
 html = "".join(open(p).read() for p in sorted(__import__("glob").glob("out/report/**/*.html", recursive=True)))
@@ -424,23 +384,25 @@ assert "samples with &gt;= 10M clean pairs" in html
 # the methods page explains tiers and both methods
 methods = open("out/report/methods.html").read()
 assert "Reading this report</h2>" in methods and "ARG reporting tiers" in methods
-assert "RGI k-mer (pathogen of origin)" in methods
+assert "reads to the species they come from" in methods  # RGI's k-mer analysis
 import os
 for gone in ("taxonomy_diversity", "taxonomy_pcoa", "group_timeline", "arg_tier1_timeline"):
     assert not os.path.exists(f"out/figures/{gone}.png"), gone
 PYEOF
 check "method comparison figures written" test -s out/figures/arg_method_upset.svg -a -s out/figures/arg_method_by_category.png
-check "tiers presented as pipeline-defined, with a basis per tier 1 rule and the WHO / Zhang references" py - <<'PYEOF'
+check "tiers presented as the pipeline's own, with a basis per tier 1 rule and the WHO reference" py - <<'PYEOF'
 import glob, html, re
 def text(p):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(p).read())))
 me, readme = text("out/report/methods.html"), open("out/README.md").read()
-assert "pipeline-defined reporting rules, not a published ranking" in me
+assert "the pipeline's own reporting rules, not a published ranking" in me
 assert "consistent with WHO BPPL 2024: carbapenem-resistant Enterobacterales" in me
-assert "WHO bacterial priority pathogens list, 2024" in me and "An omics-based framework" in me
+assert "WHO bacterial priority pathogens list, 2024" in me
+# a method the tiers do not use is not mentioned (roadmap Phase 45b)
+assert "Zhang" not in me and "omics-based" not in me
 assert "who.int" in me, "the WHO report has no DOI: its URL is printed"
-# the two are cited before the tools: references 1 and 2
-assert re.search(r"Pathogens List 2024 \[ 1 \]", me) and re.search(r"pathogen hosts\) \[ 2 \]", me), me[:300]
+# it is cited before the tools: reference 1
+assert re.search(r"Pathogens List 2024 \[ 1 \]", me), me[:300]
 assert "| Tier | Meaning | Categories (rule notes) | Basis |" in readme and "High-concern acquired" in readme
 for p in glob.glob("out/report/**/*.html", recursive=True) + ["out/README.md", "out/LLM_GUIDE.md"]:
     assert "clinical priority" not in open(p).read().lower(), p
@@ -497,24 +459,6 @@ PYEOF
 # arg_contig_mobile and change nothing else. The virus contig's BCRA is High-quality; ACRA sits in two proviruses,
 # Low- and Medium-quality, and counts once, at medium. Merged with a batch without CheckV, that batch's counts are
 # blank
-add_checkv() {
-    # add_checkv <contig table>: CheckV's four columns after geNomad's, filled for ACRA and BCRA
-    py - "$1" <<'PYEOF'
-import sys
-import pandas as pd
-p = sys.argv[1]
-t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
-i = list(t.columns).index("plasmid_conjugation_genes") + 1
-for k, c in enumerate(["checkv_quality", "checkv_completeness", "checkv_contamination", "checkv_provirus"]):
-    t.insert(i + k, c, "")
-acra = t["ARG_gene"] == "ACRA"
-t.loc[acra, ["provirus", "checkv_quality", "checkv_completeness", "checkv_contamination", "checkv_provirus"]] = \
-    ["200-900;1000-1200", "Low-quality;Medium-quality", "12.5;61.0", "0.0;3.2", "No;Yes"]
-t.loc[t["ARG_gene"] == "BCRA", ["checkv_quality", "checkv_completeness", "checkv_contamination", "checkv_provirus"]] = \
-    ["High-quality", "93.4", "0.0", "No"]
-t.to_csv(p, sep="\t", index=False)
-PYEOF
-}
 cp -r run1 run1_cv
 add_checkv run1_cv/results/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv
 check "the same tree without CheckV, plain options" \
@@ -540,7 +484,7 @@ differ = [t for t in sorted(os.listdir("docs_plain_out/tables"))
           if not filecmp.cmp(f"docs_plain_out/tables/{t}", f"run1_cv_out/tables/{t}", shallow=False)]
 assert differ == ["arg_contig_mobile.tsv"], differ
 md = open("run1_cv_out/README.md").read()
-assert "CheckV's quality tiers" in md and "CheckV's quality tiers" not in open("docs_plain_out/README.md").read()
+assert "CheckV's tiers say how complete" in md and "CheckV's" not in open("docs_plain_out/README.md").read()
 row = next(l for l in md.splitlines() if l.startswith("| Virus quality (CheckV)"))
 assert "| ran |" in row, row
 PYEOF
@@ -572,54 +516,6 @@ check "CheckV: a CheckV batch without ARGs merged with one without CheckV" \
 # amrfinderplus_* columns and the argNorm table give arg_contig_amrfinderplus and arg_contig_method_overlap; every
 # other table is unchanged. ACRA's gene k141_0_1 is also an AMRFinderPlus allele (blaTEM-1, ALLELEX); k141_820_2 is
 # called by AMRFinderPlus only (tet(W)); the argNorm table also holds a STRESS row, which is left out
-add_amrfinderplus() {
-    # add_amrfinderplus <results dir> [assembly]: gene_id and AMRFinderPlus columns in the contig table, and the
-    # assembly's argNorm table (assembly sampleA by default)
-    py - "$1" "${2:-sampleA}" <<'PYEOF'
-import os, sys
-import pandas as pd
-root, assembly = sys.argv[1], sys.argv[2]
-p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
-t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
-genes = {"ACRA": "k141_0_1", "TETM": "k141_0_2", "MEFA": "k141_820_1", "BCRA": "k141_231_1"}
-t.insert(2, "gene_id", t["ARG_gene"].map(genes).fillna(""))
-cols = ["amrfinderplus_symbol", "amrfinderplus_name", "amrfinderplus_class", "amrfinderplus_subclass",
-        "amrfinderplus_method", "amrfinderplus_identity", "amrfinderplus_coverage", "amrfinderplus_accession",
-        "amrfinderplus_start", "amrfinderplus_stop"]
-for c in cols:
-    t[c] = ""
-tem = ["blaTEM-1", "class A beta-lactamase TEM-1", "BETA-LACTAM", "BETA-LACTAM", "ALLELEX", "100.00", "100.00",
-       "WP_000027057.1", "1", "397"]
-t.loc[t["ARG_gene"] == "ACRA", cols] = tem
-new = t[t["contig_name"] == "k141_820"].iloc[[0]].copy()
-for c in t.columns[t.columns.get_loc("ARG_gene"):t.columns.get_loc("counts") + 1]:
-    new[c] = ""
-new["gene_id"] = "k141_820_2"
-new[cols] = ["tet(W)", "tetracycline resistance ribosomal protection protein Tet(W)", "TETRACYCLINE", "TETRACYCLINE",
-             "BLASTP", "98.50", "100.00", "WP_000691735.1", "400", "900"]
-pd.concat([t, new], ignore_index=True).to_csv(p, sep="\t", index=False)
-d = f"{root}/05_arg_prediction/contig_level/amrfinderplus/{assembly}"
-os.makedirs(d, exist_ok=True)
-head = ["Protein id", "Contig id", "Start", "Stop", "Strand", "Element symbol", "Element name", "Scope", "Type",
-        "Subtype", "Class", "Subclass", "Method", "Target length", "Reference sequence length",
-        "% Coverage of reference", "% Identity to reference", "Alignment length", "Closest reference accession",
-        "Closest reference name", "HMM accession", "HMM description", "ARO", "ARO_name", "Cut_Off",
-        "confers_resistance_to", "confers_resistance_to_names", "resistance_to_drug_classes",
-        "resistance_to_drug_classes_names"]
-rows = [["NA", "k141_0", "1", "397", "+", "blaTEM-1", "class A beta-lactamase TEM-1", "core", "AMR", "AMR",
-         "BETA-LACTAM", "BETA-LACTAM", "ALLELEX", "286", "286", "100.00", "100.00", "286", "WP_000027057.1", "TEM-1",
-         "NA", "NA", "ARO:3000873", "TEM-1", "Strict", "ARO:0000054", "ampicillin", "ARO:0000044", "penam"],
-        ["k141_820_2", "k141_820", "400", "900", "+", "tet(W)", "tetracycline resistance ribosomal protection protein Tet(W)",
-         "core", "AMR", "AMR", "TETRACYCLINE", "TETRACYCLINE", "BLASTP", "639", "639", "100.00", "98.50", "639",
-         "WP_000691735.1", "Tet(W)", "NA", "NA", "ARO:3000194", "tet(W)", "Strict", "ARO:0000051", "tetracycline",
-         "ARO:3000050", "tetracycline antibiotic"],
-        ["k141_231_1", "k141_231", "10", "300", "+", "merR", "mercury resistance regulator MerR", "plus", "STRESS",
-         "METAL", "MERCURY", "MERCURY", "BLASTP", "96", "144", "66.00", "80.00", "96", "WP_000000004.1", "MerR",
-         "NA", "NA", "", "", "", "", "", "", ""]]
-with open(f"{d}/{assembly}.amrfinderplus.argnorm.tsv", "w") as fh:
-    fh.write("# argNorm version: 1.1.0\n" + "\t".join(head) + "\n" + "".join("\t".join(r) + "\n" for r in rows))
-PYEOF
-}
 cp -r run1 run1_amr
 add_amrfinderplus run1_amr/results
 check "AMRFinderPlus: the same tree without it, with the CARD metadata" \
@@ -648,7 +544,7 @@ assert extra == ["arg_contig_amrfinderplus.tsv", "arg_contig_method_overlap.tsv"
 md = open("amr_out/README.md").read()
 row = next(l for l in md.splitlines() if l.startswith("| Contig ARGs with AMRFinderPlus"))
 assert "| ran |" in row, row
-assert "Contig ARGs, second tool: AMRFinderPlus in combined mode" in open("amr_out/report/methods.html").read()
+assert "Contig ARGs with AMRFinderPlus: the contigs and their predicted proteins together" in open("amr_out/report/methods.html").read()
 assert "called 2 ARG genes on the contigs of 1 assembly, 1 of them named to the allele" in open("amr_out/report/contig_args.html").read()
 PYEOF
 # AMRFinderPlus without --contig_tax_and_arg: its argNorm table is there but the contig table has no amrfinderplus
@@ -684,7 +580,7 @@ import pandas as pd
 for t in ("arg_contig_amrfinderplus", "arg_contig_method_overlap"):
     d = pd.read_csv(f"amr_merge_out/tables/{t}.tsv", sep="\t", dtype=str, keep_default_na=False)
     assert set(d["batch"]) == {"amr"}, (t, set(d["batch"]))
-assert "AMRFinderPlus (in the results directories where it ran) in combined mode" in open("amr_merge_out/report/methods.html").read()
+assert "Contig ARGs with AMRFinderPlus (in the results directories where it ran): the contigs" in open("amr_merge_out/report/methods.html").read()
 assert "AMRFinderPlus, in the results directories where it ran, called" in open("amr_merge_out/report/contig_args.html").read()
 PYEOF
 
@@ -692,48 +588,6 @@ PYEOF
 # arg_contig_rgi and the '+' vocabulary of arg_contig_method_overlap. ACRA's gene k141_0_1 is a Perfect TEM-1 (also
 # AMRFinderPlus' blaTEM-1 when that ran), TETM's gene a Strict tet(M); k141_820_2 (AMRFinderPlus' tet(W), when that
 # ran) and k141_231_9 (a 33 % identity vanTG, RGI only) get rows of their own
-add_rgi_contig() {
-    # add_rgi_contig <results dir>: RGI columns in the contig table (and gene_id when it has none)
-    py - "$1" <<'PYEOF'
-import sys
-import pandas as pd
-p = f"{sys.argv[1]}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
-t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
-if "gene_id" not in t:
-    genes = {"ACRA": "k141_0_1", "TETM": "k141_0_2", "MEFA": "k141_820_1", "BCRA": "k141_231_1"}
-    t.insert(2, "gene_id", t["ARG_gene"].map(genes).fillna(""))
-cols = ["rgi_aro_name", "rgi_aro_id", "rgi_cut_off", "rgi_identity", "rgi_coverage", "rgi_model_type", "rgi_snps",
-        "rgi_drug_class", "rgi_resistance_mechanism", "rgi_gene_family"]
-at = t.columns.get_loc("amrfinderplus_stop" if "amrfinderplus_stop" in t else "counts") + 1
-for i, c in enumerate(cols):
-    t.insert(at + i, c, "")
-hom = "protein homolog model"
-tem = ["TEM-1", "ARO:3000873", "Perfect", "100.0", "100.0", hom, "", "monobactam; cephalosporin; penam",
-       "antibiotic inactivation", "TEM beta-lactamase"]
-tetm = ["tet(M)", "ARO:3000186", "Strict", "97.5", "100.0", hom, "", "tetracycline antibiotic",
-        "antibiotic target protection", "tetracycline-resistant ribosomal protection protein"]
-tetw = ["tet(W)", "ARO:3000194", "Strict", "98.5", "100.0", hom, "", "tetracycline antibiotic",
-        "antibiotic target protection", "tetracycline-resistant ribosomal protection protein"]
-vant = ["vanTG", "ARO:3002972", "Strict", "32.96", "101.4", hom, "", "glycopeptide antibiotic",
-        "antibiotic target alteration", "glycopeptide resistance gene cluster; vanT"]
-t.loc[t["ARG_gene"] == "ACRA", cols] = tem
-t.loc[(t["ARG_gene"] == "TETM") & (t["contig_name"] == "k141_0"), cols] = tetm
-new = []
-if "amrfinderplus_symbol" in t:
-    t.loc[t["gene_id"] == "k141_820_2", cols] = tetw
-else:
-    new.append(("k141_820", "k141_820_2", tetw))
-new.append(("k141_231", "k141_231_9", vant))
-for contig, gene, values in new:
-    row = t[t["contig_name"] == contig].iloc[[0]].copy()
-    for c in t.columns[t.columns.get_loc("ARG_gene"):t.columns.get_loc("rgi_aro_name")]:
-        row[c] = ""
-    row["gene_id"] = gene
-    row[cols] = values
-    t = pd.concat([t, row], ignore_index=True)
-t.to_csv(p, sep="\t", index=False)
-PYEOF
-}
 cp -r run1_amr run1_amr_rgi
 add_rgi_contig run1_amr_rgi/results
 check "RGI on the contigs: every column documented" \
@@ -775,7 +629,7 @@ md = open("rgic_out/README.md").read()
 row = next(l for l in md.splitlines() if l.startswith("| Contig ARGs with RGI"))
 assert "| ran |" in row, row
 assert "Strict hits by each model's bit-score cutoff" in md
-assert "Contig ARGs with RGI: rgi main in protein mode" in open("rgic_out/report/methods.html").read()
+assert "Contig ARGs with RGI: the predicted proteins against CARD, Perfect and Strict hits" in open("rgic_out/report/methods.html").read()
 page = open("rgic_out/report/contig_args.html").read()
 assert "reported 4 genes on the contigs of 1 assembly, 1 as a Perfect hit " in page, "RGI sentence"
 assert "1 of them is called by no other contig ARG tool; its identity to the CARD reference is 33 %" in page
@@ -798,7 +652,7 @@ check "RGI on the contigs with no hit: no table, the report says it found nothin
 import os
 assert not os.path.exists("rgic_none_out/tables/arg_contig_rgi.tsv")
 page = open("rgic_none_out/report/contig_args.html").read()
-assert "RGI (rgi main on the predicted proteins, CARD) reported no Perfect or Strict hit on the genes of the contigs." in page
+assert "RGI searched the predicted proteins against CARD and reported no Perfect or Strict hit on the genes of the contigs." in page
 row = next(l for l in open("rgic_none_out/README.md").read().splitlines() if l.startswith("| Contig ARGs with RGI"))
 assert "| ran |" in row, row
 PYEOF
@@ -853,8 +707,8 @@ assert set(a.loc[a["batch"] == "amr", "found_by_rgi"]) == {""}, a
 assert set(a.loc[a["batch"] == "both", "found_by_rgi"]) == {"True"}, a
 r = pd.read_csv("rgic_merge_out/tables/arg_contig_rgi.tsv", sep="\t", dtype=str, keep_default_na=False)
 assert set(r["batch"]) == {"both"}
-assert "rgi main (in the results directories where it ran) in protein mode" in open("rgic_merge_out/report/methods.html").read()
-assert "RGI, in the results directories where it ran, (rgi main" in open("rgic_merge_out/report/contig_args.html").read()
+assert "Contig ARGs with RGI (in the results directories where it ran): the predicted proteins" in open("rgic_merge_out/report/methods.html").read()
+assert "RGI, in the results directories where it ran, searched the predicted proteins against CARD" in open("rgic_merge_out/report/contig_args.html").read()
 PYEOF
 
 # a batch with RGI alone merged with a batch with AMRFinderPlus alone: the report's DeepARG-against-AMRFinderPlus
@@ -880,26 +734,6 @@ PYEOF
 # IntegronFinder (--integronfinder_prediction, roadmap Phase 32b, CT2): its .summary files give contig_integrons, and
 # the contig table's integron columns add arg_genes_in_integron to arg_contig_mobile; nothing else changes. sampleA
 # has one complete integron holding ACRA, sampleB none
-add_integrons() {
-    # add_integrons <results dir> <assemblies...>: integron columns in the contig table (ACRA's gene in a complete
-    # integron), and an IntegronFinder .summary per assembly (the first with one complete integron)
-    py - "$@" <<'PYEOF'
-import os, sys
-import pandas as pd
-root, assemblies = sys.argv[1], sys.argv[2:]
-p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
-t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
-t["integron_id"], t["integron_type"] = "", ""
-t.loc[t["ARG_gene"] == "ACRA", ["integron_id", "integron_type"]] = ["integron_01", "complete"]
-t.to_csv(p, sep="\t", index=False)
-for k, a in enumerate(assemblies):
-    d = f"{root}/06_contig_taxonomy/integronfinder/{a}/Results_Integron_Finder_{a}_filtered_contigs"
-    os.makedirs(d, exist_ok=True)
-    rows = "k141_0\t0\t1\t0\tlin\t1196\nk141_820\t0\t0\t0\tlin\t1015\n" if k == 0 else "k141_5\t0\t0\t0\tlin\t900\n"
-    open(f"{d}/{a}_filtered_contigs.summary", "w").write(
-        "# integron_finder 2.0.5 \n# cmd: integron_finder --cpu 1 x.fa\nID_replicon\tCALIN\tcomplete\tIn0\ttopology\tsize\n" + rows)
-PYEOF
-}
 cp -r run1 run1_int
 add_integrons run1_int/results sampleA sampleB
 check "IntegronFinder: every column documented" \
@@ -965,31 +799,6 @@ PYEOF
 # ISEScan (--isescan_prediction, roadmap Phase 32b, CT3): its tables give arg_contig_is_elements, and the contig
 # table's IS columns add arg_genes_near_is (within 5 kb) to arg_contig_mobile; nothing else changes. On sampleA, ACRA
 # is 120 bp from an IS3 element and TETM (k141_0) 8 kb from it; sampleB's ISEScan found nothing (an empty table)
-add_is() {
-    # add_is <results dir> <assemblies...>: IS columns in the contig table, and an ISEScan table per assembly (the
-    # first with two elements, the others empty)
-    py - "$@" <<'PYEOF'
-import os, sys
-import pandas as pd
-root, assemblies = sys.argv[1], sys.argv[2:]
-p = f"{root}/05_arg_prediction/contig_level/summary/Contig_tax_and_arg_prediction.tsv"
-t = pd.read_csv(p, sep="\t", dtype=str, keep_default_na=False)
-for c in ("is_nearest_family", "is_nearest_type", "is_distance_bp"):
-    t[c] = ""
-t.loc[t["ARG_gene"] == "ACRA", ["is_nearest_family", "is_nearest_type", "is_distance_bp"]] = ["IS3", "complete", "120"]
-t.loc[(t["ARG_gene"] == "TETM") & (t["contig_name"] == "k141_0"),
-      ["is_nearest_family", "is_nearest_type", "is_distance_bp"]] = ["IS3", "complete", "8000"]
-t.to_csv(p, sep="\t", index=False)
-head = ("seqID\tfamily\tcluster\tisBegin\tisEnd\tisLen\tncopy4is\tstart1\tend1\tstart2\tend2\tscore\tirId\tirLen\t"
-        "nGaps\torfBegin\torfEnd\tstrand\torfLen\tE-value\tE-value4copy\ttype\tov\ttir\n")
-for k, a in enumerate(assemblies):
-    d = f"{root}/06_contig_taxonomy/isescan/{a}"
-    os.makedirs(d, exist_ok=True)
-    rows = ("k141_0\tIS3\tIS3_12\t520\t1200\t681\t2\t520\t540\t1180\t1200\t30\t18\t21\t0\t540\t1160\t-\t621\t2e-60\t2e-60\tc\t0\t-\n"
-            "k141_820\tIS256\tIS256_47\t2000\t2900\t901\t1\t0\t0\t0\t0\t0\t0\t0\t0\t2000\t2900\t+\t901\t8e-11\t8e-11\tp\t0\t-\n")
-    open(f"{d}/{a}.isescan.tsv", "w").write(head + rows if k == 0 else "")
-PYEOF
-}
 cp -r run1 run1_is
 add_is run1_is/results sampleA sampleB
 check "ISEScan: every column documented" \
@@ -1033,61 +842,6 @@ PYEOF
 
 # Metal and biocide resistance genes on the contigs (--metal_biocide_contigs, roadmap Phase 36b, MR3): the summary
 # reads the stage's own report (Contig_metal_biocide_genes.tsv and the identity bands), never AMRFinderPlus's raw table
-add_metal_biocide() {
-    # add_metal_biocide <results dir> <assembly> [core]: the report's two tables for one assembly; with "core" the
-    # table has no bin / geNomad / integron / IS column (no other tool ran)
-    py - "$@" <<'PYEOF'
-import os, sys
-root, assembly, core = sys.argv[1], sys.argv[2], len(sys.argv) > 3
-cols = ["Sample", "contig_name", "gene_id", "start", "stop", "gene", "class", "also_drug", "compound", "found_by",
-        "identity", "panres_id", "panres_gene", "panres_identity", "panres_coverage", "panres_ecoli_homolog",
-        "panres_source", "amrfinderplus_symbol", "amrfinderplus_name", "amrfinderplus_subtype", "amrfinderplus_class",
-        "amrfinderplus_subclass", "amrfinderplus_method", "amrfinderplus_identity", "amrfinderplus_coverage"]
-opt = ["bin", "mobile_class", "plasmid_score", "virus_score", "provirus", "integron_id", "integron_type",
-       "is_nearest_family", "is_nearest_type", "is_distance_bp"]
-arg = ["is_arg", "arg_called_by", "contig_other_arg_genes", "contig_other_args", "arg_tools"]
-tools = "deeparg;amrfinderplus"
-rows = [
-    # a mercury gene of both sources, in an integron, next to an IS element, on a plasmid contig with one ARG gene
-    dict(contig_name="k141_0", gene_id="k141_0_3", start="2100", stop="3800", gene="merA", **{"class": "metal"},
-         also_drug="0", compound="Mercury", found_by="both", identity="99.1", panres_id="PAN1", panres_gene="merA",
-         panres_identity="99.1", panres_coverage="100.0", panres_ecoli_homolog="0", panres_source="MegaRes|MetalRes",
-         amrfinderplus_symbol="merA", amrfinderplus_name="mercury(II) reductase", amrfinderplus_subtype="METAL",
-         amrfinderplus_class="MERCURY", amrfinderplus_subclass="MERCURY", amrfinderplus_method="BLASTP",
-         amrfinderplus_identity="99.10", amrfinderplus_coverage="100.00", bin="sampleA_binette_bin1",
-         mobile_class="plasmid", plasmid_score="0.91", virus_score="0.02", integron_id="integron_01",
-         integron_type="complete", is_nearest_family="IS3", is_nearest_type="complete", is_distance_bp="900",
-         is_arg="0", arg_called_by="", contig_other_arg_genes="1", contig_other_args="ACRA", arg_tools=tools),
-    # a biocide efflux pump DeepARG itself calls an ARG: marked, and not co-occurrence
-    dict(contig_name="k141_0", gene_id="k141_0_1", start="1", stop="950", gene="acrA", **{"class": "biocide"},
-         also_drug="1", compound="Disinfecting_Agents_And_Antiseptics;Tetracycline", found_by="panres",
-         identity="93.0", panres_id="PAN2", panres_gene="acrA", panres_identity="93.0", panres_coverage="98.0",
-         panres_ecoli_homolog="1", panres_source="CARD|MegaRes", mobile_class="plasmid", plasmid_score="0.91",
-         virus_score="0.02", bin="sampleA_binette_bin1", is_nearest_family="IS3", is_nearest_type="complete",
-         is_distance_bp="0", is_arg="1", arg_called_by="deeparg", contig_other_arg_genes="0", contig_other_args="",
-         arg_tools=tools),
-    # a metal+biocide gene only PanRes finds, on a contig without any ARG
-    dict(contig_name="k141_77", gene_id="k141_77_2", start="300", stop="900", gene="sodB", **{"class": "metal+biocide"},
-         also_drug="0", compound="Selenium;Peroxide", found_by="panres", identity="90.2", panres_id="PAN3",
-         panres_gene="sodB", panres_identity="90.2", panres_coverage="100.0", panres_ecoli_homolog="1",
-         panres_source="MegaRes", mobile_class="chromosome", plasmid_score="0.03", virus_score="0.01", is_arg="0",
-         arg_called_by="", contig_other_arg_genes="0", contig_other_args="", arg_tools=tools),
-]
-use = cols + ([] if core else opt) + arg
-d = f"{root}/05_arg_prediction/contig_level/summary"
-os.makedirs(d, exist_ok=True)
-with open(f"{d}/Contig_metal_biocide_genes.tsv", "w") as fh:
-    fh.write("\t".join(use) + "\n")
-    for r in rows:
-        r["Sample"] = assembly
-        fh.write("\t".join(r.get(c, "") for c in use) + "\n")
-with open(f"{d}/Contig_metal_biocide_identity_bands.tsv", "w") as fh:
-    fh.write("Sample\tclass\tidentity_band\tgenes\tmin_coverage\n")
-    for cls, counts in (("metal", (12, 4, 2)), ("biocide", (3, 1, 2))):
-        for band, n in zip(("50-70", "70-90", ">=90"), counts):
-            fh.write(f"{assembly}\t{cls}\t{band}\t{n}\t80\n")
-PYEOF
-}
 # without the flag: AMRFinderPlus's raw table with stress rows (every --amrfinderplus_prediction run has them) gives
 # no metal / biocide table and changes nothing
 cp -r run1 run1_stress
@@ -1144,7 +898,7 @@ assert extra == ["metal_biocide_contig.tsv", "metal_biocide_contig_identity.tsv"
 md = open("mb_out/README.md").read()
 row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes on the contigs"))
 assert "| ran |" in row, row
-assert "Metal and biocide resistance genes on the contigs: two sources" in open("mb_out/report/methods.html").read()
+assert "Metal and biocide resistance genes on the contigs: AMRFinderPlus" in open("mb_out/report/methods.html").read()
 for page in ("mb_out/README.md", "mb_out/LLM_GUIDE.md"):
     assert "metal_biocide_contig" in open(page).read(), page
 PYEOF
@@ -1199,10 +953,10 @@ assert list(i.columns[-2:]) == ["min_coverage", "min_identity"] and set(i["min_i
 old = pd.read_csv("mb_out/tables/metal_biocide_contig_identity.tsv", sep="\t", dtype=str, keep_default_na=False)
 assert "min_identity" not in old.columns  # a bands table made before the column: the table is as it was
 assert i.drop(columns="min_identity").equals(old), (i, old)
-assert "the reported genes are those at the run's identity cutoff (80 %)" in page("mb_cut_out")
-assert "whatever the identity cutoff" in page("mb_cut_out")
-assert "the reported genes are those at the run's identity cutoff (lo: 80 %; hi: 95 %)" in page("mb_cut2_out")
-assert "the reported genes are those at the run's identity cutoff (not recorded in these results)" in page("mb_out")
+assert "The genes reported above are those at or above the run's identity cutoff (80 %)" in page("mb_cut_out")
+assert "All predicted proteins with a PanRes hit" in page("mb_cut_out")
+assert "at or above the run's identity cutoff (lo: 80 %; hi: 95 %)" in page("mb_cut2_out")
+assert "at or above the run's identity cutoff (not stated in the results)" in page("mb_out")
 for out in ("mb_out", "mb_cut_out"):
     assert "Only the top band" not in open(f"{out}/README.md").read()
 PYEOF
@@ -1212,8 +966,8 @@ printf 'Sample\tclass\tidentity_band\tgenes\tmin_coverage\tmin_identity\n' \
     > run1_mb_norows/results/05_arg_prediction/contig_level/summary/Contig_metal_biocide_identity_bands.tsv
 check "metal / biocide: a bands table without rows" \
     py "${SUMMARY}" --results run1_mb_norows/results --outdir mb_norows_out --min-clean-pairs 10000 --no-excel --no-pdf
-check "metal / biocide: no cutoff in a bands table without rows is 'not recorded'" bash -c \
-    'grep -q "identity cutoff (not recorded in these results)" mb_norows_out/report/metal_biocide.html && ! grep -q "identity cutoff ()" mb_norows_out/report/metal_biocide.html'
+check "metal / biocide: no cutoff in a bands table without rows is 'not stated'" bash -c \
+    'grep -q "identity cutoff (not stated in the results)" mb_norows_out/report/metal_biocide.html && ! grep -q "identity cutoff ()" mb_norows_out/report/metal_biocide.html'
 # a batch with the stage merged with one without: its rows only, the tool columns of the batch that has them, and
 # the methods text says where it ran
 cp -r co1 co1_mb
@@ -1225,7 +979,7 @@ import pandas as pd
 for t in ("metal_biocide_contig", "metal_biocide_cooccurrence", "metal_biocide_contig_identity"):
     d = pd.read_csv(f"mb_merge_out/tables/{t}.tsv", sep="\t", dtype=str, keep_default_na=False)
     assert set(d["batch"]) == {"mb"} and set(d["assembly"]) == {"coassembly"}, (t, d)
-assert "Metal and biocide resistance genes on the contigs (in the results directories where it ran): two sources" \
+assert "Metal and biocide resistance genes on the contigs (in the results directories where it ran): AMRFinderPlus" \
     in open("mb_merge_out/report/methods.html").read()
 PYEOF
 # with --metal_biocide_contigs ISEScan also reads the contigs of metal / biocide genes; ISESCAN_CONTIG_SUBSET's list
@@ -1251,32 +1005,6 @@ check "metal / biocide: the IS table is then the one of a run without the list" 
 # Metal / biocide resistance genes in the reads (--metal_biocide_reads, roadmap Phase 36c, MR2): the read report's
 # two tables give metal_biocide_read_long and four samples_qc columns; nothing else changes. Synthetic tables:
 # sampleA with a metal, a biocide and a metal+biocide gene, sampleB with no read left after the search
-add_metal_biocide_reads() {
-    # add_metal_biocide_reads <results dir> <sampleB status> [sample...]: the read report's tables for the samples
-    # (default sampleA and sampleB)
-    local res="$1" status_b="$2"
-    shift 2
-    local d="${res}/05_arg_prediction/read_level/metal_biocide_summary"
-    mkdir -p "${d}"
-    printf 'sample\tpanres_id\tgene\tclass\talso_drug\tcompound\thits\tcopies\tcopies_per_cell\tcopies_per_16S\n' > "${d}/metal_biocide_read_genes.tsv"
-    printf 'sample\tnRead\tn16S\tnCell\thits\tstatus\n' > "${d}/metal_biocide_read_cells.tsv"
-    local samples=("$@"); [ "${#samples[@]}" -gt 0 ] || samples=(sampleA sampleB)
-    for s in "${samples[@]}"; do
-        if [ "${s}" = sampleA ]; then
-            {
-                printf 'sampleA\tPAN20\tqacE\tbiocide\t0\tQuaternary_Ammonium\t4\t1.0\t0.25\t0.1\n'
-                printf 'sampleA\tPAN10\tmerA\tmetal\t0\tMercury\t12\t3.0\t0.75\t0.3\n'
-                printf 'sampleA\tPAN40\tmerA\tmetal\t0\tMercury\t2\t0.4\t0.1\t0.04\n'
-                printf 'sampleA\tPAN30\tczcA\tmetal+biocide\t1\tCadmium;Zinc;Quaternary_Ammonium\t8\t2.0\t0.5\t0.2\n'
-            } >> "${d}/metal_biocide_read_genes.tsv"
-            printf 'sampleA\t200000\t10.0\t4.0\t26\tok\n' >> "${d}/metal_biocide_read_cells.tsv"
-        else
-            local n16=3.0 ncell=1.5
-            [ "${status_b}" = not_normalised ] && n16=0.0 && ncell=0.0
-            printf '%s\t150000\t%s\t%s\t0\t%s\n' "${s}" "${n16}" "${ncell}" "${status_b}" >> "${d}/metal_biocide_read_cells.tsv"
-        fi
-    done
-}
 cp -r run1 run1_mbr
 add_metal_biocide_reads run1_mbr/results no_hit
 check "metal / biocide reads: every column documented" \
@@ -1317,15 +1045,15 @@ md = open("mbr_out/README.md").read()
 row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes in the reads"))
 assert "| ran |" in row, row
 # the read flag alone runs PANRES_METAL_BIOCIDE too: the contig stage still reads "not run"
-contig = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes on the contigs"))
-assert "| not run |" in contig, contig
+assert "; Metal and biocide resistance genes on the contigs;" in md[md.index("Did not run: "):], md
+assert "| Metal and biocide resistance genes on the contigs" not in md
 assert "Metal and biocide resistance genes in the reads: ARGs-OAP" in open("mbr_out/report/methods.html").read()
 # the class totals are in the data dictionary only when the stage ran
 assert "metal_copies_per_cell" in open("mbr_out/report/dictionary.html").read()
 assert "metal_copies_per_cell" not in open("docs_plain_out/report/dictionary.html").read()
 for page in ("mbr_out/README.md", "mbr_out/LLM_GUIDE.md"):
     text = open(page).read()
-    assert "metal_biocide_read_long" in text and "Read-level metal and biocide genes" in text, page
+    assert "metal_biocide_read_long" in text and "Metal and biocide resistance genes in the reads" in text, page
 PYEOF
 # the versions file of a read-flag run names the shared PanRes process: the contig stage must not read as run
 cp -r run1_mbr run1_mbr_v
@@ -1339,8 +1067,8 @@ check "metal / biocide reads: with PANRES_METAL_BIOCIDE in the versions file: su
     py "${SUMMARY}" --results run1_mbr_v/results --batch-labels run1 --outdir mbr_v_out --min-clean-pairs 10000 --no-excel
 check "metal / biocide reads: the contig stage is 'not run', not 'ran, no table found'" py - <<'PYEOF'
 md = open("mbr_v_out/README.md").read()
-contig = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes on the contigs"))
-assert "| not run |" in contig, contig
+assert "; Metal and biocide resistance genes on the contigs;" in md[md.index("Did not run: "):], md
+assert "| Metal and biocide resistance genes on the contigs" not in md
 PYEOF
 # no sample with a gene row (header-only genes table): 0 for the no-hit sample, a header-only long table
 cp -r run1 run1_mbr_none
@@ -1404,16 +1132,6 @@ PYEOF
 # Nonpareil (--nonpareil, roadmap Phase 17 N1), from tests/data/nonpareil (tests/bin/make_nonpareil_fixtures.sh):
 # sampleA a real 2 M-pair curve with a model (coverage 0.18), sampleB 500 reads without one (coverage 0.04, Nd and
 # the 95 % depth blank). Its three samples_qc columns, figure, note and caveat are additions; nothing else changes
-NP="${REPO_DIR}/tests/data/nonpareil"
-add_nonpareil() {
-    # add_nonpareil <results dir> <sample>...: the NONPAREIL tables of the samples, at their published paths
-    local res="$1"
-    shift
-    for s in "$@"; do
-        mkdir -p "${res}/01_quality_control/nonpareil/${s}"
-        cp "${NP}/${s}_nonpareil.tsv" "${NP}/${s}_nonpareil_curve.tsv" "${res}/01_quality_control/nonpareil/${s}/"
-    done
-}
 cp -r run1 run1_np
 add_nonpareil run1_np/results sampleA sampleB
 check "Nonpareil: every column documented" \
@@ -1442,12 +1160,11 @@ assert [c for c in sd_new.columns if c not in sd_old.columns] == np_cols, sd_new
 assert sd_new[np_cols].equals(new[np_cols]) and sd_new[list(sd_old.columns)].equals(sd_old)
 md = open("run1_np_out/README.md").read()
 plain = open("docs_plain_out/README.md").read()
-assert "Nonpareil coverage (samples_qc" in md and "Nonpareil coverage (samples_qc" not in plain
+assert "Nonpareil coverage is the share of the sample's community" in md and "Nonpareil" not in plain
 assert "2 samples with Nonpareil coverage below 0.6: sampleA, sampleB" in md
 row = next(l for l in md.splitlines() if l.startswith("| Sequencing coverage and diversity (Nonpareil)"))
 assert "| ran |" in row, row
-row = next(l for l in plain.splitlines() if l.startswith("| Sequencing coverage and diversity (Nonpareil)"))
-assert "| not run |" in row, row
+assert "Did not run: Sequencing coverage and diversity;" in plain
 assert "--min-nonpareil-coverage" in md and "--min-nonpareil-coverage" not in plain
 guide, plain_guide = open("run1_np_out/LLM_GUIDE.md").read(), open("docs_plain_out/LLM_GUIDE.md").read()
 assert "low_coverage_samples: [sampleA, sampleB]" in guide and "min_nonpareil_coverage: 0.6" in guide
@@ -1678,9 +1395,10 @@ import pandas as pd
 def row(d):
     return next(l for l in open(f"{d}/README.md") if l.startswith("|") and "host/contaminant removal" in l)
 off, on = open("noqc_out/README.md").read(), open("qc/README.md").read()
-assert "| not run |" in row("noqc_out") and "| ran |" in row("qc"), (row("noqc_out"), row("qc"))
-assert "Read QC and host removal did not run" in off and "fastp trims and filters" not in off
-assert "fastp trims and filters" in on and "Read QC and host removal did not run" not in on
+assert "| ran |" in row("qc"), row("qc")
+assert "Did not run: Read QC and host/contaminant removal;" in off and "| Read QC and host" not in off
+assert "Read QC and host removal were off" in off and "fastp" not in off
+assert "fastp trims and filters" in on and "Read QC and host removal were off" not in on
 q = pd.read_csv("noqc_out/tables/samples_qc.tsv", sep="\t").set_index("sample")
 assert list(q["raw_pairs"]) == [1000, 1200] and list(q["clean_pairs"]) == [1000, 1200], q
 PYEOF
@@ -1709,12 +1427,12 @@ qc = pd.read_csv("dropped_out/tables/samples_qc.tsv", sep="\t", dtype=str, keep_
 assert qc.at["k1", "clean_pairs"] == "900" and qc.at["k1", "low_depth"] == "False", qc.loc["k1"]
 assert qc.at["k2", "raw_pairs"] == "100" and qc.at["k2", "qc_pass_pairs"] == "95", qc.loc["k2"]
 assert all(qc.at["k2", c] == "" for c in ("clean_pairs", "low_depth", "depth_class", "pct_clean")), qc.loc["k2"]
-text = "1 sample dropped after fastp: k2 (fewer reads than --min_read_sample)"
+text = "1 sample dropped after fastp: k2 (too few reads left)"
 readme = open("dropped_out/README.md").read()
 flags = [l for l in readme.splitlines() if l.startswith("- ") and "k2" in l]
 assert len(flags) == 1 and text in flags[0], flags
 page = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("dropped_out/report/index.html").read()))
-assert text in page and "Samples dropped by --min_read_sample" in page
+assert text in page and "Samples with too few reads" in page
 assert text in re.sub("<[^>]*>", "", open("dropped_out/report/samples/k2.html").read())
 assert text not in re.sub("<[^>]*>", "", open("dropped_out/report/samples/k1.html").read())
 PYEOF
@@ -1771,7 +1489,7 @@ wl = pd.read_csv(f"{tab}/watchlist.tsv", sep="\t", dtype=str, keep_default_na=Fa
 assert list(wl.loc["Escherichia coli", ["n_samples_detected", "g1", "g2"]]) == ["", "NA_not_evaluated", "NA_not_evaluated"], wl
 assert wl.at["Staphylococcus", "n_samples_detected"] == "1" and float(wl.at["Staphylococcus", "g1"]) > 0, wl
 page = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("genus_out/report/taxonomy.html").read()))
-assert "The profile stops at genus level (--bracken_tax_level)" in page and "species were detected" not in page, page
+assert "The profile stops at genus level, as the run was set, so there is no species count" in page and "species were detected" not in page, page
 over = re.sub(r"\s+", " ", re.sub("<[^>]*>", "", open("genus_out/report/index.html").read()))
 assert "species detected" not in over
 readme = open("genus_out/README.md").read()
@@ -2105,14 +1823,18 @@ def text(d):
     return {p.split("/", 1)[1]: html.unescape(open(p).read())
             for p in glob.glob(f"{d}/report/**/*.html", recursive=True) + [f"{d}/README.md", f"{d}/LLM_GUIDE.md"]}
 km, oap, mixed = text("kmonly_out"), text("oaponly_out"), text("mixed_out")
-for phrase in ("RGI genes count when reads cover", "RGI bwt maps reads to CARD", "rgi_min_coverage_percent",
-               "WildCARD includes resistance-gene sequences", "The sylph classified fraction"):
+for phrase in ("counts a gene when reads cover at least", "RGI maps the reads to CARD", "rgi_min_coverage_percent",
+               "RGI's references include resistance genes", "sylph's classified fraction"):
     assert not any(phrase in t for t in km.values()), phrase
-assert any("RGI genes count when reads cover" in t for t in mixed.values())
+# RGI ran there and left no table: the stage list says so, and it is not among the stages that did not run
+for f in ("README.md", "report/index.html"):
+    said = km[f][km[f].index("Did not run: "):].split(".")[0]
+    assert "no table found" in km[f] and "RGI bwt" not in said and "K-MARVEL" not in said and "Assembly" in said, said
+assert any("counts a gene when reads cover at least" in t for t in mixed.values())
 assert any("rgi_min_coverage_percent" in t for t in mixed.values())
 assert "ARG reporting tiers" in km["README.md"] and "ARG reporting tiers" not in oap["README.md"]
-assert not any("Tier 4 (variant-model) hits" in t for t in oap.values())
-assert any("The sylph classified fraction" in t for t in text("out").values())
+assert not any("tier 4 hit" in t for t in oap.values()) and any("tier 4 hit" in t for t in km.values())
+assert any("sylph's classified fraction reads too high" in t for t in text("out").values())
 PYEOF
 # argNorm's CARD mapping of the ARGs-OAP and DeepARG hits (roadmap Phase 27b; tests/data/summary/argnorm/, see
 # tests/bin/make_argnorm_summary_fixtures.sh). sampleA's SARG hits: KPC and TEM (also K-MARVEL / RGI calls), mecA
@@ -2269,7 +1991,7 @@ sat = [l for l in open("an_base_out/LLM_GUIDE.md").read().splitlines() if l.star
 assert len(sat) == 1 and "ARGs-OAP did not run" not in sat[0] and "no sample has an ARGs-OAP gene count" in sat[0], sat
 for s in ("sampleA", "sampleB"):
     t = page("an_base_out", s)
-    assert "arg_richness_args_oap ran; no argNorm table for this sample, so no SARG gene counted" in t, s
+    assert "arg_richness_args_oap ran; no SARG hit mapped to CARD in this sample, so no gene counted" in t, s
     assert "arg_richness_args_oap not run" not in t, s
 # with the tables: 5 / 0, as before (sampleB found no SARG hit in a directory where argNorm ran)
 d = tsv("an_out/tables/sequencing_depth.tsv")
@@ -2284,7 +2006,7 @@ assert d.at["sampleA", "arg_richness_args_oap"] == "5" and d.at["sampleB", "arg_
 q = tsv("an_mix_out/tables/samples_qc.tsv")
 assert q.at["sampleB", "args_oap_n16S"] != "" and q.at["sampleB", "n_genes_args_oap"] == ""
 t = page("an_mix_out", "sampleB")
-assert "ran; no argNorm table for this sample, so no SARG gene counted" in t and "arg_richness_args_oap not run" not in t
+assert "ran; no SARG hit mapped to CARD in this sample, so no gene counted" in t and "arg_richness_args_oap not run" not in t
 PYEOF
 # ARGs-OAP the only read-level ARG method, with no argNorm table: the guide still says why nothing was evaluated
 mkdir -p an_base_oap && cp -r an_base/results an_base_oap/results
@@ -2292,11 +2014,11 @@ rm -rf an_base_oap/results/05_arg_prediction/read_level/{kmarvel,rgi,rgi_kmer,km
 check "ARGs-OAP alone without argNorm: summary" \
     py "${SUMMARY}" --results an_base_oap/results --outdir an_base_oap_out --min-clean-pairs 10000 --no-excel --no-pdf
 check "ARGs-OAP alone without argNorm: the guide says ARGs-OAP ran and no sample has a gene count" bash -c \
-    'grep -qx "low_arg_saturation_samples: not evaluated (ARGs-OAP ran, but no sample has an ARGs-OAP gene count: no argNorm table)" an_base_oap_out/LLM_GUIDE.md'
+    'grep -qx "low_arg_saturation_samples: not evaluated (no sample has an ARGs-OAP gene count)" an_base_oap_out/LLM_GUIDE.md'
 check "ARGs-OAP alone without argNorm: the page says it ran; K-MARVEL and RGI, which did not run, have no line" py - <<'PYEOF'
 import html, re
 t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open("an_base_oap_out/report/samples/sampleB.html").read())))
-assert "arg_richness_args_oap ran; no argNorm table for this sample, so no SARG gene counted" in t
+assert "arg_richness_args_oap ran; no SARG hit mapped to CARD in this sample, so no gene counted" in t
 assert "arg_richness_rgi" not in t and "arg_richness_kmarvel" not in t
 PYEOF
 # ARGs-OAP and contig DeepARG with neither K-MARVEL nor RGI: CARD tables, no comparison, and no text claiming one
@@ -2311,9 +2033,8 @@ assert os.path.exists("an_only_out/tables/arg_sarg_card.tsv")
 assert not os.path.exists("an_only_out/tables/arg_method_comparison.tsv")
 for f in ("an_only_out/README.md", "an_only_out/report/methods.html"):
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(f).read())))
-    assert "method comparison by detection" not in t and "compared with the CARD-based methods by" not in t, f
-    if f.endswith(".html"):
-        assert "there is no method comparison" in t, t[:300]
+    assert "method comparison" not in t, f
+    assert "argNorm maps each hit to a CARD gene" in t, t[:300]
 PYEOF
 check "argNorm: one tier per gene, from K-MARVEL / RGI first, then argNorm's lowest" py - "${REPO_DIR}/bin" <<'PYEOF'
 import sys
@@ -2351,10 +2072,10 @@ check "empty drug-class tables keep their header" bash -c \
 check "Methods: stage methods in their own list, not under Caveats; ARG methods once (R5-23)" py - <<'PYEOF'
 import html, re
 page = html.unescape(open("out/report/methods.html").read())
-cav = page[page.index("<h2>Caveats</h2>"):page.index("<h2>Inputs</h2>")]
+cav = page[page.index("<h2>Caveats</h2>"):page.index("<h2>Settings</h2>")]
 stage = page[page.index("<h2>Stage methods</h2>"):page.index("<h2>Caveats</h2>")]
 assert "Taxonomy: sylph against genome sketches" in stage and "Taxonomy: sylph" not in cav
-for arg_line in ("K-MARVEL assembles resistance genes from the reads and reports calls against CARD",
+for arg_line in ("K-MARVEL assembles resistance genes from the reads and reports a call per CARD gene",
                  "ARGs-OAP searches ARG-like reads against SARG and divides"):
     assert arg_line not in page, arg_line            # described once, in the ARG methods list
     assert arg_line in open("out/README.md").read()   # the README has no ARG methods list: kept in its Methods
@@ -2368,7 +2089,7 @@ assert not any("copies of that gene per community member" in t for t in docs)
 assert "a single-copy gene recovered in full is about 1000 / read length" in docs[1]
 assert any("CPGE (reads per kb per genome equivalent)" in t for t in docs[2:])
 assert not any("per MicrobeCensus genome equivalent" in t for t in docs)  # the unit, not the estimator
-assert any("genome equivalents estimated with MicrobeCensus" in t for t in docs[2:])
+assert any("genome equivalents estimated by MicrobeCensus" in t for t in docs[2:])
 PYEOF
 check "fmt() rounds before choosing the format (no 1e+03)" py - "${REPO_DIR}/bin" <<'PYEOF'
 import sys
@@ -2563,7 +2284,7 @@ for f in sorted(os.listdir("st_asm_out/tables")):
         b["batch"] = b["batch"].replace("st_asm_derep", "st_asm")
     assert a.equals(b), f
 guide = open("st_asm_derep_out/LLM_GUIDE.md").read()
-assert "cover that run's samples only" in guide and "mag_cluster_abundance" in guide
+assert "The clusters cover one run's samples only" in guide and "mag_cluster_abundance" in guide
 assert "Run-level clusters" in open("st_asm_derep_out/report/mags.html").read()
 PYEOF
 check "a merged batch without dereplication adds no cluster rows" \
@@ -2582,24 +2303,11 @@ check "no MAG passes galah's filter: documented" \
     documented st_asm_derep0_out --results st_asm_derep0/results --min-clean-pairs 10000
 check "no MAG passes galah's filter: the report has no cluster sentence" py - <<'PYEOF'
 html = open("st_asm_derep0_out/report/mags.html").read()
-assert "No refined MAG passed galah's quality filter" in html and "clusters at" not in html, html
+assert "No refined MAG met the run's completeness and contamination limits" in html and "clusters at" not in html, html
 PYEOF
 # Metal / biocide resistance genes per MAG (--metal_biocide_mags, roadmap Phase 36d, MR4): the stage's own table
 # (Mag_metal_biocide_genes.tsv) gives metal_biocide_mags and two mags columns. The contig table's bin column alone
 # (a run with --contig_tax_and_arg and the contig flag, no MAG flag) gives neither
-add_metal_biocide_mags() {
-    # add_metal_biocide_mags <results dir>: three genes in sampleA's binette_bin10 (a metal, a metal+biocide and a
-    # biocide gene) and none in its other bins
-    local d="$1/05_arg_prediction/bin_level/metal_biocide"
-    mkdir -p "${d}"
-    {
-        printf 'Sample\tbin\tcontig_name\tgene_id\tstart\tstop\tgene\tclass\talso_drug\tcompound\tfound_by\tidentity\tmobile_class\tintegron_id\tintegron_type\tis_arg\n'
-        printf 'sampleA\tbinette_bin10\tk141_0\tk141_0_3\t2100\t3800\tmerA\tmetal\t0\tMercury\tboth\t99.1\tplasmid\tintegron_01\tcomplete\t0\n'
-        printf 'sampleA\tbinette_bin10\tk141_77\tk141_77_2\t300\t900\tsodB\tmetal+biocide\t0\tSelenium;Peroxide\tpanres\t90.2\tchromosome\t\t\t0\n'
-        printf 'sampleA\tbinette_bin10\tk141_0\tk141_0_1\t1\t950\tacrA\tbiocide\t1\tDisinfecting_Agents_And_Antiseptics;Tetracycline\tpanres\t93.0\tplasmid\t\t\t1\n'
-    } > "${d}/Mag_metal_biocide_genes.tsv"
-    printf 'Sample\tbin\tgenes\tmetal_genes\tbiocide_genes\nsampleA\tbinette_bin10\t3\t2\t2\n' > "${d}/Mag_metal_biocide_counts.tsv"
-}
 cp -r st_asm st_asm_mbc
 add_metal_biocide st_asm_mbc/results sampleA
 check "metal / biocide MAGs: the contig table with a bin column, no MAG stage: summary" \
@@ -2610,8 +2318,7 @@ assert not os.path.exists("st_asm_mbc_out/tables/metal_biocide_mags.tsv")
 assert "bin" in open("st_asm_mbc_out/tables/metal_biocide_contig.tsv").readline().split("\t")
 assert filecmp.cmp("st_asm_out/tables/mags.tsv", "st_asm_mbc_out/tables/mags.tsv", shallow=False)
 md = open("st_asm_mbc_out/README.md").read()
-row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes per MAG"))
-assert "| not run |" in row, row
+assert "; Metal and biocide resistance genes per MAG;" in md[md.index("Did not run: "):], md
 assert "n_metal_genes" not in open("st_asm_mbc_out/report/dictionary.html").read()
 PYEOF
 cp -r st_asm_mbc st_asm_mbm
@@ -2648,7 +2355,7 @@ assert extra == ["metal_biocide_mags.tsv"], extra
 md = open("st_asm_mbm_out/README.md").read()
 row = next(l for l in md.splitlines() if l.startswith("| Metal and biocide resistance genes per MAG"))
 assert "| ran |" in row, row
-assert "Metal and biocide resistance genes per MAG: no search" in open("st_asm_mbm_out/report/methods.html").read()
+assert "Metal and biocide resistance genes per MAG: the contig-level genes whose contig is in a refined bin" in open("st_asm_mbm_out/report/methods.html").read()
 assert "n_metal_genes" in open("st_asm_mbm_out/report/dictionary.html").read()
 for page in ("st_asm_mbm_out/README.md", "st_asm_mbm_out/LLM_GUIDE.md"):
     assert "metal_biocide_mags" in open(page).read(), page
@@ -2781,10 +2488,10 @@ check "GUNC: its caveat and stage in README / LLM_GUIDE only when it ran" py - <
 for out, ran in (("st_asm_out", False), ("st_asm_gunc_out", True)):
     for doc in ("README.md", "LLM_GUIDE.md"):
         text = open(f"{out}/{doc}").read()
-        assert ("finds chimeras across distant lineages" in text) == ran, (out, doc)
+        assert ("finds chimeras of distant lineages" in text) == ran, (out, doc)
 report = "".join(open(p).read() for p in __import__("glob").glob("st_asm_gunc_out/report/*.html"))
-assert "finds chimeras across distant lineages" in report, "GUNC caveat not in the HTML report"
-assert "finds chimeras across distant lineages" not in "".join(
+assert "finds chimeras of distant lineages" in report, "GUNC caveat not in the HTML report"
+assert "finds chimeras of distant lineages" not in "".join(
     open(p).read() for p in __import__("glob").glob("st_asm_out/report/*.html"))
 readme = open("st_asm_gunc_out/README.md").read()
 row = next(line for line in readme.splitlines() if line.startswith("| MAG chimerism (GUNC)"))
@@ -3048,7 +2755,7 @@ import summary_docs
 import summary_contigs
 assert summary_contigs.IS_NEAR_BP is summary_common.IS_NEAR_BP
 isescan = [st for st in summary_catalog.STAGES if st["key"] == "isescan"][0]
-assert "within 7 kb of an IS element" in isescan["summary"], isescan["summary"]
+assert "within 7 kb of one" in isescan["summary"], isescan["summary"]
 assert "genes within 7 kb of an IS element" in str(summary_docs.TABLE_DOCS)
 for t in ("html/contig_args.html", "typst/contig_args.typ"):
     text = (repo / "assets" / "report" / t).read_text()
@@ -3059,10 +2766,6 @@ PYEOF
 # roadmap Phase 19 (R8-R10): the report text and Methods lines of the Phase 15-18 tools appear only when the tool
 # ran, and change no table. BBNorm and multi-sample binning have no table of their own: a software_versions.yml
 # block is how the summary knows they ran
-add_versions() {
-    # add_versions <results dir> <process> <tool> <version>: a process block appended to software_versions.yml
-    printf '"%s":\n    %s: %s\n' "$2" "$3" "$4" >> "$1/pipeline_info/software_versions.yml"
-}
 cp -r st_asm st_asm_bbn
 add_versions st_asm_bbn/results BBNORM bbmap 40.05
 cp -r st_asm st_asm_ms
@@ -3147,8 +2850,7 @@ def same_tables(a, b):
 for d in ("st_asm_bbn_out", "st_asm_ms_out"):
     same_tables("st_asm_out", d)
 bbn = "BBNorm normalised the reads given to MEGAHIT"
-ms = ("MetaBAT2 binned each assembly of a group of two or more samples with one depth column per sample of the "
-      "group")
+ms = "MetaBAT2 binned each assembly of a group of two or more samples with the depths of every sample of the group"
 assert bbn in page("st_asm_bbn_out", "assembly.html") and in_pdf(bbn, "st_asm_bbn_out")
 assert bbn not in page("st_asm_out", "assembly.html") and not in_pdf(bbn, "st_asm_out")
 assert ms in page("st_asm_ms_out", "mags.html") and in_pdf(ms, "st_asm_ms_out")
@@ -3194,7 +2896,7 @@ assert ng in page("ng_merge_out", "contig_args.html") and in_pdf(ng, "ng_merge_o
 assert ng not in page("cv_merge_out", "contig_args.html")
 
 # a stage that ran in one of two merged results directories
-for d, name, phrase in (("bbn_merge_out", "assembly.html", "normalize , in the results directories where it ran"),
+for d, name, phrase in (("bbn_merge_out", "assembly.html", "BBNorm normalised the reads given to MEGAHIT in the results directories where it ran"),
                         ("ms_merge_out", "mags.html", "Multi-sample binning (in the results directories where it ran)"),
                         ("grp_merge_out", "assembly.html", "The co-assemblies of the results directories with groups")):
     assert phrase in page(d, name) and in_pdf(phrase, d), (d, phrase)
@@ -3204,16 +2906,16 @@ for d, name, phrase in (("st_asm_bbn_out", "assembly.html", "in the results dire
     assert phrase not in page(d, name), (d, phrase)
 
 # co-assembly groups on the Assembly page
-grp = "The co-assemblies are one per --coassembly_group_by group (2 groups)"
+grp = "The co-assemblies are one per group of samples (2 groups)"
 assert grp in page("st_grp_out", "assembly.html") and in_pdf(grp, "st_grp_out")
-assert "--coassembly_group_by group" not in page("st_co_out", "assembly.html")
-assert not in_pdf("coassembly_group_by group", "st_co_out")
+assert "one per group of samples" not in page("st_co_out", "assembly.html")
+assert not in_pdf("one per group of samples", "st_co_out")
 PYEOF
 check "Methods lines of the Phase 15-18 tools only when they ran (README, LLM guide, report)" py - <<'PYEOF'
 import html, os
 lines = {
     "Sequencing coverage: Nonpareil in k-mer mode": {"run1_np_out"},
-    "Co-assembly: one per --coassembly_group_by group (2 groups": {"st_grp_out"},
+    "Co-assembly: one per group of samples (2 groups": {"st_grp_out"},
     "BBNorm normalised the assembler input only": {"st_asm_bbn_out", "st_asm_files_out"},
     "GUNC checks each MAG for chimerism": {"st_asm_gunc_out"},
     "Multi-sample binning: MetaBAT2 binned each assembly of a group of two or more samples": {"st_asm_ms_out",
@@ -3231,7 +2933,7 @@ for d in dirs:
             assert (line in text) == (d in where), (d, doc, line)
     # the MAG ARG line follows the arg_mag_long table
     has = os.path.exists(f"{d}/tables/arg_mag_long.tsv")
-    assert ("MAG ARGs: the contig DeepARG hits" in docs["README.md"]) == has, d
+    assert ("MAG ARGs: the DeepARG hits" in docs["README.md"]) == has, d
 # merged results directories: the Methods line says the stage ran in only some
 for d, line in (("bbn_merge_out", "BBNorm (in the results directories where it ran) normalised"),
                 ("ms_merge_out", "Multi-sample binning (in the results directories where it ran): MetaBAT2"),
@@ -3298,7 +3000,7 @@ for d in ("st_asm_out", "st_merge"):
         assert sort_natural(t[keys].reset_index(), keys)["index"].tolist() == list(range(len(t))), (d, name)
 PYEOF
 
-check "documents name the pipeline's params, the script's flags only in the Inputs block (R5-18)" py - <<'PYEOF'
+check "documents: the script's flags only in the settings block (R5-18)" py - <<'PYEOF'
 import glob, html, re
 flags = re.compile(r"(?<![\w-])--(min-clean-pairs|depth-marks|min-nonpareil-coverage|group-by|order-by|"
                    r"rgi-min-coverage|metadata|watchlist|kmarvel-db|card-prevalence|top-n|taxa-per-sample)(?![\w-])")
@@ -3306,11 +3008,11 @@ for d in ("out", "st_asm_out", "mixed_out"):
     docs = [open(f"{d}/README.md").read(), open(f"{d}/LLM_GUIDE.md").read()]
     docs += [html.unescape(open(p).read()) for p in glob.glob(f"{d}/report/*.html")]
     for text in docs:
-        text = re.sub(r"```.*?```", "", text, flags=re.S)       # the Inputs block: the command as given
+        text = re.sub(r"```.*?```", "", text, flags=re.S)       # the settings block: the command as given
         text = re.sub(r"<pre>.*?</pre>", "", text, flags=re.S)
         found = flags.findall(text)
         assert not found, (d, sorted(set(found)), text[:200])
-assert "--summary_min_clean_pairs" in open("out/LLM_GUIDE.md").read()
+assert "min_clean_pairs: 10000" in open("out/LLM_GUIDE.md").read()
 PYEOF
 
 # ---- no sentence keeps an empty figure or table reference (R5-05): a read profile without a COG table
@@ -3348,7 +3050,7 @@ for d in ("nocog_out", "st_asm_nobd_out"):
 pdf = re.sub(r"\s+", " ", open("nocog_out/results_summary.txt").read())
 assert re.search(r"log scale \(Figure \d+, Figure \d+\); the bars show", pdf), pdf[pdf.find("log scale"):][:120]
 fn = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open("nocog_out/report/functional.html").read()))
-assert re.search(r"reported apart from the contig-level one \(\s*Table \d+\s*\)", fn), fn[:600]
+assert re.search(r"The values are per sample \(\s*Table \d+\s*\)", fn), fn[:600]
 mg = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open("st_asm_nobd_out/report/mags.html").read()))
 assert "shows the share of each sample's sequenced bases" not in mg
 PYEOF
@@ -3443,8 +3145,8 @@ assert "taxonomy.html" in pages and "taxonomy_kraken2.html" in pages, pages
 assert "taxonomy_kraken2.html" not in os.listdir("one_out/report")
 prim, other = text("two_out/report/taxonomy.html"), text("two_out/report/taxonomy_kraken2.html")
 assert "Taxonomy (sylph)" in prim and "sylph is the primary profiler of this summary" in prim, prim[:400]
-assert "Taxonomy (kraken2)" in other and "kraken2 is a further profiler of this run; the primary one is sylph" in other
-assert "Community composition from kraken2_std8" in other and "never combined" in other
+assert "Taxonomy (Kraken2)" in other and "Kraken2 is a further profiler of this run; the primary one is sylph" in other
+assert "Community composition from Kraken2 with database std8" in other and "never combined" in other
 assert "taxonomy_kraken2_species_heatmap" in open("two_out/report/taxonomy_kraken2.html").read()
 # both pages in the navigation, in list order; the one-profiler page keeps its plain title
 nav = open("two_out/report/index.html").read()
@@ -3453,7 +3155,7 @@ assert "Taxonomy (sylph)" not in text("one_out/report/taxonomy.html") and "prima
 for f in ("taxonomy_kraken2_species_heatmap.svg", "taxonomy_kraken2_genus_bars.csv", "watchlist_kraken2.png"):
     assert os.path.getsize(f"two_out/figures/{f}") > 0, f
 ov = text("two_out/report/index.html")
-assert "species detected (any sample; sylph)" in ov and "species detected (any sample; kraken2)" in ov
+assert "species detected (any sample; sylph)" in ov and "species detected (any sample; Kraken2)" in ov
 # figures are numbered once across both sections
 nums = re.findall(r"Figure (\d+)\. ", prim + other)
 assert len(nums) == len(set(nums)) >= 6, nums
@@ -3465,14 +3167,14 @@ assert "taxonomic_profilers: [sylph, kraken2]" in guide and "primary_taxonomic_p
 assert "Never sum, average or join abundances across profilers" in guide
 assert "taxonomic_profilers:" not in open("one_out/LLM_GUIDE.md").read()
 readme = open("two_out/README.md").read()
-assert "Taxonomy (sylph; primary profiler" in readme and "Taxonomy (kraken2; tables taxonomy_kraken2_*)" in readme
+assert "Taxonomy (sylph, the primary profiler)" in readme and "Taxonomy (Kraken2): Kraken2 read classification" in readme
 PYEOF
 poppler pdftotext -layout two_out/results_summary.pdf two_out/results_summary.txt
 check "two profilers: both taxonomy sections in the PDF" py - <<'PYEOF'
 import re
 pdf = re.sub(r"\s+", " ", open("two_out/results_summary.txt").read())
-assert "Taxonomy (sylph)" in pdf and "Taxonomy (kraken2)" in pdf
-assert "kraken2 is a further profiler of this run; the primary one is sylph" in pdf, pdf[pdf.find("Taxonomy (kraken2)"):][:500]
+assert "Taxonomy (sylph)" in pdf and "Taxonomy (Kraken2)" in pdf
+assert "Kraken2 is a further profiler of this run; the primary one is sylph" in pdf, pdf[pdf.find("Taxonomy (Kraken2)"):][:500]
 assert len(re.findall(r"log scale \(Figure \d+, Figure \d+\); the bars show", pdf)) == 2
 PYEOF
 check "two profilers: metadata-joined tables of the further profiler stay inside RESERVED_COLUMNS" py - "${REPO_DIR}/bin" "${FIX}/metadata.tsv" <<'PYEOF'
@@ -3515,7 +3217,8 @@ for col in ("taxonomy_db", "n_species", "shannon", "classified_fraction"):
     pd.testing.assert_series_equal(qa[f"{col}_kraken2"], qb[col], check_names=False)
 assert "taxonomy_sylph.html" in os.listdir("k2first_out/report")
 # sylph's caveat is kept when sylph is a further profiler
-assert "The sylph classified fraction is skewed upward" in open("k2first_out/report/methods.html").read()
+assert "classified fraction reads too high when many reads come from genomes absent" in \
+    open("k2first_out/report/methods.html").read()
 PYEOF
 # without taxonomic_profilers.tsv two profilers' tables are the tables of different runs (an earlier run with
 # another profiler into the same --output): the summary stops, as before the option took a list
@@ -3623,17 +3326,6 @@ PYEOF
 
 # ---- mOTUs (--taxonomic_profiler with motus; roadmap Phase 34d, TP2). Its classified fraction is a share of
 # marker-gene inserts, its counts are not read pairs, and all its wording appears only when it ran
-add_motus() {
-    # add_motus <results dir>: mOTUs as a further profiler of the sylph run in <results dir>
-    local dir="$1"
-    cp "${FIX}"/motus/motus_4.1_*.tsv "${dir}/02_taxonomy/tables/"
-    cp "${FIX}/motus/Reads_report_taxonomy_motus.csv" "${dir}/02_taxonomy/tables/"
-    # two mOTUs with one species name, as the full database has (the captures have none): mOTUv4.0_005937
-    # gets the name of mOTUv4.0_005936
-    sed -i '/^mOTUv4.0_005937\t/s/Turicimonas sp900542195$/Turicimonas muris/' "${dir}/02_taxonomy/tables/motus_4.1_tax_table.tsv"
-    printf 'profiler\tdatabase\tprimary\nsylph\tgtdb\ttrue\nmotus\t4.1\tfalse\n' > "${dir}/pipeline_info/taxonomic_profilers.tsv"
-    printf '"TAXONOMY:MOTUS_PROFILE":\n    motus: 4.1.0\n    motus_db: 4.1\n' >> "${dir}/pipeline_info/software_versions.yml"
-}
 make_results mo/results sampleA sampleB
 add_motus mo/results
 # the batch label of the one-profiler run it is compared with (the results directory's parent)
@@ -3686,9 +3378,9 @@ assert "marker-gene" not in text(f"{mo}/report/taxonomy.html")
 dic = text(f"{mo}/report/dictionary.html")
 assert "motus_marker_inserts" in dic and "motus_count" in dic and "share of the marker-gene inserts" in dic
 meth = text(f"{mo}/report/methods.html")
-assert "low-confidence" in meth and "not a share of reads" in meth
+assert "low-confidence" in meth and "a share of marker-gene inserts, not of reads" in meth
 pdf = re.sub(r"\s+", " ", open(f"{mo}/results_summary.txt").read())
-assert "Taxonomy (motus)" in pdf and "rest on 10427 to 50690 marker-gene inserts" in pdf.replace(",", ""), pdf[pdf.find("Taxonomy (motus)"):][:900]
+assert "Taxonomy (mOTUs)" in pdf and "rest on 10427 to 50690 marker-gene inserts" in pdf.replace(",", ""), pdf[pdf.find("Taxonomy (mOTUs)"):][:900]
 # the read fate keeps sylph's classified panel
 assert "pct_classified" in open(f"{mo}/figures/qc_read_fate.csv").readline()
 PYEOF
@@ -3919,11 +3611,11 @@ assert sd["arg_saturation_args_oap"].isna().all(), sd["arg_saturation_args_oap"]
 assert sd[["arg_saturation_kmarvel", "arg_saturation_rgi"]].min().min() < 0.8, sd
 md = open("out/README.md").read()
 assert "with an ARG half-depth ratio below" not in md and "ARGs-OAP ratio is below" not in md
-assert "the K-MARVEL and RGI ratios are model estimates and raise no Attention item." in md
+assert "a rough model estimate, which reads low for RGI, so no sample is listed under Attention" in md
 guide = open("out/LLM_GUIDE.md").read()
-assert "low_arg_saturation_samples: not evaluated (only the ARGs-OAP ratio is checked" in guide, guide[:1500]
+assert "low_arg_saturation_samples: not evaluated (no sample has an ARGs-OAP gene count)" in guide, guide[:1500]
 page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open("out/report/depth.html").read())))
-assert "The K-MARVEL and RGI ratios therefore raise no Attention item." in page
+assert "reads low for RGI, so a low ratio is not listed under Attention" in page
 assert "is listed under Attention" not in page and "ringed point" not in page and "provisional" not in page
 assert "ARG sequencing depth" not in open("out/report/index.html").read()
 fig = pd.read_csv("out/figures/arg_rarefaction_curves.csv")
@@ -4193,7 +3885,7 @@ t = open("two_out/report/samples/sampleA.html").read()
 ids = re.findall(r'<h2 id="([^"]+)"', t)
 assert "taxonomy" in ids and "taxonomy_kraken2" in ids and ids.index("taxonomy") < ids.index("taxonomy_kraken2"), ids
 assert 'href="../taxonomy.html"' in t and 'href="../taxonomy_kraken2.html"' in t
-assert "Taxonomy (sylph): most abundant taxa" in t and "Taxonomy (kraken2): most abundant taxa" in t
+assert "Taxonomy (sylph): most abundant taxa" in t and "Taxonomy (Kraken2): most abundant taxa" in t
 one = open("one_out/report/samples/sampleA.html").read()
 assert "Taxonomy: most abundant taxa" in one and "taxonomy_kraken2" not in one
 PYEOF
@@ -4241,7 +3933,7 @@ p = page("st_all3_out/report/metal_biocide.html")
 for part in ("In the reads", "On the contigs", "In the MAGs", "Mobile context"):
     assert part in p, part
 assert "reported in the reads, on the contigs and per MAG" in p
-assert "The stage ran on 2 of 2 samples. 1 sample has reads on these proteins and a cell estimate; 1 sample could " \
+assert "The search ran on 2 of 2 samples. 1 sample has reads on these proteins and a cell estimate; 1 sample could " \
        "not be normalised by ARGs-OAP" in p, p[:1500]
 assert "6 PanRes proteins have reads in some sample ( Figure" in p
 assert "PanRes classes acid-resistance genes" in p
@@ -4259,8 +3951,8 @@ for c in ("metal", "biocide"):
     text = f"{c}: {n.get((c, '>=90'), 0)} at 90 % or more, {n.get((c, '70-90'), 0)} at 70-90 % and " \
            f"{n.get((c, '50-70'), 0)} at 50-70 %"
     assert text in p, text
-assert "per class (a metal+biocide protein counts in both)" in p
-assert "3 genes in 1 of the 2 MAGs of the assemblies where the stage ran" in p
+assert "(a metal+biocide protein counts in both classes)" in p
+assert "3 genes in 1 of the 2 MAGs of the assemblies searched" in p
 assert "1 gene of the contig table is on an unbinned contig and appears in the contig table only" in p
 assert not re.search(r"\(\s*[,)]|,\s*\)", p), "an empty reference"
 # figure and table numbers are unique over the report
@@ -4273,9 +3965,9 @@ assert nav.index("bin_args.html") < nav.index("metal_biocide.html") < nav.index(
 md, guide = open("st_all3_out/README.md").read(), open("st_all3_out/LLM_GUIDE.md").read()
 assert "## Metal and biocide resistance" in md and "- MAGs: 3 genes in 1 MAG (" in md
 assert "- Contigs: 3 genes in 1 assembly (" in md, md
-assert re.search(r"\(all \d+ rows of metal_biocide_read_long\)", p), "the read genes caption"
+assert re.search(r"copies per cell \(all \d+ rows\)", p), "the read genes caption"
 assert "the first 50 of" not in p
-for recipe in ("Metal / biocide resistance genes of a sample (reads)", "Metal / biocide genes on plasmids",
+for recipe in ("Metal / biocide resistance genes of a sample (reads)", "Metal / biocide genes on mobile elements or next to ARGs",
                "Which genomes carry metal / biocide genes", "Metal / biocide genes by compound"):
     assert recipe in guide, recipe
 for key in ("metal_biocide_read_heatmap", "metal_biocide_contig_heatmap"):
@@ -4316,7 +4008,7 @@ PYEOF
 check "metal / biocide report: the sample page blocks (totals, status, genes; the not-normalised sample says so)" py - <<'PYEOF'
 from mb_page import page
 a, b = page("st_all3_out/report/samples/sampleA.html"), page("st_all3_out/report/samples/sampleB.html")
-assert "Metal and biocide resistance (read level) samples_qc column value metal_copies_per_cell 1.35 " \
+assert "Metal and biocide resistance (read level) measure value metal_copies_per_cell 1.35 " \
        "biocide_copies_per_cell 1.25 " in a, a[a.index("Metal and biocide resistance (read level)"):][:400]
 assert "metal_biocide_read_status ok" in a
 assert "Metal and biocide resistance genes gene panres_id class compound hits copies_per_cell copies_per_16S " \
@@ -4344,8 +4036,8 @@ check "metal / biocide report: contigs alone, no other tool: 'did not run' for g
 from mb_page import page
 p = page("mb_core_out/report/metal_biocide.html")
 assert "On the contigs" in p and "In the reads" not in p and "In the MAGs" not in p
-for text in ("Bins: no bin labels in this run", "geNomad did not run", "IntegronFinder did not run, so it is not "
-             "known whether any of these genes is in an integron", "Insertion sequences: ISEScan did not run"):
+for text in ("Bins: the contigs were not assigned to bins.", "Plasmids and viruses: not searched in this run.",
+             "Integrons: not searched in this run.", "Insertion sequences: not searched in this run."):
     assert text in p, text
 assert "Metal and biocide resistance (read level)" not in page("mb_core_out/report/samples/sampleA.html")
 PYEOF
@@ -4362,8 +4054,8 @@ check "metal / biocide report: IntegronFinder ran and no gene is in an integron:
 check "metal / biocide report: 'ran and none' is not 'did not run'" py - <<'PYEOF'
 from mb_page import page
 p = page("st_all3_noint_out/report/metal_biocide.html")
-assert "Integrons (IntegronFinder): it ran, and none of these genes is in an integron it reported." in p
-assert "IntegronFinder did not run" not in p and "in an integron (" not in p
+assert "Integrons (IntegronFinder): none of these genes is in an integron." in p
+assert "Integrons: not searched" not in p and "in an integron (" not in p
 PYEOF
 check "metal / biocide report: merged with a results directory without the stages: summary" \
     documented st_all3_merge --results st_all3/results st_co --batch-labels asm co --min-clean-pairs 10000
@@ -4374,8 +4066,8 @@ p = page("st_all3_merge/report/metal_biocide.html")
 qc = pd.read_csv("st_all3_merge/tables/samples_qc.tsv", sep="\t", dtype=str, keep_default_na=False)
 other = list(qc.loc[qc["batch"] == "co", "sample"])
 assert other, qc
-assert f"The stage ran on 2 of {len(qc)} samples." in p
-assert "3 genes in 1 assembly in the results directories where the stage ran" in p
+assert f"The search ran on 2 of {len(qc)} samples." in p
+assert "3 genes in 1 assembly in the results directories where the search ran" in p
 r = pd.read_csv("st_all3_merge/figures/metal_biocide_read_heatmap.csv")
 assert set(r.loc[r["hatched"], "sample"]) == {"sampleB"} | set(other), r
 o = page(f"st_all3_merge/report/samples/{other[0]}.html")
@@ -4466,12 +4158,16 @@ from summary_docs import NOT_READ_COUNTS, SINGLE_READ_COLUMNS, SINGLE_READ_SCALE
 def text(p):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(open(p).read())))
 # W5-02: one list, in the README / LLM guide units and pitfalls and in the report's methods and caveats
-for col, out in (("read_hits (arg_sarg_card)", "out"), ("args_oap_read_hits", "out"),
-                 ("arg_detection_reads_rgi", "out"), ("arg_detection_reads_args_oap", "out"),
+# (the report's methods say it in words: roadmap Phase 45b)
+for col, out in (("read_hits (arg_sarg_card)", "an_out"), ("args_oap_read_hits", "an_out"),
+                 ("arg_detection_reads_rgi", "out"), ("arg_detection_reads_args_oap", "an_out"),
                  ("hits (metal_biocide_read_long)", "mbr_out"), ("motus_count", "mo1_out")):
-    assert any(col in x for x in SINGLE_READ_COLUMNS + SINGLE_READ_SCALE + NOT_READ_COUNTS), col
-    for f in (f"{out}/README.md", f"{out}/LLM_GUIDE.md", f"{out}/report/methods.html"):
-        assert col in text(f), (col, f)
+    assert any(col in x[1] for x in SINGLE_READ_COLUMNS + SINGLE_READ_SCALE + NOT_READ_COUNTS), col
+    for f in (f"{out}/README.md", f"{out}/LLM_GUIDE.md"):
+        assert col in open(f).read(), (col, f)
+m = text("out/report/methods.html")
+assert ("Counts are read pairs, except for ARGs-OAP's reads, RGI's mapped reads and the read functional profile, which "
+        "count single reads: halve those before comparing them with read pairs.") in m, m[:900]
 # named in the units and pitfall lines only where the stage ran (the catalog's stage list names every stage)
 for f in ("out/README.md", "out/LLM_GUIDE.md"):
     units = [l for l in open(f).read().splitlines() if "count single reads" in l]
@@ -4480,9 +4176,11 @@ for f in ("out/README.md", "out/LLM_GUIDE.md"):
         assert not any(col in l for l in units), (col, f)
 # W5-06: the ARG load pointer names what the run has: K-MARVEL / RGI and ARGs-OAP (out); ARGs-OAP alone (an_only_out)
 d = text("out/report/depth.html")
-assert "ARG load is in samples_qc (acquired_rpkm, sarg_copies_per_cell)" in d, d[:300]
+r, ra = text("out/README.md"), text("an_only_out/README.md")
+assert "ARG load itself is in samples_qc (acquired_rpkm, sarg_copies_per_cell)" in r, r[:300]
+assert "ARG load itself is in samples_qc (sarg_copies_per_cell)" in ra and "ARG load of a sample is in" in d
 a = text("an_only_out/report/depth.html")
-assert "ARG load is in samples_qc (sarg_copies_per_cell)" in a and "acquired_rpkm" not in a
+assert "ARG load of a sample is in the per-sample summary" in a and "acquired_rpkm" not in a
 # W5-10: K-MARVEL's detection limit is in supporting read pairs, RGI's in mapped reads
 assert "supporting read pairs to reach the coverage cutoff" in d and "mapped reads to reach the coverage cutoff" in d
 # W5-07: no measured bound on unnamed samples in any generated text
@@ -4493,7 +4191,7 @@ for f in glob.glob("*_out/README.md") + glob.glob("*_out/LLM_GUIDE.md") + glob.g
                   "1,800 on a 2 M-pair"):
         assert bound not in t, (bound, f)
 # W5-08: in a merged summary a blank context column can mean the tool did not run for that batch
-assert "a blank in a present column can also mean the tool did not run for that batch" in text("mb_merge_out/LLM_GUIDE.md")
+assert "is present only when its tool ran, and blank for a batch where it did not" in text("mb_merge_out/LLM_GUIDE.md")
 # W5-11: --help names the inputs added since Phase 27b
 h = open("summary_help.txt").read()
 for path in ("args_oap/argnorm/", "deeparg.argnorm.tsv", "amrfinderplus.argnorm.tsv", "integronfinder,isescan",

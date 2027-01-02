@@ -5,7 +5,7 @@
 <p>Whether a sample was sequenced deeply enough depends on the question: its community as a whole{% if f.nonpareil %} (Nonpareil){% endif %}{% if f.arg %}, or the resistance genes a read-level method reports ({{ f.method_names }}){% endif %}. Every value here is computed per sample{{ m.refs(s, tabs=["depth"]) }}.</p>
 {% if f.nonpareil %}
 <h2>Coverage of the community (Nonpareil)</h2>
-<p>Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads{{ m.refs(s, figs=["nonpareil_curves"]) }}: {{ f.n_low_cov }} of {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }} {{ m.pl(f.n_low_cov, "is", "are") }} below {{ f.min_cov }}{% if f.n_low_cov %} ({{ f.low_cov_samples }}){% endif %}. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage (nonpareil_depth_95pct).</p>
+<p>Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads{{ m.refs(s, figs=["nonpareil_curves"]) }}: {{ f.n_low_cov }} of {{ f.n_samples }} {{ m.pl(f.n_samples, "sample") }} {{ m.pl(f.n_low_cov, "is", "are") }} below {{ f.min_cov }}{% if f.n_low_cov %} ({{ f.low_cov_samples }}){% endif %}. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage.</p>
 {{ m.figure(s, "nonpareil_curves", specs) }}
 {% endif %}
 {% if f.arg %}
@@ -14,13 +14,13 @@
 <ul>
 {% for line in s.lists.methods %}<li>{{ line }}</li>
 {% endfor %}</ul>
-<p>How far to trust it. {{ f.trust }} The ratio describes the genes a method reports under its own cutoff, not the genes present. {{ f.load }}</p>
+<p>{{ f.trust }} The ratio describes the genes a method reports under its own cutoff, not the genes present: a ratio near 1 does not rule out rare genes. {{ f.load }}</p>
 {{ m.figure(s, "arg_rarefaction_curves", specs) }}
 {% endif %}
 {{ m.table(s, "depth", sample_links) }}
 {% if f.diversity %}
 <h2>Alpha diversity</h2>
-<p>Richness, Shannon, Gini-Simpson, the Hill numbers of order 1 and 2 and Pielou's evenness, for each profiler's species and each read-level ARG method's genes{{ m.refs(s, tabs=["diversity"]) }}. Richness and Shannon of a profiler are samples_qc's n_species and shannon. Richness grows with depth, so compare samples of similar depth, and never one method with another: each has its own unit and cutoff.</p>
+<p>Richness, Shannon, Gini-Simpson, the Hill numbers of order 1 and 2 and Pielou's evenness, for each profiler's species{% if f.arg %} and each read-level ARG method's genes{% endif %}{{ m.refs(s, tabs=["diversity"]) }}. Richness grows with depth, so compare samples of similar depth, and never one method with another: each has its own unit and cutoff.</p>
 {{ m.table(s, "diversity", sample_links) }}
 {% endif %}
 {% endblock %}

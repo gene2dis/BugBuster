@@ -7,7 +7,7 @@ Whether a sample was sequenced deeply enough depends on the question: its commun
 
 #if f.nonpareil [
   == Coverage of the community (Nonpareil)
-  Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads#refs(s, figs: ("nonpareil_curves",)): #f.n_low_cov of #f.n_samples #pl(f.n_samples, "sample") #pl(f.n_low_cov, "is", many: "are") below #f.min_cov#if f.n_low_cov > 0 [ (#f.low_cov_samples)]. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage (nonpareil_depth_95pct).
+  Nonpareil estimates how much of each sample's community its reads cover, from the redundancy of its R1 reads#refs(s, figs: ("nonpareil_curves",)): #f.n_low_cov of #f.n_samples #pl(f.n_samples, "sample") #pl(f.n_low_cov, "is", many: "are") below #f.min_cov#if f.n_low_cov > 0 [ (#f.low_cov_samples)]. The dashed model reaches the 95 % line at the read pairs a sample would need for 95 % coverage.
 
   #fig(s, "nonpareil_curves")
 ]
@@ -18,7 +18,7 @@ Whether a sample was sequenced deeply enough depends on the question: its commun
 
   #bullets(s.lists.methods)
 
-  How far to trust it. #f.trust The ratio describes the genes a method reports under its own cutoff, not the genes present. #f.load
+  #f.trust The ratio describes the genes a method reports under its own cutoff, not the genes present: a ratio near 1 does not rule out rare genes. #f.load
 
   #fig(s, "arg_rarefaction_curves")
 ]
@@ -27,7 +27,7 @@ Whether a sample was sequenced deeply enough depends on the question: its commun
 
 #if f.diversity [
   == Alpha diversity
-  Richness, Shannon, Gini-Simpson, the Hill numbers of order 1 and 2 and Pielou's evenness, for each profiler's species and each read-level ARG method's genes#refs(s, tabs: ("diversity",)). Richness and Shannon of a profiler are samples_qc's n_species and shannon. Richness grows with depth, so compare samples of similar depth, and never one method with another: each has its own unit and cutoff.
+  Richness, Shannon, Gini-Simpson, the Hill numbers of order 1 and 2 and Pielou's evenness, for each profiler's species#if f.arg [ and each read-level ARG method's genes]#refs(s, tabs: ("diversity",)). Richness grows with depth, so compare samples of similar depth, and never one method with another: each has its own unit and cutoff.
 
   #datatable(s, "diversity")
 ]
