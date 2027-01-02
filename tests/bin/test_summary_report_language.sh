@@ -103,6 +103,10 @@ for m in kmarvel rgi args_oap; do
     mkdir -p "only_${m}" && cp -r minimal/results "only_${m}/results"
     mkdir -p "only_${m}/results/05_arg_prediction/read_level"
 done
+# an assembly run without the contig functional branch, so no read of a sample is counted on its contigs
+mkdir -p no_functional && cp -r "${FIX}/stages/assembly" no_functional/results
+cp -r minimal/results/01_quality_control no_functional/results/
+rm -rf no_functional/results/07_functional_annotation
 READS=reads/results/05_arg_prediction/read_level
 cp -r "${READS}/kmarvel" only_kmarvel/results/05_arg_prediction/read_level/
 cp -r "${READS}"/rgi* only_rgi/results/05_arg_prediction/read_level/
@@ -145,14 +149,16 @@ BINS=checkm2,mimag,gtdbtk,gunc,bakta,galah,coverm,metabat2
 FULL=fastp,sylph,motus,nonpareil,kmarvel,rgi,args_oap,sarg,argnorm,panres,woltka,microbecensus,cpge,tpm
 declare -A RESULTS=(
     [full]="full/results" [merge]="full/results groups/results" [minimal]="minimal/results"
+    [no_functional]="no_functional/results"
     [only_kmarvel]="only_kmarvel/results" [only_rgi]="only_rgi/results" [only_args_oap]="only_args_oap/results"
 )
 declare -A RAN=(
     [full]="${FULL},${READ_ARGS},${CONTIGS},${BINS}" [merge]="${FULL},${READ_ARGS},${CONTIGS},${BINS}"
+    [no_functional]="fastp,megahit,${BINS},deeparg,sarg,metabuli,genomad"
     [minimal]="fastp,sylph" [only_kmarvel]="fastp,sylph,kmarvel,${READ_ARGS}"
     [only_rgi]="fastp,sylph,rgi,${READ_ARGS}" [only_args_oap]="fastp,sylph,args_oap,sarg,argnorm,card"
 )
-RUNS=(full merge minimal only_kmarvel only_rgi only_args_oap)
+RUNS=(full merge minimal no_functional only_kmarvel only_rgi only_args_oap)
 
 one() {
     # one <run>: its summary and the text of its two PDFs

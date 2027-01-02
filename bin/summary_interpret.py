@@ -147,7 +147,7 @@ BOXES = {
         "genes far from the reference proteins are missed."),
     "contig_functional": (
         "The profile describes only the reads on predicted genes of the assembly.[[here_tpm| TPM is a share of those "
-        "reads.]][[here_cpge| CPGE is reads per kb of gene per genome equivalent.[[!read_functional| A gene with one "
+        "reads.]][[here_cpge| CPGE is reads per kb of gene per genome equivalent.[[!here_read_cpge| A gene with one "
         "copy in every genome gives about 1000 divided by the read length.]]]]",
         "A low share of reads on predicted genes means that the profile misses much of the sample.",
         "These are genes present, not activity.[[read_functional| Do not compare it row by row with the read-level "
@@ -259,16 +259,17 @@ def args_takeaway(rpkm, low, text):
     return f"Acquired resistance genes (tiers 1 and 2) sum to {r['range']}{r['every']}{r['left_out']}." if r else ""
 
 
-def compare_takeaway(comp, args_oap):
-    """The tier 1 rows of the method comparison: found by two or more methods, and by ARGs-OAP alone."""
+def compare_takeaway(comp, args_oap, partial=False):
+    """The tier 1 rows of the method comparison: found by two or more methods, and by ARGs-OAP alone. partial: some
+    samples are not compared (a CARD method did not run on them), and can have tier 1 genes of their own."""
     t1 = comp[comp["tier"].astype(str) == "1"]
     if t1.empty:
-        return "No method found a tier 1 gene."
+        return "In the samples compared, no method found a tier 1 gene." if partial else "No method found a tier 1 gene."
     by = t1["detected_by"].astype(str)
     multi = int(by.str.contains("+", regex=False).sum())
     alone = t1[by == "ARGs-OAP only"]
     genes = sorted(set(alone["gene"]), key=str.lower)
-    return (f"Two or more methods agree on {multi:,} of {_n(len(t1), 'tier 1 detection')} (a gene in a sample)"
+    return (("In the samples compared, two" if partial else "Two") + f" or more methods agree on {multi:,} of {_n(len(t1), 'tier 1 detection')} (a gene in a sample)"
             + (f"; {len(alone):,} {'rests' if len(alone) == 1 else 'rest'} on ARGs-OAP alone ({_names(genes)})"
                if args_oap and len(alone) else "") + ".")
 
@@ -278,15 +279,16 @@ def sarg_takeaway(copies, low, text):
     return f"All SARG genes together reach {r['range']} copies per cell{r['every']}{r['left_out']}." if r else ""
 
 
-# the denominator of the annotated share is the backend's own
-ANNOTATED_OF = {"woltka": "the reads on reference genes", "superfocus": "the reads given to SUPER-FOCUS",
-                "humann": "the reads given to HUMAnN"}
+# what the annotated share is a share of, and what it counts, are the backend's own: HUMAnN's counts every read on a
+# gene family, with or without a functional term
+ANNOTATED = {"woltka": "the reads on reference genes carry a functional term",
+             "superfocus": "the reads given to SUPER-FOCUS carry a functional term",
+             "humann": "the reads given to HUMAnN were assigned to a gene family"}
 
 
 def functional_takeaway(fraction, backend, low):
     r = spread({s: None if pd.isna(v) else float(v) * 100 for s, v in dict(fraction).items()}, pct, " %", low)
-    return (f"{r['range']} of {ANNOTATED_OF.get(backend, 'the reads assigned')} carry a functional "
-            f"term{r['every']}{r['left_out']}." if r else "")
+    return f"{r['range']} of {ANNOTATED[backend]}{r['every']}{r['left_out']}." if r else ""
 
 
 def assembly_takeaway(on_contigs):

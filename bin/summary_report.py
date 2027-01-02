@@ -903,7 +903,8 @@ def build(ctx, assets):
                     "args_oap": "args_oap" in comp["methods"], "kmarvel": "kmarvel" in comp["methods"],
                     "rgi": "rgi" in comp["methods"], "min_hits": ctx.get("args_oap_min_hits", 3)}
         co.box("compare")
-        co.takeaway = si.compare_takeaway(comp["comp"], "args_oap" in comp["methods"])
+        co.takeaway = si.compare_takeaway(comp["comp"], "args_oap" in comp["methods"],
+                                          partial=bool(set(qc["sample"]) - set(comp["common"])))
         co.fig("arg_method_upset")
         co.fig("arg_method_by_category")
         co.table("overlap", comp["overlap"], "arg_method_overlap", "Distinct genes by the methods that found them.")
@@ -966,10 +967,11 @@ def build(ctx, assets):
         asm = Section("assembly", nums, records)
         asm.facts = {"n_assemblies": len(t["assembly_stats"][0])}
         partial = ctx.get("partial", {})
-        asm.box("assembly", here=["here_read_use"] if "assembly_read_use" in t else [])
-        if "assembly_read_use" in t:
-            asm.takeaway = si.assembly_takeaway(
-                t["assembly_read_use"][0].set_index("sample")["pct_reads_on_contigs"])
+        # the table is there for every assembly run; its values need the contig functional branch (featureCounts)
+        on_contigs = t["assembly_read_use"][0].set_index("sample")["pct_reads_on_contigs"] if "assembly_read_use" in t \
+            else pd.Series(dtype=float)
+        asm.takeaway = si.assembly_takeaway(on_contigs)
+        asm.box("assembly", here=["here_read_use"] if asm.takeaway else [])
         if ctx.get("n_coassembly_groups"):
             asm.facts.update({"n_groups": ctx["n_coassembly_groups"], "groups_partial": partial.get("groups", False)})
         if ctx.get("bbnorm"):
@@ -1206,7 +1208,10 @@ def build(ctx, assets):
         c = ctx["contig_functional"]
         cf.facts = {"n_samples": c["n_samples"], "ontologies": ontology_words(c["ontologies"]),
                     "unit": CPGE_LABEL if c["unit"] == "cpge" else "TPM", "read_too": bool(ctx.get("functional"))}
-        cf.box("contig_functional", here=["here_cpge" if c["unit"] == "cpge" else "here_tpm"])
+        # the box of a read-level profile in CPGE already gives the value of a single-copy gene
+        read_cpge = (ctx.get("functional") or {}).get("unit") == "cpge"
+        cf.box("contig_functional", here=["here_cpge" if c["unit"] == "cpge" else "here_tpm"]
+               + (["here_read_cpge"] if read_cpge else []))
         if "pct_reads_on_genes" in qc.columns:
             cf.takeaway = si.contig_functional_takeaway(by_sample["pct_reads_on_genes"], low)
         cf.fig("function_contig_cog_heatmap")

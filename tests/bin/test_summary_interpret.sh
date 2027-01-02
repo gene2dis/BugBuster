@@ -94,8 +94,9 @@ eq(si.contig_functional_takeaway({"a": 50, "low": 3}, ["low"]),
    "profile.")
 for backend, of in (("woltka", "the reads on reference genes"), ("superfocus", "the reads given to SUPER-FOCUS"),
                     ("humann", "the reads given to HUMAnN")):
+    what = "were assigned to a gene family" if backend == "humann" else "carry a functional term"
     eq(si.functional_takeaway({"a": 0.14, "b": 0.15, "c": nan}, backend, []),
-       f"14 % (a) to 15 % (b) of {of} carry a functional term (left out: 1 sample without a value).")
+       f"14 % (a) to 15 % (b) of {of} {what} (left out: 1 sample without a value).")
 '
 check "taxonomy: the most abundant named species of each sample; unassigned and unnamed rows never count" run '
 d = pd.DataFrame([("a", "X y", 20), ("a", "X y", 15), ("a", "Z w", 30), ("b", "Z w", 8), ("b", "", 70),
@@ -114,6 +115,10 @@ eq(si.compare_takeaway(c, True), "Two or more methods agree on 1 of 5 tier 1 det
 eq(si.compare_takeaway(c.iloc[:1], True), "Two or more methods agree on 1 of 1 tier 1 detection (a gene in a sample).")
 eq(si.compare_takeaway(c.iloc[:2], False), "Two or more methods agree on 1 of 2 tier 1 detections (a gene in a sample).")
 eq(si.compare_takeaway(c[c["tier"] == 2], True), "No method found a tier 1 gene.")
+# samples outside the comparison can have tier 1 genes of their own
+eq(si.compare_takeaway(c[c["tier"] == 2], True, True), "In the samples compared, no method found a tier 1 gene.")
+eq(si.compare_takeaway(c.iloc[:2], False, True),
+   "In the samples compared, two or more methods agree on 1 of 2 tier 1 detections (a gene in a sample).")
 '
 check "MAGs: 90 % and 5 % are not near-complete; not checked is never called missing" run '
 def mags(rows, gunc=None):
@@ -158,6 +163,10 @@ for key in si.BOXES:
 assert "CARD genes for K-MARVEL, CARD terms for RGI, SARG subtypes for ARGs-OAP" in text("arg_depth")
 assert "RGI gene coverage" in text("compare") and "marker-gene inserts" in text("taxonomy", ["here_motus"])
 assert "reads too high" not in text("taxonomy") and "reads too high" in text("taxonomy", ["here_sylph"])
+# the value of a single-copy gene: in the contig box too, unless the read-level box gave it
+assert "1000 divided by" in text("functional", ["here_cpge"]) and "1000 divided by" not in text("functional")
+assert "1000 divided by" in text("contig_functional", ["here_cpge"])
+assert "1000 divided by" not in text("contig_functional", ["here_cpge", "here_read_cpge"])
 docs.set_run({"kmarvel", "rgi", "reads_arg"}, {})
 assert "CARD genes for K-MARVEL, CARD terms for RGI)" in text("arg_depth")
 assert "ARGs-OAP" not in text("compare") and [x["label"] for x in si.box("compare")] == ["What it means", "Do not conclude"]

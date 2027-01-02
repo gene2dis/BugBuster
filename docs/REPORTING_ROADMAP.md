@@ -294,7 +294,8 @@ All the text is in `bin/summary_interpret.py`; the HTML and PDF templates only p
   `tests/bin/report_interpret.py` fails when a box sentence is also in the prose. `README.md` and `LLM_GUIDE.md` have
   no boxes and keep their caveats.
 - **Takeaways:** at most one sentence per section, each from a function that takes the table's values and returns ""
-  when they are missing. A limit is always one the summary already uses. Low-depth samples are left out of ranges.
+  when they are missing. A limit is always one the summary already uses. Low-depth samples are left out of ranges,
+  except the share of reads on the contigs, which covers every sample with an assembly.
 - **Not written:** reference ranges of a habitat, and any statement on health, cause or treatment (owner decision).
 
 ## Diversity and ARG sequencing depth (roadmap Phase 34e)

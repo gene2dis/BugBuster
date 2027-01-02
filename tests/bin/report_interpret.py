@@ -26,6 +26,8 @@ EXPECTED = {
     "minimal": ("index taxonomy", "taxonomy", ""),
     "only_kmarvel": (f"{READS} args", "taxonomy args", "index args"),
     "only_rgi": (f"{READS} args", "taxonomy args", "index args"),
+    # an assembly run without the contig functional branch: no share of reads on contigs
+    "no_functional": ("index assembly mags contig_args bin_args", "mags", ""),
     "only_args_oap": (f"{READS} sarg", "depth taxonomy sarg", "index"),
 }
 EXPECTED["merge"] = EXPECTED["full"]
@@ -118,4 +120,15 @@ for name in order:
         assert key not in rest, f"{name}: repeats a sentence of the box of {where}: {s}"
     for s in REPLACED:
         assert letters(s) not in rest, f"{name}: still has '{s}'"
+if "assembly" in boxes:
+    assert ("share of reads on contigs" in plain(boxes["assembly"][0])) == ("assembly" in takeaways), boxes["assembly"]
+if "compare" in takeaways:  # the merge has samples without a read-level ARG method
+    assert takeaways["compare"].startswith("In the samples compared") == (run == "merge"), takeaways["compare"]
+# README.md and LLM_GUIDE.md have no boxes: they keep the caveats the report's boxes took over
+if run in ("full", "merge"):
+    for doc in ("README.md", "LLM_GUIDE.md"):
+        words = re.sub(r"\s+", " ", (out / doc).read_text(encoding="utf-8"))
+        for s in ("is not culture", "SARG types are not CARD drug classes", "richness grows with depth",
+                  "classified fractions of different profilers are not comparable"):
+            assert s in words, f"{doc}: lost the caveat '{s}'"
 print(f"{sum(map(len, boxes.values()))} boxes, {len(takeaways)} takeaway(s), {len(first)} reference(s)")

@@ -2528,8 +2528,9 @@ for out, ran in (("st_asm_out", False), ("st_asm_gunc_out", True)):
         text = open(f"{out}/{doc}").read()
         assert ("finds chimeras of distant lineages" in text) == ran, (out, doc)
 report = "".join(open(p).read() for p in __import__("glob").glob("st_asm_gunc_out/report/*.html"))
-assert "finds chimeras of distant lineages" in report, "GUNC caveat not in the HTML report"
-assert "finds chimeras of distant lineages" not in "".join(
+# the report says it in the MAG section's box (roadmap Phase 45c)
+assert "reference representation score is low" in report, "GUNC caveat not in the HTML report"
+assert "reference representation score" not in "".join(
     open(p).read() for p in __import__("glob").glob("st_asm_out/report/*.html"))
 readme = open("st_asm_gunc_out/README.md").read()
 row = next(line for line in readme.splitlines() if line.startswith("| MAG chimerism (GUNC)"))
@@ -3416,7 +3417,7 @@ assert "marker-gene" not in text(f"{mo}/report/taxonomy.html")
 dic = text(f"{mo}/report/dictionary.html")
 assert "motus_marker_inserts" in dic and "motus_count" in dic and "share of the marker-gene inserts" in dic
 assert "The assigned share is of marker-gene inserts, not of reads" in sec
-assert "marker-gene inserts" not in text(f"{mo}/report/methods.html")  # the section says it, once
+assert "marker-gene inserts, not of reads" not in text(f"{mo}/report/methods.html")  # the section says it, once
 pdf = re.sub(r"\s+", " ", open(f"{mo}/results_summary.txt").read())
 assert "Taxonomy (mOTUs)" in pdf and "rest on 10427 to 50690 marker-gene inserts" in pdf.replace(",", ""), pdf[pdf.find("Taxonomy (mOTUs)"):][:900]
 # the read fate keeps sylph's classified panel

@@ -1452,9 +1452,11 @@ PITFALLS = {
     "low_depth": ("", "A gene or taxon not found in a low-depth sample is reported as unknown (NA_low_depth), not as "
                       "0."),
     "abundance": ("taxonomy", "Taxonomic abundance is relative to the classified community, not to all reads."),
+    "watchlist": ("watchlist", "Detection of a watchlist taxon is not culture: low abundance can be index hopping or a "
+                               "related strain."),
     "arg_units": ("(kmarvel,rgi)&args_oap",
                   "ARG units are not interchangeable: RPKM (<<kmarvel_rgi>>) and copies per cell (ARGs-OAP) measure "
-                  "different things. Compare samples within one unit."),
+                  "different things, and SARG types are not CARD drug classes. Compare samples within one unit."),
     "alleles": ("kmarvel,rgi", "Close alleles (TEM-1 and TEM-117) share reads, so an allele call from reads is "
                                "unstable. Genes are summarised with the allele number removed, allele rows must not "
                                "be summed, and the ESBL status of TEM and SHV is not called."),
